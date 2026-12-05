@@ -97,6 +97,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   let current: Built | null = null;
   let dirty = true;
   let syncing: Promise<Built> | null = null;
+  /** A list went to the server (which may have started it) since the last stop. */
+  let sent = false;
   /** Failures already acted on: `camera|at`. */
   const handled = new Set<string>();
   /** When each camera was last re-imported after an `auth` failure. */
@@ -176,7 +178,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       const built = await build();
       if (built.signedIn === 0 && server.stop) {
         // The last account signed out: no server until one signs in again. Before any list, nothing ran.
-        if (current && current.signedIn > 0) {
+        if (sent) {
+          sent = false;
           await server.setCameras([]);
           await server.stop();
         }
@@ -184,7 +187,10 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         return built;
       }
       const changed = !current || current.signedIn === 0 || JSON.stringify(current.cameras) !== JSON.stringify(built.cameras);
-      if (changed) await send(built);
+      if (changed) {
+        sent = true;
+        await send(built);
+      }
       current = built;
       return built;
     })();
@@ -265,7 +271,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const resync = async (): Promise<void> => {
     dirty = true;
     // Only a server already serving needs the new list now; otherwise the next stream call builds it.
-    if (current) await sync().catch(() => {});
+    if (current || sent) await sync().catch(() => {});
   };
 
   return {

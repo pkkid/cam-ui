@@ -172,6 +172,24 @@ describe("createLiveStreams", () => {
     expect(calls).toEqual(["stop"]);
   });
 
+  it("stops the server on sign-out even when the first list failed to show in status", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists, calls } = fakeServer();
+    const status = server.status;
+    server.status = async () => {
+      throw new Error("The stream server did not answer.");
+    };
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await expect(live.status()).rejects.toThrow();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A"]);
+    server.status = status;
+
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+  });
+
   it("a sign-out while another account stays signed in resends the shorter list and keeps the server", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
     const b = fakeBackend([src("other:B", "192.0.2.20")], "other");
