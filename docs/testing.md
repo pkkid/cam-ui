@@ -38,6 +38,14 @@ never change, and never look.
   on a fresh demo engine (`demoEngine`, `run`, `runOk`, `runErr`), so
   command tests go through the same validation, `needs`, confirm and error
   mapping as the surfaces. Test-only specs go in its `commands` option.
+  Its demo backend and demo stream server share one world, so a write shows
+  in stream status. Pass `backend: createDemoBackend({ clock, scenario })`
+  for a fixed clock or another demo scenario.
+- `src/core/demo/backend.test.ts` keeps the fixtures honest: each camera's
+  capabilities match the methods it uses (`not_supported` without them),
+  settings are `null` exactly when the capability is missing, cameras and
+  stream status agree in every scenario, and ids, addresses and the account
+  are invented.
 
 ## Layers
 

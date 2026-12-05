@@ -1,0 +1,386 @@
+/**
+ * The demo backend: the `Backend` interface over an in-memory copy of the
+ * fixtures. It never opens a socket, so `--demo` works offline. Writes apply
+ * to the fixtures: turning a camera off shows Camera off, the siren sounds for
+ * SIREN_MS, Pan cameras move, restarts show `connecting` for RESTART_MS, and a
+ * new Front door event arrives every LIVE_EVENT_MS while it is watching.
+ * See docs/architecture/backends.md (demo).
+ *
+ * Demo cameras carry the brand they imitate (`wyze`, `rtsp`), but the backend
+ * is `demo`, so the engine routes every camera here. The demo stream server
+ * (streams.ts) reads the same world, so cameras and stream status agree.
+ * `setScenario` rebuilds the fixtures, which undoes every write.
+ */
+
+import { type Backend, BackendError } from "../backend";
+import type * as M from "../model";
+import { CAPABILITIES } from "../model";
+import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
+import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
+import { sceneSvg } from "./scenes";
+
+export const DEMO_BRAND = "demo";
+
+/** The `slow` scenario's delay per read and write. */
+export const SLOW_MS = 1_500;
+/** How long the siren sounds before it stops by itself, as Wyze's does. */
+export const SIREN_MS = 30_000;
+/** How long a restart or firmware update shows `connecting`. */
+export const RESTART_MS = 10_000;
+/** How often Front door records a new event while it is watching. */
+export const LIVE_EVENT_MS = 6 * 60_000;
+/** Pan and tilt limits and step sizes, in degrees. */
+export const PTZ = { pan: 180, tilt: 90, panStep: 10, tiltStep: 5 } as const;
+
+export type DemoBackendOptions = {
+  /** Epoch ms; injectable so tests are deterministic. */
+  clock?: () => number;
+  /** Seeds the invented events. */
+  seed?: number;
+  scenario?: ScenarioName;
+  /** How long each call waits in the `slow` scenario, in ms. */
+  slowMs?: number;
+};
+
+/** The state the demo backend and the demo stream server share. */
+export interface DemoWorld {
+  now(): number;
+  fixtures(): DemoFixtures;
+  /** The camera, or a `bad_params` error. */
+  camera(id: M.CameraId): DemoCamera;
+  /** Epoch ms a restart ends, while one is running. */
+  restartingUntil(id: M.CameraId): number | null;
+  /** Waits in the `slow` scenario; call before any read or write. */
+  gate(): Promise<void>;
+}
+
+/** Everything about a camera the demo knows beyond `Camera`, as plain data. */
+export type DemoExtrasView = Omit<DemoExtras, "sirenUntil"> & { siren: boolean };
+
+export interface DemoBackend extends Backend {
+  readonly kind: "demo";
+  readonly world: DemoWorld;
+  scenario(): ScenarioName;
+  /** Resets to pristine fixtures, then applies the scenario. */
+  setScenario(name: ScenarioName): void;
+  account(): DemoAccount;
+  /** Spotlight, siren, pan and tilt and SD card state for one camera. */
+  extras(id: M.CameraId): DemoExtrasView;
+}
+
+export const isDemoBackend = (b: Backend): b is DemoBackend => (b as Partial<DemoBackend>).kind === "demo" && typeof (b as Partial<DemoBackend>).setScenario === "function";
+
+/** The capability each property write needs. */
+export const PROPERTY_CAPABILITY: Record<M.CameraProperty, M.Capability> = {
+  name: "rename",
+  power: "power",
+  motion_detection: "motion_detection",
+  notifications: "notifications",
+  night_vision: "night_vision",
+  status_light: "status_light",
+  flip: "flip",
+  spotlight: "spotlight",
+  floodlight: "floodlight",
+  ptz_tracking: "ptz_tracking",
+};
+
+/** The capability each action needs. */
+export const ACTION_CAPABILITY: Record<M.CameraAction["kind"], M.Capability> = {
+  restart: "restart",
+  siren: "siren",
+  firmware_update: "firmware",
+  sd_format: "sd_card",
+  ptz_move: "ptz",
+  ptz_goto: "ptz",
+  ptz_home: "ptz",
+  ptz_preset: "ptz_presets",
+};
+
+const clone = <T>(v: T): T => structuredClone(v);
+
+const bool = (value: unknown, what: string): boolean => {
+  if (typeof value !== "boolean") throw new BackendError("bad_params", `${what} must be true or false.`);
+  return value;
+};
+
+const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
+
+export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
+  const now = opts.clock ?? Date.now;
+  const seed = opts.seed ?? 42;
+  const slowMs = opts.slowMs ?? SLOW_MS;
+
+  let scenario: ScenarioName = opts.scenario ?? "default";
+  let fx: DemoFixtures;
+  let signedIn: boolean;
+  let since: number | null;
+  let reads: ReadMode;
+  let restarting: Map<M.CameraId, number>;
+  let nextLive: number;
+  let liveSeq: number;
+
+  const reset = (name: ScenarioName) => {
+    scenario = name;
+    fx = createFixtures(now(), seed);
+    const effect = applyScenario(fx, name, now());
+    signedIn = effect.signedIn;
+    since = signedIn ? fx.createdAt : null;
+    reads = effect.reads;
+    restarting = new Map();
+    nextLive = fx.createdAt + LIVE_EVENT_MS;
+    liveSeq = 0;
+  };
+  reset(scenario);
+
+  const requireSignedIn = () => {
+    if (!signedIn) throw new BackendError("not_signed_in", "Not signed in to the demo account.", { brand: DEMO_BRAND });
+  };
+
+  const cam = (id: M.CameraId): DemoCamera => {
+    const dc = findCamera(fx, id);
+    if (!dc) throw new BackendError("bad_params", "No demo camera with that id.");
+    return dc;
+  };
+
+  const restartingUntil = (id: M.CameraId): number | null => {
+    const until = restarting.get(id);
+    if (until === undefined) return null;
+    if (until > now()) return until;
+    restarting.delete(id);
+    return null;
+  };
+
+  const gate = async () => {
+    if (reads === "slow") await new Promise((r) => setTimeout(r, slowMs));
+  };
+
+  const world: DemoWorld = { now, fixtures: () => fx, camera: cam, restartingUntil, gate };
+
+  /** Adds the Front door events that would have arrived since the last read. */
+  const catchUp = () => {
+    const door = findCamera(fx, DEMO_IDS.frontDoor);
+    while (nextLive <= now()) {
+      const at = nextLive;
+      nextLive += LIVE_EVENT_MS;
+      if (!door || !door.camera.online || !door.camera.on || door.camera.settings.motionDetection === false) continue;
+      liveSeq += 1;
+      const r = rng(seed + liveSeq);
+      const type: M.EventType = r() < 0.6 ? "motion" : "person";
+      fx.events.unshift({ id: `demo-ev-live-${liveSeq}`, camera: door.camera.id, at: new Date(at).toISOString(), type, durationSec: 10 + Math.floor(r() * 20), hasClip: true });
+      door.camera.thumbnailAt = new Date(at).toISOString();
+    }
+  };
+
+  const requireCapability = (dc: DemoCamera, capability: M.Capability) => {
+    if (!dc.camera.capabilities.includes(capability)) {
+      throw new BackendError("not_supported", `${dc.camera.name} does not support this.`, { capability });
+    }
+  };
+
+  const requireReachable = (dc: DemoCamera, needsOn = true) => {
+    if (!dc.camera.online) throw new BackendError("camera_offline", `${dc.camera.name} is offline.`);
+    if (needsOn && !dc.camera.on) throw new BackendError("camera_offline", `${dc.camera.name} is off.`);
+  };
+
+  const startRestart = (dc: DemoCamera) => {
+    const until = now() + RESTART_MS;
+    restarting.set(dc.camera.id, until);
+    dc.stream.since = until;
+    dc.stream.state = "live";
+    dc.stream.lastError = null;
+  };
+
+  const setProperty = async (id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void> => {
+    await gate();
+    requireSignedIn();
+    const dc = cam(id);
+    const capability = PROPERTY_CAPABILITY[prop];
+    if (!capability) throw new BackendError("bad_params", "Unknown camera setting.");
+    requireCapability(dc, capability);
+    const c = dc.camera;
+    if (prop === "name") {
+      const name = typeof value === "string" ? value.trim() : "";
+      if (!name || name.length > 64) throw new BackendError("bad_params", "A camera name is 1 to 64 characters.");
+      c.name = name;
+      return;
+    }
+    requireReachable(dc, prop === "power" ? false : true);
+    switch (prop) {
+      case "power": {
+        const on = bool(value, "Power");
+        if (on !== c.on) {
+          c.on = on;
+          dc.stream.since = now();
+          dc.stream.state = "live";
+          dc.stream.lastError = null;
+        }
+        return;
+      }
+      case "motion_detection":
+        c.settings.motionDetection = bool(value, "Motion detection");
+        return;
+      case "notifications":
+        c.settings.notifications = bool(value, "Notifications");
+        return;
+      case "night_vision":
+        if (value !== "auto" && value !== "on" && value !== "off") throw new BackendError("bad_params", "Night vision is auto, on or off.");
+        c.settings.nightVision = value;
+        return;
+      case "status_light":
+        c.settings.statusLight = bool(value, "Status light");
+        return;
+      case "flip":
+        c.settings.flipped = bool(value, "Flip");
+        return;
+      case "spotlight":
+        dc.extras.spotlight = bool(value, "Spotlight");
+        return;
+      case "floodlight":
+        dc.extras.floodlight = bool(value, "Floodlight");
+        return;
+      case "ptz_tracking":
+        dc.extras.tracking = bool(value, "Motion tracking");
+        return;
+    }
+  };
+
+  const runAction = async (id: M.CameraId, action: M.CameraAction): Promise<void> => {
+    await gate();
+    requireSignedIn();
+    const dc = cam(id);
+    const capability = ACTION_CAPABILITY[action.kind];
+    if (!capability) throw new BackendError("bad_params", "Unknown camera action.");
+    requireCapability(dc, capability);
+    requireReachable(dc);
+    const ex = dc.extras;
+    switch (action.kind) {
+      case "restart":
+        startRestart(dc);
+        return;
+      case "siren":
+        ex.sirenUntil = action.on ? now() + SIREN_MS : null;
+        return;
+      case "firmware_update":
+        if (ex.latestFirmware && ex.latestFirmware !== dc.camera.firmware) {
+          dc.camera.firmware = ex.latestFirmware;
+          startRestart(dc);
+        }
+        return;
+      case "sd_format":
+        if (!ex.sd) throw new BackendError("bad_params", `${dc.camera.name} has no SD card.`);
+        ex.sd.freeMb = ex.sd.totalMb;
+        return;
+      case "ptz_move": {
+        const pos = ex.ptz ?? { pan: 0, tilt: 0 };
+        const steps = Number.isInteger(action.steps) && action.steps > 0 ? action.steps : 1;
+        const dPan = action.direction === "left" ? -1 : action.direction === "right" ? 1 : 0;
+        const dTilt = action.direction === "down" ? -1 : action.direction === "up" ? 1 : 0;
+        ex.ptz = { pan: clamp(pos.pan + dPan * steps * PTZ.panStep, PTZ.pan), tilt: clamp(pos.tilt + dTilt * steps * PTZ.tiltStep, PTZ.tilt) };
+        return;
+      }
+      case "ptz_goto":
+        if (!Number.isFinite(action.pan) || !Number.isFinite(action.tilt) || Math.abs(action.pan) > PTZ.pan || Math.abs(action.tilt) > PTZ.tilt) {
+          throw new BackendError("bad_params", `Pan is -${PTZ.pan} to ${PTZ.pan} degrees and tilt -${PTZ.tilt} to ${PTZ.tilt}.`);
+        }
+        ex.ptz = { pan: action.pan, tilt: action.tilt };
+        return;
+      case "ptz_home":
+        ex.ptz = { pan: 0, tilt: 0 };
+        return;
+      case "ptz_preset": {
+        const preset = ex.presets.find((p) => p.name.toLowerCase() === action.preset.trim().toLowerCase());
+        if (!preset) throw new BackendError("bad_params", `${dc.camera.name} has no preset "${action.preset}".`);
+        ex.ptz = { pan: preset.pan, tilt: preset.tilt };
+        return;
+      }
+    }
+  };
+
+  const findEvent = (id: M.EventId): M.CameraEvent => {
+    const ev = fx.events.find((e) => e.id === id);
+    if (!ev) throw new BackendError("bad_params", "No demo event with that id.");
+    return ev;
+  };
+
+  const backend: DemoBackend = {
+    kind: "demo",
+    brand: DEMO_BRAND,
+    label: "Demo",
+    setup: { kind: "account", fields: [], secondFactor: false },
+    // Demo implements every method, so it can declare every capability.
+    capabilities: CAPABILITIES,
+    world,
+
+    scenario: () => scenario,
+    setScenario: reset,
+    account: () => clone(fx.account),
+    extras: (id) => {
+      const { sirenUntil, ...rest } = cam(id).extras;
+      return clone({ ...rest, siren: sirenUntil !== null && sirenUntil > now() });
+    },
+
+    login: async () => {
+      signedIn = true;
+      since = now();
+      return { state: "signed_in" };
+    },
+    logout: async () => {
+      signedIn = false;
+      since = null;
+    },
+    status: async () => ({
+      brand: DEMO_BRAND,
+      signedIn,
+      pending: false,
+      account: signedIn ? fx.account.email : null,
+      keyIdLast4: null,
+      since: since === null ? null : new Date(since).toISOString(),
+      storage: "memory",
+    }),
+    cameras: async () => {
+      await gate();
+      requireSignedIn();
+      catchUp();
+      return clone(fx.cameras.map((dc) => dc.camera));
+    },
+    sources: async () => {
+      requireSignedIn();
+      // Demo sources name the bundled clip; they carry no credentials.
+      return fx.cameras.map((dc) => ({ camera: dc.camera.id, url: `demo://${dc.scene}`, path: dc.stream.path }));
+    },
+
+    setProperty,
+    runAction,
+
+    events: async (query) => {
+      await gate();
+      requireSignedIn();
+      catchUp();
+      const withEvents = new Set(fx.cameras.filter((dc) => dc.camera.capabilities.includes("events")).map((dc) => dc.camera.id));
+      const cameras = query.cameras ? new Set(query.cameras) : null;
+      const types = query.types ? new Set(query.types) : null;
+      const out = fx.events.filter((e) => withEvents.has(e.camera) && (!cameras || cameras.has(e.camera)) && (!types || types.has(e.type)) && (!query.since || e.at >= query.since));
+      return clone(query.limit !== undefined ? out.slice(0, Math.max(0, query.limit)) : out);
+    },
+    eventMedia: async (id, kind) => {
+      await gate();
+      requireSignedIn();
+      const ev = findEvent(id);
+      const dc = cam(ev.camera);
+      if (kind === "clip") {
+        if (!ev.hasClip) throw new BackendError("bad_params", "That event has no clip.");
+        throw new BackendError("not_supported", "Demo clips come with the stream server in a later milestone.", { capability: "event_clips" });
+      }
+      const time = ev.at.slice(0, 19).replace("T", " ");
+      return new TextEncoder().encode(sceneSvg(dc.scene, { night: dc.camera.settings.nightVision === "on", time, label: `${dc.camera.name} ${ev.type}` }));
+    },
+    deleteEvents: async (ids) => {
+      await gate();
+      requireSignedIn();
+      for (const id of ids) findEvent(id);
+      const drop = new Set(ids);
+      fx.events = fx.events.filter((e) => !drop.has(e.id));
+    },
+  };
+  return backend;
+}
