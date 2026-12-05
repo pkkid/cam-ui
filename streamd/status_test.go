@@ -89,7 +89,7 @@ func TestStatusKbpsWithViewer(t *testing.T) {
 	v.frames(16, 10*time.Second)
 	c := h.camera("front")
 	if c.Viewers != 1 || c.Kbps == nil || *c.Kbps < 400 || *c.Kbps > 2500 {
-		t.Errorf("with a viewer: viewers %d kbps %v", c.Viewers, c.Kbps)
+		t.Fatalf("with a viewer: viewers %d kbps %v", c.Viewers, c.Kbps)
 	}
 	t.Logf("with a viewer: viewers=%d kbps=%v", c.Viewers, *c.Kbps)
 }
