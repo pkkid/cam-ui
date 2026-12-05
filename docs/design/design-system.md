@@ -185,7 +185,8 @@ New for Cam UI:
 | `VideoPlayer` | Camera view's player with the control bar under it |
 | `PtzPad` | A 132px round pad on `bg-muted`, four chevron buttons (ghost, 32px) and a centre Home button; holds repeat every 250ms |
 | `EventStrip` | A 24 hour track, 40px tall, event thumbnails at their time, `text-3xs` hour labels at 12 AM, 6 AM, 12 PM, 6 PM |
-| `CameraStateDot` | The state dot and word, the only way to show a camera state |
+| `CameraStateDot` | The state dot and word, the only way to show a camera state. Built as `CameraStatus` in `components/ui/status.tsx`, with the state table as `CAMERA_STATUS` |
+| `VideoChip`, `VideoChipButton` | `components/ui/video-chip.tsx`: the label and the 28px icon tool on the `videoChip` surface; `videoChip` is the exported class string |
 | `AppIcon` | The Cam UI mark (a lens in a rounded tile) drawn inline in theme colours, never a lucide glyph |
 
 **Buttons.** Primary fill only for a form's submit, a plain write's
@@ -193,6 +194,10 @@ confirm, sign-in, and the one action that brings a view back (Turn on
 camera on a Camera that is off). Everything in the topbar, tools and
 panels is `outline` or `ghost`. Icons in buttons are muted, labels bright.
 An ellipsis (`…`) ends the label of a button that asks first.
+
+**Gallery.** In development, `#/dev/ui` shows every primitive and the theme
+controls with invented data (`features/gallery/UiGallery.tsx`), as Mesh
+UI's `#/dev/charts`. It is not in production builds.
 
 ## Modals and popups
 
