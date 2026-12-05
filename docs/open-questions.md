@@ -43,6 +43,13 @@ into the docs they affect.
 12. **Demo video:** render demo scenes ourselves (a small Three.js or
     canvas scene recorded to MP4 by a script) or use ffmpeg's synthetic
     sources styled to look like cameras?
+    **Answered (M2.2):** neither as asked. We reuse the demo scenes from
+    `src/core/demo/scenes.ts` (the same invented SVG pictures as the
+    thumbnails), rasterize them with ffmpeg's librsvg, and let ffmpeg add the
+    motion: a slow pan, a passing car on the Driveway, a swaying tree in the
+    Backyard, light sensor noise. No Three.js or Electron render is needed.
+    The clips are raw H.264 so `streamd` loops them without ffmpeg at
+    runtime. Format and script: `test/fixtures/demo/README.md`.
 13. **Many cameras:** at what count does the wall need SD-only small tiles
     by default? Measure CPU and GPU with 9 and 16 streams.
 14. **Background:** should the app offer a tray mode that keeps watching
