@@ -114,8 +114,9 @@ to the snapshot folder when omitted, and prints the path, never the bytes.
 - Wiring (`src/cli/mcp.ts`, `src/core/access.ts`, `src/core/audit.ts`): the
   host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
   and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
-  the server the same `grant()` to filter the tool list. Until M3 brings a
-  live session, `cam-ui mcp` without `--demo` exits with code 4.
+  the server the same `grant()` to filter the tool list. The engine comes
+  from the CLI host (`ctx.engine("mcp")`); until M3 brings a live session,
+  `cam-ui mcp` without `--demo` says to use `--demo` and exits.
 
 ## Setup snippets
 
