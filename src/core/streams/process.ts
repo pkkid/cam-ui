@@ -10,7 +10,8 @@
  * - restarts it with backoff when it dies, at most 3 times a minute, then
  *   gives up and every call answers `stream_error`;
  * - stops it on close (stdin closed plus SIGTERM, or a `quit` line on
- *   Windows).
+ *   Windows); `stop` does the same but lets the next call start it again
+ *   (the last account signed out).
  *
  * It counts as ready once an authorized `GET /status` answers 200, since
  * the ready line comes before `hello`. Its stderr and our own lifecycle
@@ -69,6 +70,8 @@ export class StreamdProcess {
   private readonly log: string[] = [];
   /** Waiters for the next ready (or failure) while restarting. */
   private waiters: { resolve: (e: Endpoint) => void; reject: (e: unknown) => void }[] = [];
+  /** `close()` was called: no `stop()` brings it back (only `start()`). */
+  private closedForGood = false;
 
   constructor(opts: StreamdOptions) {
     this.opts = opts;
@@ -108,6 +111,7 @@ export class StreamdProcess {
 
   /** Starts it, or starts again after giving up. */
   start(): Promise<Endpoint> {
+    this.closedForGood = false;
     if (this.state === "failed" || this.state === "closed") {
       this.state = "idle";
       this.restarts = [];
@@ -122,8 +126,26 @@ export class StreamdProcess {
     if (this.state === "running") this.send({ type: "cameras", cameras: this.cameras });
   }
 
-  /** Stops the server and any restart. */
+  /** Stops the server and any restart, for good (the app or CLI is quitting). */
   async close(): Promise<void> {
+    this.closedForGood = true;
+    await this.shutdown();
+  }
+
+  /**
+   * Stops the server and any restart, and forgets the camera list; the next
+   * call starts a new one (with the list sent by then). A `close()` meanwhile wins.
+   */
+  async stop(): Promise<void> {
+    this.cameras = [];
+    await this.shutdown();
+    if (!this.closedForGood && this.state === "closed") {
+      this.state = "idle";
+      this.restarts = [];
+    }
+  }
+
+  private async shutdown(): Promise<void> {
     this.state = "closed";
     if (this.restartTimer) clearTimeout(this.restartTimer);
     this.restartTimer = null;

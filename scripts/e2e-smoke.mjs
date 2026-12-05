@@ -32,12 +32,13 @@
  * does, from Settings, Camera accounts, with an account that asks for a
  * code (`totp@example.com`, 123456), waits for Cameras found, opens the
  * wall and checks frames as above. Then it signs out (Sign out…, confirmed)
- * and checks the stream server holds no camera any more (its own `cameras`
- * log line, read through a wrapper in a staged copy of the app; no tile
- * video) and the brand's secrets section is gone from
- * session.json. With a real keychain the section must exist while signed
+ * and checks the stream server process exited (the last account signed
+ * out) and none runs under the app after the wall opens again, no tile
+ * video, and the brand's secrets section is gone from session.json. While
+ * signed in it reads streamd's own camera count (its `cameras` log line,
+ * through a wrapper in a staged copy of the app). With a real keychain the section must exist while signed
  * in; without one (memory only) session.json must never be written. The
- * app is quit last and streamd must exit with it, as in demo mode.
+ * app is quit last; in demo mode streamd must exit with it.
  *   --break-signin     the fake answers 500 to every sign-in, so the run must fail
  *                      (proves the check fails when sign-in breaks)
  *
@@ -457,24 +458,22 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
     problems.push(`sign-out failed: ${err instanceof Error ? err.message : err}`);
     return problems;
   }
-  // The stream server is sent an empty camera list: nothing is served or played any more.
-  // Its own log says how many cameras it holds; stream.status hides cameras the account dropped.
+  // The last account signed out: the stream server process exits.
+  const signedIn = result.streamdSignedIn ?? [];
   const deadline = Date.now() + 10_000;
-  let served = null;
-  while (Date.now() < deadline) {
-    served = streamdCameraCount(streamdLog);
-    if (served === 0) break;
-    await sleep(200);
-  }
-  result.servedAfterSignOut = served;
+  while (signedIn.some(alive) && Date.now() < deadline) await sleep(200);
+  result.streamdExitedOnSignOut = signedIn.length > 0 && !signedIn.some(alive);
   await evaluate(session, `location.hash = "#/"`);
   await sleep(1_000);
   result.videosAfterSignOut = await evaluate(session, `document.querySelectorAll("video[data-camera-video]").length`);
+  // The signed-out wall starts no new one.
+  result.streamdAfterSignOut = streamdPids(result.appPid);
   result.sectionsSignedOut = sessionSections(userData);
   log(`streamd cameras: ${result.streamdCamerasSignedIn} while signed in`);
-  log(`after sign-out: streamd holds ${served} camera(s), ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
+  log(`after sign-out: streamd ${result.streamdExitedOnSignOut ? "exited" : "still running"}, running now: ${result.streamdAfterSignOut.join(", ") || "none"}, ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
   if (!(result.streamdCamerasSignedIn > 0)) problems.push(`streamd held ${result.streamdCamerasSignedIn} camera(s) while signed in`);
-  if (served !== 0) problems.push(`the stream server still holds ${served} camera(s) after sign-out`);
+  if (!result.streamdExitedOnSignOut) problems.push("the stream server was still running 10s after the last sign-out");
+  if (result.streamdAfterSignOut.length) problems.push(`a stream server is running after sign-out (${result.streamdAfterSignOut.join(", ")})`);
   if (result.videosAfterSignOut !== 0) problems.push(`the wall still has ${result.videosAfterSignOut} camera <video> after sign-out`);
   if (result.sectionsSignedOut?.includes(result.brand)) problems.push(`session.json still has a ${result.brand} section after sign-out`);
   return problems;

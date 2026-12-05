@@ -185,6 +185,11 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 - **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
   line). The server also exits when its parent pid disappears, so a crashed
   app never leaves it running.
+- **Last sign-out:** in live mode, when the last signed-in account signs
+  out, the engine stops the server the same way (its viewers close) and
+  calls while nobody is signed in never start it; the next sign-in starts
+  a new one with the camera list. A sign-out while another account stays
+  signed in only resends the shorter list. Demo mode is unaffected.
 - **Logs** go to stderr, one JSON line each, with camera ids, never source
   URLs, keys or `enr`. Main keeps the last 500 lines for the dev tools panel.
   Each line has `time`, `level` (`info`, `warn`, `error`), `event` and only
@@ -300,7 +305,7 @@ How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
 - Main finds the binary in `resources/bin/` in a checkout and
   `<resources>/bin/` when packaged. It starts on the first stream call
   (window, CLI or MCP alike), so a command that never touches a stream
-  never starts it, and stops on app quit or CLI exit.
+  never starts it, and stops on app quit, CLI exit or the last sign-out.
 - No binary (a dev checkout without Go): demo falls back to simulated
   stream status and logs one line on the first stream call; never an error
   dialog. `pnpm dev` builds the binary first when it is missing and Go is

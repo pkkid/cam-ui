@@ -4,8 +4,8 @@
  * built app headless in live mode against it, signs in from Settings,
  * Camera accounts with an account that asks for a code, waits for Cameras
  * found, checks a wall tile decodes frames, signs out and checks the stream
- * server holds no camera (its own log) and the brand's secrets section is gone, then quits
- * and checks streamd exited with the app.
+ * server process exited (and none starts on the signed-out wall) and the
+ * brand's secrets section is gone, then quits.
  *
  * Twice more it must fail: with the fake answering 500 to every sign-in,
  * and with a staged copy of the app that has no stream server binary.
@@ -36,7 +36,8 @@ type Result = {
   sectionsSignedIn?: string[] | null;
   sectionsSignedOut?: string[] | null;
   streamdCamerasSignedIn?: number | null;
-  servedAfterSignOut?: number | null;
+  streamdExitedOnSignOut?: boolean;
+  streamdAfterSignOut?: number[];
   videosAfterSignOut?: number;
   streamd?: number[];
   streamdExited?: boolean | null;
@@ -88,7 +89,9 @@ describe.skipIf(!enabled || process.platform !== "linux")("sign-in end to end on
     expect(result.signedOut).toBe(true);
     // streamd's own camera count (its log), not stream.status, which hides cameras the account dropped.
     expect(result.streamdCamerasSignedIn).toBeGreaterThan(0);
-    expect(result.servedAfterSignOut).toBe(0);
+    // The last account signed out: the process is gone, and the signed-out wall starts none.
+    expect(result.streamdExitedOnSignOut).toBe(true);
+    expect(result.streamdAfterSignOut).toEqual([]);
     expect(result.videosAfterSignOut).toBe(0);
     // With a keychain the section exists while signed in; without one nothing is written.
     if (result.storage === "keychain") expect(result.sectionsSignedIn).toContain(result.brand);
