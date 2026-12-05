@@ -388,7 +388,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
 const NO_MFA = { mfa_options: null, mfa_details: null, sms_session_id: null, email_session_id: null };
 
 /** The gateway's error body (Spring style), as get_iotc_info answered in the capture. */
-export function gatewayError(now: number, path: string, status: number, error: string): Record<string, unknown> {
+function gatewayError(now: number, path: string, status: number, error: string): Record<string, unknown> {
   return { timestamp: new Date(now).toISOString(), path, status, error, requestId: randomBytes(4).toString("hex") };
 }
 

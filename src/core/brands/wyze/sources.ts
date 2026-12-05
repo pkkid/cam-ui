@@ -68,7 +68,10 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
   for (const [id, c] of stale) {
     const iotc = await ask(client, IOTC_INFO_PATH, c);
     let p: Record<string, unknown> = iotc?.params && typeof iotc.params === "object" ? (iotc.params as Record<string, unknown>) : {};
-    if (!str(p.p2p_id) || !str(p.enr)) p = (await ask(client, DEVICE_INFO_PATH, c)) ?? {};
+    if (!str(p.p2p_id) || !str(p.enr)) {
+      const d = (await ask(client, DEVICE_INFO_PATH, c)) ?? {};
+      p = { p2p_id: str(d.p2p_id) ?? p.p2p_id, enr: str(d.enr) ?? p.enr, ip: str(d.ip) ?? p.ip, dtls: d.dtls ?? p.dtls };
+    }
     // Refused both ways: the camera keeps its old details until the next hour.
     filled[id] = {
       ...c,
