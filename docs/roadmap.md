@@ -373,7 +373,7 @@ cases), `src/core/brands/index.ts` (M3.6 registers `wyze`),
 `docs/architecture/commands.md`, `docs/testing.md` and `.gitignore` (small
 edits by anyone).
 
-### M3.1 Wyze client core and fake Wyze ✅ (#PRNUM)
+### M3.1 Wyze client core and fake Wyze ✅ (#70)
 - issue: [#55](https://github.com/pkkid/cam-ui/issues/55)
 - after: M2.R
 - docs: architecture/wyze-client.md, wyze-api/endpoints.md, architecture/backends.md (fakes), testing.md (guards), architecture/security.md
