@@ -26,8 +26,8 @@ Lessons carried over from Mesh UI's roadmap:
 | Milestone | Goal | Status |
 | --- | --- | --- |
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
-| M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | in review ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
-| M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | planned ([milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
+| M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
+| M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
@@ -310,7 +310,20 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: The testing layer "main and streamd together": build the app and `streamd`, start the app headless in demo mode with a throwaway user data dir, open the wall offscreen, and check through the DevTools endpoint that at least one tile's `<video>` reports decoded frames, then quit and check `streamd` exited. Runs locally as `pnpm test:e2e` (not in `pnpm check`, to keep it under a minute).
 - done when: `pnpm test:e2e` passes locally on Linux headless and fails when `streamd` is missing or sends no frames.
 
-### M2.R Review ☐
+### M2.R Review ✅ ([report](reviews/M2.md))
 - issue: [#39](https://github.com/pkkid/cam-ui/issues/39)
 - owner: maintainer
 - after: M2.1, M2.2, M2.3, M2.4, M2.5, M2.6, M2.7, M2.8, M2.9
+
+## M3: Wyze sign-in and live cameras
+
+Not planned yet; run `milestone-plan M3` when the maintainer asks.
+
+Carried from M2:
+- Quality resend caveat: a resent camera list carries the saved quality and can undo the wall's size-based choice until the next poll. Keep unsaved per-camera quality in the engine and send it in the list.
+- The host should pass `--clips <dir>` to `streamd` (`demoClipsDir()` in `src/main/streamd.ts`) instead of relying on the binary-relative lookup.
+- `src/core/streams/process.test.ts` "starts the server, reads the ready line" failed once on Windows CI; harden it.
+- Demo fixtures describe HD as 1080p/20 fps in the simulated fallback while the clips are 720p/15 fps; align them.
+- Only Backyard has a night clip; night vision on another demo camera has no night video.
+- M2 manual checks on real cameras (Stream path, real wall, quality resend) run once M3 can sign in.
+- From M1, still open: default theme Classic vs Gruvbox Hard.
