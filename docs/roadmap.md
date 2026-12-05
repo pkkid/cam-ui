@@ -28,7 +28,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
-| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | planned |
+| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | in review ([review](reviews/M3.md)); M3.11 waits on the maintainer's capture |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
@@ -470,7 +470,7 @@ edits by anyone).
 - scope: Extend the e2e harness: start the fake Wyze and the built app headless in live mode against it, sign in from Settings, Camera accounts (with a code), see Cameras found, open the wall and wait for a tile to decode frames, then sign out and check the stream server stops and the brand's secrets section is empty. Runs in `pnpm test:e2e`.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when sign-in or streaming breaks.
 
-### M3.R Review ☐
+### M3.R Review ✅ ([report](reviews/M3.md))
 - issue: [#67](https://github.com/pkkid/cam-ui/issues/67)
 - owner: maintainer
 - after: M3.1, M3.2, M3.3, M3.4, M3.5, M3.6, M3.7, M3.8, M3.9, M3.10, M3.11, M3.12
@@ -480,3 +480,16 @@ Carried from M2:
 - Only Backyard has a night clip; night vision on another demo camera has no night video. Not planned; M4 if night vision controls need it.
 - M2 manual checks on real cameras (Stream path, real wall, quality resend) are gathered at M3.R.
 - From M1, still open: default theme Classic vs Gruvbox Hard.
+
+Carried from M3 (to M4 unless the review says otherwise):
+- M3.11 if the capture has not landed by the merge: M4's first story.
+- Camera ids carry the MAC (`wyze:<MAC>`) while security.md calls the MAC a camera key: opaque ids or a security.md change (review question 2).
+- A supported camera with missing connection details shows `connecting`, not its own state.
+- `streamd` confirms a new camera list by ids only; changed sources for the same id are not confirmed (needs a protocol change).
+- A camera that keeps sending audio after its video stops stays `live`.
+- `fileSettings.get` (`src/core/settings.ts`) caches after the first read, so the window misses CLI-saved settings until restart.
+- Audit redaction matches secret field names only; a brand with an unusual secret field name fails `auth.test.ts` instead of being redacted.
+- `src/core/streams/client.test.ts` failed once on Windows CI (one extra `GET /status`); fix if it recurs.
+- Demo `camera.import` reports Shed (RTSP) as ready.
+- Stale wording: "later milestone" in `src/core/streams.ts` `noStreams`, "no-brand screen" in `scripts/ui-shot.mjs` and `AppIcon.tsx`.
+- Still open from M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.
