@@ -390,30 +390,33 @@ export function countdownText(sec: number): string {
 /** How a found camera will stream (sign-in.md, step 4). */
 export type FoundStatus = "local" | "cloud" | "ready" | "not_supported";
 
-export type FoundCamera = { id: string; name: string; model: string; status: FoundStatus };
+/** `text`: the brand's own words for the status when it gave them ("Missing connection details"). */
+export type FoundCamera = { id: string; name: string; model: string; status: FoundStatus; text?: string };
 
 const STATUS_WORDS: Record<string, FoundStatus> = {
   local: "local",
   lan: "local",
-  ready_local: "local",
+  "ready, local": "local",
   cloud: "cloud",
   relay: "cloud",
   remote: "cloud",
-  ready_cloud: "cloud",
   ready: "ready",
   not_supported: "not_supported",
   unsupported: "not_supported",
+  "not supported": "not_supported",
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 
 /**
- * The Cameras found list from `camera.import`'s result (or `camera.list`'s
- * when import is not there yet). Takes a list of cameras or `{ cameras }`;
- * a camera's `status` (or `ready`) word says local, through the brand, or not
- * supported, and without one a camera with no stream path is not supported.
+ * The Cameras found list from `camera.import`'s result (`{ cameras }` of
+ * `{ camera, name, ready, status }`), or `camera.list`'s CameraViews.
+ * `models` fills in each camera's model by id (import does not carry it).
+ * A status word or label says local, through the brand, or not supported;
+ * `ready: false` with other words keeps them ("Missing connection details").
+ * Without either, a camera with no stream path is not supported.
  */
-export function foundCameras(result: unknown): FoundCamera[] {
+export function foundCameras(result: unknown, models: ReadonlyMap<string, string> = new Map()): FoundCamera[] {
   const list = Array.isArray(result) ? result : result && typeof result === "object" && Array.isArray((result as { cameras?: unknown }).cameras) ? (result as { cameras: unknown[] }).cameras : [];
   const out: FoundCamera[] = [];
   for (const item of list) {
@@ -421,19 +424,25 @@ export function foundCameras(result: unknown): FoundCamera[] {
     const c = item as Record<string, unknown>;
     const id = str(c.id) ?? str(c.camera) ?? "";
     const name = str(c.displayName) ?? str(c.name) ?? id;
-    const word = str(c.status) ?? str(c.ready) ?? str(c.route);
+    const word = str(c.status) ?? str(c.route);
     let status: FoundStatus | undefined = word ? STATUS_WORDS[word.toLowerCase()] : undefined;
+    let text: string | undefined;
+    if (!status && typeof c.ready === "boolean") {
+      status = c.ready ? "ready" : "not_supported";
+      if (word) text = word;
+    }
     if (!status) {
       const path = c.path as { preferred?: unknown; override?: unknown } | null | undefined;
-      status = path && typeof path === "object" && (str(path.preferred) || str(path.override)) ? "ready" : path === undefined ? "ready" : "not_supported";
+      status = path === undefined || (path && typeof path === "object" && (str(path.preferred) || str(path.override))) ? "ready" : "not_supported";
     }
-    out.push({ id, name, model: str(c.modelName) ?? str(c.model) ?? "", status });
+    out.push({ id, name, model: str(c.modelName) ?? models.get(id) ?? str(c.model) ?? "", status, ...(text ? { text } : {}) });
   }
   return out;
 }
 
-/** "Ready, local", "Ready, through Wyze", "Ready", "Not supported". */
-export function foundStatusText(status: FoundStatus, label: string): string {
+/** "Ready, local", "Ready, through Wyze", "Ready", "Not supported", or the brand's own words. */
+export function foundStatusText(status: FoundStatus, label: string, text?: string): string {
+  if (text) return text;
   return status === "local" ? "Ready, local" : status === "cloud" ? `Ready, through ${label}` : status === "ready" ? "Ready" : "Not supported";
 }
 

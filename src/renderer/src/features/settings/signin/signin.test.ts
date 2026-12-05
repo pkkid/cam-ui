@@ -206,6 +206,21 @@ describe("Sign-in steps", () => {
     expect(text(html(createElement(CamerasStep, { label: "Wyze", cameras: null, loading: true, error: null, memoryOnly: false })))).toContain("Finding your cameras");
   });
 
+  it("reads Cameras found from camera.import on the demo engine, with models from camera.list", async () => {
+    const engine = signedOut();
+    await runOk("auth.login.start", { brand: "demo", fields: FIELDS }, engine);
+    const imported = await runOk<unknown>("camera.import", { brand: "demo" }, engine);
+    const list = await runOk<CameraView[]>("camera.list", {}, engine);
+    const found = foundCameras(imported, new Map(list.map((c) => [c.id, c.modelName])));
+    expect(found).toHaveLength(list.length);
+    expect(found.every((c) => c.model !== "" && c.id !== "")).toBe(true);
+    expect(foundCameras({ cameras: [{ camera: "a", name: "A", ready: true, status: "Ready, local" }] })[0]).toMatchObject({ status: "local" });
+    expect(foundCameras({ cameras: [{ camera: "b", name: "B", ready: false, status: "Not supported" }] })[0]).toMatchObject({ status: "not_supported" });
+    const missing = foundCameras({ cameras: [{ camera: "c", name: "C", ready: false, status: "Missing connection details" }] })[0];
+    expect(missing).toMatchObject({ status: "not_supported", text: "Missing connection details" });
+    expect(foundStatusText(missing?.status ?? "ready", "Wyze", missing?.text)).toBe("Missing connection details");
+  });
+
   it("reads Cameras found from camera.list's CameraView too, a camera with no stream path being not supported", async () => {
     const engine = signedOut();
     await runOk("auth.login.start", { brand: "demo", fields: FIELDS }, engine);

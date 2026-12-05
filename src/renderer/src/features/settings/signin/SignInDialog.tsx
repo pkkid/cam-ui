@@ -8,7 +8,7 @@
  * form with all its fields. `auth.login.start` runs on the last form step;
  * a `needs_verification` answer shows the six-digit code step
  * (`auth.login.verify`). Signed in, Cameras found lists what `camera.import`
- * read (`camera.list` until import exists), then **Open the wall**.
+ * read (models from `camera.list`), then **Open the wall**.
  *
  * Errors show where sign-in.md says: a wrong password under the account
  * fields, a rejected key on the key step, a wrong code under the boxes, and a
@@ -22,7 +22,7 @@ import { execute, invalidate } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
-import type { AuthStatus, LoginOutcome, VerificationMethod } from "../../../../../core/model";
+import type { AuthStatus, CameraView, LoginOutcome, VerificationMethod } from "../../../../../core/model";
 import {
   type AccountRow,
   CODE_LENGTH,
@@ -116,10 +116,13 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
     let res = await execute<unknown>("camera.import", { brand });
     if (!res.ok && res.error.code === "unknown_command") res = await execute<unknown>("camera.list");
     invalidate();
+    // camera.import names each camera; its model comes from the camera list.
+    const list = await execute<CameraView[]>("camera.list");
+    const models = new Map(list.ok ? list.result.map((c) => [c.id, c.modelName]) : []);
     if (gen !== generation.current) return;
     setFound(
       res.ok
-        ? { cameras: foundCameras(res.result), loading: false, error: null, memoryOnly }
+        ? { cameras: foundCameras(res.result, models), loading: false, error: null, memoryOnly }
         : { cameras: null, loading: false, error: `Signed in, but the camera list did not load: ${res.error.message}`, memoryOnly },
     );
   };

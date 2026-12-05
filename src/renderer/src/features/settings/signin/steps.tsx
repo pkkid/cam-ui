@@ -262,7 +262,7 @@ export function CamerasStep({
                 {c.model && <span className="truncate text-muted-foreground text-xs">{c.model}</span>}
               </div>
               <Status tone={c.status === "not_supported" ? "muted" : "success"} className="shrink-0 text-xs">
-                {foundStatusText(c.status, label)}
+                {foundStatusText(c.status, label, c.text)}
               </Status>
             </li>
           ))}
