@@ -12,8 +12,8 @@
  * enums Cam UI maps (product model and type, property ids with small numeric
  * values, error codes, second-factor kinds). Tokens, names, MACs, IPs, ids
  * and URLs never reach the output. A final check refuses to write anything
- * if a value it was given or received (other than an allowed enum) shows up
- * in the output. Shapes go to test/fixtures/wyze/ for the maintainer to
+ * if anything other than a type or an allowed enum would be written
+ * (see checkShape). Shapes go to test/fixtures/wyze/ for the maintainer to
  * review and commit.
  *
  * Standalone on purpose: no app code, so a bug elsewhere cannot leak here,
@@ -98,13 +98,15 @@ export class CaptureError extends Error {}
 /**
  * Object keys are kept when they read like Wyze field names (lower-case
  * start, no digit pairs: `device_list`, `errorCode`, `p2p_id`) or property
- * ids (`P3`), and are not a value Wyze returned anywhere (a camera name used
- * as a map key). Anything else becomes `<key>`.
+ * ids (`P3`), and contain no value Wyze returned outside an enum field (a
+ * camera name or group id used in a map key). Anything else becomes `<key>`.
+ * `blocked` holds those values, lower-cased (see `blockedValues`).
  */
-export function safeKey(key, received = new Set()) {
+export function safeKey(key, blocked = []) {
+  const lower = key.toLowerCase();
+  for (const b of blocked) if (b.length >= 4 ? lower.includes(b) : lower === b) return "<key>";
   if (isPropertyId(key)) return key;
   if (!/^[a-z][A-Za-z0-9_]{0,47}$/.test(key) || idLike(key) || /\d\d/.test(key)) return "<key>";
-  if (received.has(key.toLowerCase())) return "<key>";
   return key;
 }
 
@@ -130,23 +132,23 @@ export function typeOf(value) {
 /**
  * Replaces every value with its type, keeping only allowed enums. Arrays keep
  * one entry per distinct shape, so a list of twenty cameras of three models
- * becomes about three entries. `received` (lower-cased values Wyze returned)
- * drops names used as keys; `kept` collects the output path of every value
- * kept as is, for `checkShape`.
+ * becomes about three entries. `blocked` drops names used in keys; `kept`
+ * maps the output path of every value kept as is to that value, for
+ * `checkShape`.
  */
-export function redact(value, key = "", received = new Set(), kept = new Set(), path = "$") {
+export function redact(value, key = "", blocked = [], kept = new Map(), path = "$") {
   if (Array.isArray(value)) {
     const out = [];
     const seen = new Set();
     for (const item of value) {
       const at = `${path}[${out.length}]`;
-      const mine = new Set();
-      const shaped = keepEnum(key, item) ? (mine.add(at), item) : redact(item, "", received, mine, at);
+      const mine = new Map();
+      const shaped = keepEnum(key, item) ? (mine.set(at, item), item) : redact(item, "", blocked, mine, at);
       const sig = JSON.stringify(shaped);
       if (!seen.has(sig)) {
         seen.add(sig);
         out.push(shaped);
-        for (const k of mine) kept.add(k);
+        for (const [k, v] of mine) kept.set(k, v);
       }
     }
     return out;
@@ -155,49 +157,59 @@ export function redact(value, key = "", received = new Set(), kept = new Set(), 
     const isProperty = isPropertyId(value.pid);
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      const name = safeKey(k, received);
+      const name = safeKey(k, blocked);
       const at = `${path}.${name}`;
       const keep = (isProperty && k === "pid") || (isProperty && k === "value" && isPropertyValue(v)) || keepEnum(k, v);
       if (keep) {
         out[name] = v;
-        kept.add(at);
-      } else out[name] = redact(v, k, received, kept, at);
+        kept.set(at, v);
+      } else out[name] = redact(v, k, blocked, kept, at);
     }
     return out;
   }
   return typeOf(value);
 }
 
-/** Every string and number value Wyze returned, lower-cased, plus keys that read like ids. */
-export function leaves(value, into = new Set()) {
-  if (Array.isArray(value)) for (const v of value) leaves(v, into);
+/**
+ * Walks a raw response: every string and number value Wyze returned goes in
+ * `into` (lower-cased), and those sitting in an enum field (a model, a
+ * property id) also go in `enums`.
+ */
+export function leaves(value, into = new Set(), enums = new Set(), key = "", parent = null) {
+  if (Array.isArray(value)) for (const v of value) leaves(v, into, enums, key, null);
   else if (value !== null && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) {
-      if (safeKey(k) !== k) into.add(k.toLowerCase());
-      leaves(v, into);
-    }
-  } else if (typeof value === "string" || typeof value === "number") into.add(String(value).toLowerCase());
+    for (const [k, v] of Object.entries(value)) leaves(v, into, enums, k, value);
+  } else if (typeof value === "string" || typeof value === "number") {
+    const lower = String(value).toLowerCase();
+    into.add(lower);
+    if (keepEnum(key, value) || (key === "pid" && parent && isPropertyId(value))) enums.add(lower);
+  }
   return into;
 }
 
+/** Values Wyze returned outside enum fields: no key may contain one. */
+export function blockedValues(received, enums) {
+  return [...received].filter((r) => !enums.has(r));
+}
+
 /**
- * The output allowlist. Every leaf must be a type marker, or a value kept at
- * exactly that path that is still enum-shaped; every key must be `<key>` or a
- * field name that is not a value Wyze returned. Throws otherwise.
+ * The output allowlist. Every leaf must be a type marker, or exactly the
+ * value redaction kept at that path, still enum-shaped; every key must be
+ * `<key>` or a field name that holds no blocked value. Throws otherwise.
  */
-export function checkShape(shape, kept, received, path = "$") {
+export function checkShape(shape, kept, blocked, path = "$") {
   const fail = () => {
     throw new CaptureError("Refusing to write: a value Wyze returned would appear in the output.");
   };
-  if (Array.isArray(shape)) shape.forEach((v, i) => checkShape(v, kept, received, `${path}[${i}]`));
+  if (Array.isArray(shape)) shape.forEach((v, i) => checkShape(v, kept, blocked, `${path}[${i}]`));
   else if (shape !== null && typeof shape === "object") {
     for (const [k, v] of Object.entries(shape)) {
-      if (k !== "<key>" && safeKey(k, received) !== k) fail();
-      checkShape(v, kept, received, `${path}.${k}`);
+      if (k !== "<key>" && safeKey(k, blocked) !== k) fail();
+      checkShape(v, kept, blocked, `${path}.${k}`);
     }
   } else if (TYPE_MARKERS.has(shape)) {
     // A type, never a value.
-  } else if (!kept.has(path) || !(isAnyEnum(shape) || isPropertyId(shape) || isPropertyValue(shape))) fail();
+  } else if (kept.get(path) !== shape || !(isAnyEnum(shape) || isPropertyId(shape) || isPropertyValue(shape))) fail();
 }
 
 const isAnyEnum = (t) => isModel(t) || isTypeWord(t) || isCode(t) || MFA_KINDS.has(t);
@@ -268,9 +280,10 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const phoneId = randomUUID();
   const secrets = [email, password, hashPassword(password), keyId, apiKey, phoneId];
   const received = new Set();
+  const enums = new Set();
   const files = [];
   const record = (name, endpoint, response) => {
-    leaves(response, received);
+    leaves(response, received, enums);
     files.push({ name, endpoint, raw: response });
   };
 
@@ -300,7 +313,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
       verify = { mfa_type: "PrimaryPhone", verification_id: sms?.session_id };
     } else {
       log("No second-factor kind this script knows. The login shape is saved; stopping.");
-      return finish(files, secrets, received);
+      return finish(files, secrets, blockedValues(received, enums));
     }
     const code = (await ask("Code: ", { hidden: true })).trim();
     secrets.push(code);
@@ -312,7 +325,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const accessToken = login?.access_token;
   if (!accessToken) {
     log("Sign-in did not return a token. The response shape is saved; stopping (no retry).");
-    return finish(files, secrets, received);
+    return finish(files, secrets, blockedValues(received, enums));
   }
   secrets.push(accessToken);
   if (login.refresh_token) secrets.push(login.refresh_token);
@@ -345,19 +358,19 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     log(`  ${tag}: done`);
   }
 
-  return finish(files, secrets, received);
+  return finish(files, secrets, blockedValues(received, enums));
 }
 
 /**
  * Redacts every response once all of them are in, so a name returned in one
  * response is dropped as a key in another, then checks each file.
  */
-function finish(files, secrets, received) {
+function finish(files, secrets, blocked) {
   const captured = new Date().toISOString().slice(0, 10);
   return files.map(({ name, endpoint, raw }) => {
-    const kept = new Set();
-    const response = redact(raw, "", received, kept);
-    checkShape(response, kept, received);
+    const kept = new Map();
+    const response = redact(raw, "", blocked, kept);
+    checkShape(response, kept, blocked);
     const text = `${JSON.stringify({ endpoint, captured, response }, null, 2)}\n`;
     assertNoSecrets(text, secrets);
     return { name, text };

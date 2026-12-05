@@ -47,15 +47,16 @@ One JSON file per response, `{ endpoint, captured, response }`, where
   property id `pid` (`P3`), the `pid` and a `value` that is a small number
   (`1`, `"3"`).
 - Object keys are kept only when they read like Wyze field names
-  (lower-case start) or property ids; any other key (a MAC, id or name used
-  as a map key) becomes `<key>`.
+  (lower-case start, no digit pairs) or property ids, and contain no value
+  Wyze returned outside an enum field. Any other key (a MAC, id or camera
+  name used in a map key) becomes `<key>`.
 - Arrays keep one entry per distinct shape, so twenty cameras of three
   models become about three entries.
 
 Redaction runs once every response is in, so a value returned anywhere (a
-camera name) is never kept as a key elsewhere. Before writing, each file is
-checked against an allowlist: every value must be a type marker or an enum
-kept at exactly that place, and nothing the maintainer typed, nor a token,
+camera name) is never kept in a key elsewhere. Before writing, each file is
+checked against an allowlist: every value must be a type marker or exactly
+the enum kept at that place, and nothing the maintainer typed, nor a token,
 may appear anywhere. Otherwise nothing is written and the script fails with
 "Refusing to write". Requests never follow redirects, and a failed request
 prints a fixed line, never the error's text. The tests (`scripts/wyze-capture.test.ts`) run the whole capture

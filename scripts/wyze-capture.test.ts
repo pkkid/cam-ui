@@ -284,22 +284,33 @@ describe("wyze-capture redaction", () => {
   it("refuses to write when a secret would leak", () => {
     const text = JSON.stringify({ response: { token: PLANTED.accessToken } });
     expect(() => cap.assertNoSecrets(text, [PLANTED.accessToken])).toThrow(/Refusing to write/);
-    const none = new Set<string>();
-    // Any leaf that is not a type marker must be a value kept at that exact path.
-    expect(() => cap.checkShape({ nickname: PLANTED.nickname1 }, none, none)).toThrow(/Refusing to write/);
-    expect(() => cap.checkShape({ nickname: "NURSERY" }, new Set(["$.product_model"]), none)).toThrow(/Refusing to write/);
-    expect(() => cap.checkShape({ product_model: "NURSERY" }, new Set(["$.product_model"]), none)).not.toThrow();
-    expect(() => cap.checkShape({ product_model: PLANTED.nickname1 }, new Set(["$.product_model"]), none)).toThrow(/Refusing/);
-    // A key that is a value Wyze returned.
-    expect(() => cap.checkShape({ nurserycam: "integer" }, none, new Set(["nurserycam"]))).toThrow(/Refusing to write/);
-    expect(() => cap.checkShape({ device_list: ["string"], "<key>": "integer" }, none, none)).not.toThrow();
+    const none = new Map<string, unknown>();
+    const kept = new Map<string, unknown>([["$.product_model", "WYZEC1"]]);
+    // Any leaf that is not a type marker must be exactly the value kept at that path.
+    expect(() => cap.checkShape({ nickname: PLANTED.nickname1 }, none, [])).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ nickname: "WYZEC1" }, kept, [])).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ product_model: "WYZEC1" }, kept, [])).not.toThrow();
+    expect(() => cap.checkShape({ product_model: "123456" }, kept, [])).toThrow(/Refusing to write/);
+    // A key holding a value Wyze returned outside an enum field.
+    expect(() => cap.checkShape({ room_nurserycam: "integer" }, none, ["nurserycam"])).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ device_list: ["string"], "<key>": "integer" }, none, [])).not.toThrow();
   });
 
-  it("drops lower-case names and short ids used as map keys", () => {
-    const received = new Set(["nurserycam"]);
-    expect(cap.redact({ device_sort_list: { nurseryCam: 1, shortId42: 2, p2p_id: "x" } }, "", received)).toEqual({
-      device_sort_list: { "<key>": "integer", p2p_id: "string" },
-    });
+  it("drops names, group ids and short ids used in map keys", () => {
+    const raw = {
+      device_list: [{ nickname: "nurseryCam", product_model: "HL_CAM4", property_list: [{ pid: "P3", value: 1 }] }],
+      group_list: [{ group_id: "P42" }],
+      device_sort_list: { nurseryCam: 1, room_nurserycam: 2, shortId42: 3, P42: 4, P3: 5, p2p_id: "x" },
+    };
+    const received = new Set<string>();
+    const enums = new Set<string>();
+    cap.leaves(raw, received, enums);
+    const blocked = cap.blockedValues(received, enums);
+    const kept = new Map();
+    const shape = cap.redact(raw, "", blocked, kept);
+    expect(shape.device_sort_list).toEqual({ "<key>": "integer", P3: "integer", p2p_id: "string" });
+    expect(shape.device_list[0].product_model).toBe("HL_CAM4");
+    expect(() => cap.checkShape(shape, kept, blocked)).not.toThrow();
   });
 
   it("stops without a token and never retries sign-in", async () => {
