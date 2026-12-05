@@ -329,8 +329,9 @@ mapping) and its fake, `auth.login.start`, `auth.login.verify`,
 `auth.logout` and the CLI `login` and `logout`, the Wyze backend's
 sign-in, camera list, models table and `wyze://` sources, `camera.import`,
 the `wyze` source in `streamd` (go2rtc's LAN TUTK), the live engine and
-stream server in live mode, the Sign in screen, Settings' Camera account
-section, `pnpm dev:fake`, a read-only capture of real response shapes, and
+stream server in live mode, sign-in in Settings' Camera accounts section
+(no front-page sign-in, so more providers can sit beside Wyze), the
+no-account wall, `pnpm dev:fake`, a read-only capture of real response shapes, and
 the M2 carry-overs.
 Out: camera writes and controls (M4), events (M5), the WebRTC (KVS) and
 TUTK relay paths (cameras that need them show as not supported yet), ARP
@@ -350,7 +351,7 @@ Done when:
 - No test or run calls a Wyze host except the capture script and manual
   checks; the password is never stored, and no token, API key or camera key
   appears in a result, log, error, audit line or IPC message (tests).
-- `pnpm dev:fake` signs in to the fake through the Sign in screen
+- `pnpm dev:fake` signs in to the fake from Settings, Camera accounts
   (including a code), lists the cameras found, and the wall plays every
   supported camera (fake sources map to the demo clips).
 - The e2e test signs in to the fake headless and sees decoded frames in a
@@ -421,19 +422,19 @@ edits by anyone).
 - scope: `cameras()` maps `get_object_list` to `Camera` (cameras only, by product type and model; name, model, online and power state, capabilities from a models table, `path` and `path.offered`: TUTK for LAN-capable models, unsupported for KVS-only models until that path exists). Connection details (IP, `p2pId`, `enr`, MAC, model, DTLS) from the list plus `get_iotc_info` where missing, stored in the brand's secrets, never in settings. `sources()` builds `wyze://` URLs for `streamd`. `camera.import` re-reads and stores them and reports per camera "Ready, local" or "Not supported".
 - done when: tests against the fake map every invented model, keep non-camera devices out, store keys only in secrets, build sources only for supported cameras, and prove no `camera.*` result holds a key (the result-schema check); `camera.import` has tests through `engine.execute`.
 
-### M3.8 Sign in screen ☐
+### M3.8 Camera accounts and sign-in in Settings ☐
 - after: M3.2
-- docs: ux/pages/sign-in.md, mockups/05-sign-in.html, design/design-system.md, ux/overview.md
-- files: src/renderer/src/features/signin/SignInView.tsx, src/renderer/src/features/signin/steps.tsx, src/renderer/src/features/signin/signin.test.ts, src/renderer/src/App.tsx, src/renderer/src/features/shell/NoBrandYet.tsx, test/ui-shots/shots.ts
-- scope: The Sign in screen from the mockup, shown when no brand is signed in: account step, API key step (with the developer console link opened in the browser), the six-digit code step, and Cameras found from `camera.import`, then Open the wall. Errors as sign-in.md says, a countdown while rate limited, "Just looking? Try demo mode", and the memory-only notice without a keychain. Built and screenshotted against the demo `signed_out` scenario.
-- done when: component tests cover each step, each error and the countdown; `ui:shot` of every step in light and dark is in the PR.
+- docs: ux/pages/settings.md (Camera account), ux/pages/sign-in.md, mockups/04-settings.html, mockups/05-sign-in.html, architecture/backends.md (SetupSpec), architecture/brands.md, design/design-system.md
+- files: src/renderer/src/features/settings/AccountSection.tsx, src/renderer/src/features/settings/signin/SignInDialog.tsx, src/renderer/src/features/settings/signin/steps.tsx, src/renderer/src/features/settings/signin/SetupForm.tsx, src/renderer/src/features/settings/signin/signin.test.ts, src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/features/settings/settings.test.ts, test/ui-shots/shots.ts, docs/ux/pages/sign-in.md, docs/ux/pages/settings.md
+- scope: Sign-in lives in Settings, not on a front page, so more camera providers can sit side by side. The section becomes **Camera accounts**: one row per registered brand. A signed-in brand shows its account from `account.get` and `auth.status` (email, Key ID last 4 in mono, signed in since, plan read only) and **Sign out…** (confirm: camera keys are forgotten on this computer). A brand not signed in shows **Sign in…**, which opens a dialog. Wyze's dialog carries the steps from sign-in.md and the 05 mockup (account, API key with the developer console link opened in the browser, the six-digit code when Wyze asks, Cameras found from `camera.import`, then Open the wall); any other brand gets a generic form built from its `SetupSpec`. Errors as sign-in.md says, a countdown while rate limited, and the memory-only notice without a keychain. Rewrite sign-in.md and settings.md for this, and note that mockup 05 is now the dialog's content. Built and screenshotted against the demo `signed_out` scenario.
+- done when: component tests cover the section signed in and out, each dialog step, each error, the countdown and the sign-out confirm; `ui:shot` of the section and every dialog step in light and dark is in the PR.
 
-### M3.9 Camera account in Settings ☐
+### M3.9 No-account wall and Re-import ☐
 - after: M3.2
-- docs: ux/pages/settings.md (Camera account), mockups/04-settings.html, architecture/commands.md (account, auth)
-- files: src/renderer/src/features/settings/AccountSection.tsx, src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/features/settings/settings.test.ts, src/renderer/src/features/settings/CamerasSection.tsx
-- scope: The Camera account section from `account.get` and `auth.status`: email, Key ID (last 4, mono), signed in since, plan read only, **Sign out…** (confirm: camera keys are forgotten on this computer), and Re-import cameras (`camera.import`) enabled in Cameras. Plain-text titles for Places.
-- done when: tests cover the section and the sign-out confirm on demo; `ui:shot` of the section in the PR.
+- docs: ux/overview.md (routes and the shell), ux/pages/wall.md (empty states), ux/pages/settings.md (Cameras)
+- files: src/renderer/src/features/shell/NoBrandYet.tsx, src/renderer/src/App.tsx, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/wall/WallView.tsx, docs/ux/overview.md, docs/ux/pages/wall.md
+- scope: With no signed-in camera account the app opens to the shell, not a sign-in page: the wall shows an empty state ("No camera account yet", **Open Settings** to the Camera accounts section, "Just looking? Try demo mode"). After signing out of the last account the app returns there. **Re-import from Wyze** in Settings, Cameras runs `camera.import` (brand neutral label from the account). Update ux/overview.md so Sign in is no longer outside the shell.
+- done when: tests cover the empty state and its two actions on the demo `signed_out` scenario and the return after the last sign-out; `ui:shot` of the empty wall in the PR.
 
 ### M3.10 Live streams and dev:fake ☐
 - after: M3.3, M3.4, M3.6, M3.7
@@ -454,7 +455,7 @@ edits by anyone).
 - after: M3.8, M3.10
 - docs: testing.md (main and streamd together)
 - files: test/e2e/signin-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
-- scope: Extend the e2e harness: start the fake Wyze and the built app headless in live mode against it, sign in through the Sign in screen (with a code), see Cameras found, open the wall and wait for a tile to decode frames, then sign out and check the stream server stops and the brand's secrets section is empty. Runs in `pnpm test:e2e`.
+- scope: Extend the e2e harness: start the fake Wyze and the built app headless in live mode against it, sign in from Settings, Camera accounts (with a code), see Cameras found, open the wall and wait for a tile to decode frames, then sign out and check the stream server stops and the brand's secrets section is empty. Runs in `pnpm test:e2e`.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when sign-in or streaming breaks.
 
 ### M3.R Review ☐
