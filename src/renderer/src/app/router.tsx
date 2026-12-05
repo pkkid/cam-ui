@@ -10,7 +10,7 @@ import { ComingSoon } from "~/features/shell/ComingSoon";
 import { PageLoading } from "~/features/shell/PageLoading";
 import { escGoesBack, fixedNav, isMac, isRecording, useShortcut } from "~/lib/shortcuts";
 import { cn, hasTextSelection } from "~/lib/utils";
-import type { Camera } from "../../../core/model";
+import type { CameraView } from "../../../core/model";
 import { HoldPage, PageLoad, PageLoadContext } from "./pageLoad";
 import { DEFAULT_ROUTE, PAGES, ROUTES, type RouteDef, routeById } from "./routes";
 import { execute } from "./useCommand";
@@ -153,8 +153,9 @@ export function useCanNavigateHistory(direction: HistoryDirection): boolean {
 
 /** Opens the n-th camera (1-based, wall order) on Camera; nothing when there is no such camera. */
 async function openNthCamera(n: number): Promise<void> {
-  const res = await execute<Camera[]>("camera.list");
-  const camera = res.ok && Array.isArray(res.result) ? res.result[n - 1] : undefined;
+  const res = await execute<CameraView[]>("camera.list");
+  // camera.list is in wall order; hidden cameras are not on the wall, so they have no number.
+  const camera = res.ok && Array.isArray(res.result) ? res.result.filter((c) => !c.hidden)[n - 1] : undefined;
   if (camera) navigate(pathFor("camera", { id: camera.id }));
 }
 

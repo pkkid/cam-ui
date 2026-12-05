@@ -13,9 +13,10 @@ import { Toaster } from "~/components/ui/toast";
 import { NoBrandYet, shellMode } from "~/features/shell/NoBrandYet";
 import { TopBar, TopBarProvider } from "~/features/shell/TopBar";
 import { ThemeEditorHost } from "~/features/themeEditor/ThemeEditorHost";
+import type { AuthStatus } from "../../core/model";
 
 export function App() {
-  const auth = useQuery("auth.status");
+  const auth = useQuery<AuthStatus>("auth.status");
   useEffect(() => followHostEvents(), []);
 
   // Wait for the first answer so a start with no brand does not flash the shell.

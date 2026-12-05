@@ -11,24 +11,18 @@ import { useCommand } from "~/app/useCommand";
 import { AppIcon, AppWordmark } from "~/components/cam/AppIcon";
 import { Button } from "~/components/ui/button";
 import type { ExecuteError } from "../../../../core/errors";
+import type { AuthStatus } from "../../../../core/model";
 import { WindowControls } from "./WindowControls";
 
-type BrandLike = { brand?: unknown; signedIn?: unknown };
-
 /**
- * What the window shows, from `auth.status` (per brand: signed in or not;
- * demo shows the demo account): `demo` for the topbar's Demo badge, and
- * `noBrand` when this screen replaces the shell. Takes the per-brand list,
- * or an object holding it as `brands`. When `auth.status` itself fails the
- * shell shows with its missing states, as Mesh UI does.
+ * What the window shows, from `auth.status`: `demo` for the topbar's Demo
+ * badge, and `noBrand` when this screen replaces the shell (not in demo, and
+ * no brand signed in). When `auth.status` itself fails the shell shows with
+ * its missing states, as Mesh UI does.
  */
-export function shellMode(data: unknown, error: ExecuteError | null): { demo: boolean; noBrand: boolean } {
-  if (error || data === undefined) return { demo: false, noBrand: false };
-  const holder = data as { brands?: unknown; demo?: unknown } | null;
-  const brands: BrandLike[] = Array.isArray(data) ? data : Array.isArray(holder?.brands) ? (holder.brands as BrandLike[]) : [];
-  const demo = holder?.demo === true || brands.some((b) => b?.brand === "demo");
-  const signedIn = brands.some((b) => b?.signedIn === true);
-  return { demo, noBrand: !demo && !signedIn };
+export function shellMode(data: AuthStatus | undefined, error: ExecuteError | null): { demo: boolean; noBrand: boolean } {
+  if (error || !data) return { demo: false, noBrand: false };
+  return { demo: data.demo, noBrand: !data.demo && !data.signedIn };
 }
 
 export function NoBrandYet() {

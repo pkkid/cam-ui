@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { demoEngine } from "../../../core/commands/testkit";
-import type { ExecuteOptions } from "../../../core/engine";
+import { createEngine, type ExecuteOptions } from "../../../core/engine";
+import type { AuthStatus } from "../../../core/model";
 import { defineCommand } from "../../../core/spec";
 import { shellMode } from "~/features/shell/NoBrandYet";
 import { affectedBy, engineConnected, execute, isRefreshing, isUpdating, mountQuery, refreshAll, resetRegistry } from "./useCommand";
@@ -79,22 +80,27 @@ describe("execute", () => {
 });
 
 describe("shellMode (NoBrandYet or the shell, from auth.status)", () => {
-  const brand = (b: string, signedIn: boolean) => ({ brand: b, signedIn });
+  const status = (demo: boolean, signedIn: boolean): AuthStatus => ({ demo, signedIn, brands: [], message: "" });
 
   it("shows NoBrandYet when not in demo and no brand is signed in", () => {
-    expect(shellMode([], null)).toEqual({ demo: false, noBrand: true });
-    expect(shellMode([brand("wyze", false)], null)).toEqual({ demo: false, noBrand: true });
-    expect(shellMode({ brands: [] }, null)).toEqual({ demo: false, noBrand: true });
+    expect(shellMode(status(false, false), null)).toEqual({ demo: false, noBrand: true });
   });
 
-  it("shows the shell with the Demo badge in demo mode", () => {
-    expect(shellMode([brand("demo", true)], null)).toEqual({ demo: true, noBrand: false });
-    expect(shellMode({ demo: true, brands: [] }, null)).toEqual({ demo: true, noBrand: false });
+  it("shows the shell with the Demo badge in demo mode, signed in to the demo account or not", () => {
+    expect(shellMode(status(true, true), null)).toEqual({ demo: true, noBrand: false });
+    expect(shellMode(status(true, false), null)).toEqual({ demo: true, noBrand: false });
   });
 
   it("shows the shell when a brand is signed in, and when auth.status itself fails", () => {
-    expect(shellMode([brand("wyze", true)], null)).toEqual({ demo: false, noBrand: false });
-    expect(shellMode(undefined, { code: "unknown_command", message: "No such command." })).toEqual({ demo: false, noBrand: false });
+    expect(shellMode(status(false, true), null)).toEqual({ demo: false, noBrand: false });
+    expect(shellMode(undefined, { code: "network_error", message: "Cam UI is not connected to its engine." })).toEqual({ demo: false, noBrand: false });
+  });
+
+  it("follows the real auth.status: demo engine, and a live engine with no brand", async () => {
+    const demo = await demoEngine().execute<AuthStatus>("auth.status");
+    expect(demo.ok && shellMode(demo.result, null)).toEqual({ demo: true, noBrand: false });
+    const live = await createEngine({ backends: [], host: { demo: false } }).execute<AuthStatus>("auth.status");
+    expect(live.ok && shellMode(live.result, null)).toEqual({ demo: false, noBrand: true });
   });
 });
 
