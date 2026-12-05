@@ -291,3 +291,14 @@ export type AuthStatus = {
   /** One line for people: who is signed in, or that nobody is. */
   message: string;
 };
+
+/** `app.info`: this copy of Cam UI, for Settings, About. Never a path, token or key. */
+export type AppInfo = {
+  version: string;
+  /** null under a plain Node host (the CLI without Electron, tests). */
+  electron: string | null;
+  os: "darwin" | "linux" | "win32" | (string & {});
+  arch: string;
+  /** True when the demo backend replaces every brand. */
+  demo: boolean;
+};

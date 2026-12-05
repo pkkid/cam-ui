@@ -44,8 +44,22 @@ const WALL_GROUPS = `
   for (const name of ["Front door", "Driveway", "Backyard", "Garage"]) await window.cam.execute("app.cameras.set", { camera: name, group: "Outside" });
   for (const name of ["Nursery", "Living room"]) await window.cam.execute("app.cameras.set", { camera: name, group: "Inside" });
 `;
+/** One Settings section, cropped, in a window tall enough to hold the whole page. */
+const settingsSection = (theme: "light" | "dark", section: string): Shot => ({
+  out: `settings-${section}-${theme}.png`,
+  route: "#/settings",
+  theme,
+  size: "1280x4400",
+  crop: `#settings-${section}`,
+  cropPad: 16,
+});
+
+const SETTINGS_SECTIONS = ["appearance", "wall", "cameras", "account", "agents", "shortcuts", "about"];
 
 export const SHOTS: Record<string, Shot[]> = {
+  /** M1.10: each Settings section, dark and light. */
+  settings: SETTINGS_SECTIONS.flatMap((s) => [settingsSection("dark", s), settingsSection("light", s)]),
+
   /** M1.8: the topbar on each route, light and dark, and the views behind it. */
   shell: [
     topbar("dark", "#/", "wall"),

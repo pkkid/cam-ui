@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuditList } from "../audit";
 import { createDemoBackend, DEMO_IDS } from "../demo";
 import { createEngine, DEFAULT_SETTINGS, memorySettings } from "../engine";
-import type { AppSettings, CameraView, HostEvent } from "../model";
+import type { AppInfo, AppSettings, CameraView, HostEvent } from "../model";
 import type { ScenarioResult } from "./demo";
 import { demoEngine, run, runErr, runOk } from "./testkit";
 
@@ -16,6 +16,19 @@ describe("app.settings.get", () => {
 
   it("answers bad_params for any param", async () => {
     expect((await runErr("app.settings.get", { x: 1 })).code).toBe("bad_params");
+  });
+});
+
+describe("app.info", () => {
+  it("returns the version, platform and demo flag, and no path", async () => {
+    const info = await runOk<AppInfo>("app.info");
+    expect(info).toMatchObject({ demo: true, os: process.platform, arch: process.arch });
+    expect(typeof info.version).toBe("string");
+    expect(Object.keys(info).sort()).toEqual(["arch", "demo", "electron", "os", "version"]);
+  });
+
+  it("answers bad_params for any param", async () => {
+    expect((await runErr("app.info", { x: 1 })).code).toBe("bad_params");
   });
 });
 

@@ -33,3 +33,25 @@ index it.
 6. **Keyboard shortcuts**: the rebindable rows, as Mesh UI.
 7. **About**: version, update status, links (website, GitHub, license),
    and the third-party notice for go2rtc.
+
+## Built in M1
+
+- Deep links: `#/settings/<section>` scrolls to `appearance`, `wall`,
+  `cameras`, `account`, `agents`, `shortcuts` or `about`. The wall's
+  "Edit groups…" opens `#/settings/cameras`.
+- Wall view settings are renderer view state in localStorage
+  (`cam-ui:wall-settings:v1`, read with `useWallPrefs()`), not commands.
+- Cameras: a drag (or Move up and Move down in the row menu) writes
+  `app.cameras.set {order}` for each camera whose place changed. **Edit
+  groups…** saves with `app.groups.set`, then moves a renamed group's
+  cameras to its new name with `app.cameras.set {group}`. Rename… sets a
+  local name; empty goes back to the account's name.
+- The account section is titled "Camera account" (brand neutral) and lists
+  what `account.get` reports. The API key ID row comes with the Wyze client.
+- About reads `app.info` (version, Electron, OS) and shows
+  `THIRD_PARTY_NOTICES.md` in a dialog.
+- Disabled until later milestones, each with a tooltip saying when:
+  Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
+  cameras and Sign out… (M3), Install CLI and Check for updates (M6).
+- Add theme imports files or pasted JSON only; Mesh UI's Open VSX search and
+  theme Export need host bridge calls Cam UI does not have yet.

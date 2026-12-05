@@ -153,7 +153,7 @@ there for every later command test).
 - scope: Port Mesh UI's palette: `F1`, the topbar search and `>`; Search in (All, Commands, Cameras, Places); commands with icon, label, id and effect tag; cameras with status dot and model, Enter opens Camera (the placeholder in M1) and the preview shows the camera's placeholder scene; Places from Settings via `virtual:places`; the params step (camera picker first); the preview panel with the CLI line and Copy and the MCP tool name; nested confirm for disruptive and destructive commands.
 - done when: search and Places tests pass as in Mesh UI; running `camera.list` from the palette works; `ui:shot` of the palette matches [06-command-palette](mockups/06-command-palette.html) in light and dark, in the PR.
 
-### M1.10 Settings ☐
+### M1.10 Settings ✅ (#27)
 - after: M1.7, M1.8
 - docs: ux/pages/settings.md, architecture/cli-and-mcp.md (setup snippets)
 - files: src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/AppearanceSection.tsx, src/renderer/src/features/settings/WallSection.tsx, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/settings/GroupsDialog.tsx, src/renderer/src/features/settings/AgentsSection.tsx, src/renderer/src/features/settings/ShortcutsSection.tsx, src/renderer/src/features/settings/AboutSection.tsx, src/renderer/src/features/settings/settings.test.ts, THIRD_PARTY_NOTICES.md

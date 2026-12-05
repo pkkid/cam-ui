@@ -11,7 +11,7 @@ import { z } from "zod";
 import { ACCESS_LEVELS } from "../access";
 import { type AuditList, readAudit } from "../audit";
 import { CommandError } from "../errors";
-import type { AccessLevel, AppSettings, CameraPrefs, CameraView } from "../model";
+import type { AccessLevel, AppInfo, AppSettings, CameraPrefs, CameraView } from "../model";
 import { POLL } from "../poll";
 import { type AnyCommand, cameraParam, defineCommand, HOST_ONLY } from "../spec";
 import { cameraView } from "./camera";
@@ -48,6 +48,23 @@ export const commands: AnyCommand[] = [
     topic: "settings",
     poll: POLL.app,
     run: (ctx): Promise<AppSettings> => ctx.settings.get(),
+  }),
+
+  defineCommand({
+    id: "app.info",
+    label: "About Cam UI",
+    description: "This copy of Cam UI: its version, the Electron version, the operating system and whether it runs on demo cameras. Never a path or secret.",
+    icon: "info",
+    params: z.object({}),
+    effect: "query",
+    scope: "app",
+    run: async (ctx): Promise<AppInfo> => ({
+      version: ctx.host.version,
+      electron: ctx.host.electron,
+      os: process.platform,
+      arch: process.arch,
+      demo: ctx.host.demo,
+    }),
   }),
 
   defineCommand({
