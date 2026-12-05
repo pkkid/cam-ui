@@ -42,6 +42,7 @@ const stream = (over: Partial<StreamStatus> = {}): StreamStatus => ({
   height: 1080,
   fps: 20,
   kbps: 1400,
+  viewers: 1,
   since: iso(NOW - 3_600_000),
   lastError: null,
   ...over,

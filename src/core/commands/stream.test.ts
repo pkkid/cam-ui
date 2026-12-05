@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDemoBackend, DEMO_IDS } from "../demo";
-import { RECONNECT_MS } from "../demo/streams";
+import { createDemoStreams, RECONNECT_MS, type RealStreamServer } from "../demo/streams";
 import { memorySettings } from "../engine";
 import { CAMERA_STATES, type CameraView, type StreamStatus } from "../model";
 import { noStreams } from "../streams";
@@ -30,6 +30,31 @@ describe("stream.status", () => {
     const list = await runOk<StreamStatus[]>("stream.status", {}, demoEngine({ backend: createDemoBackend({ scenario: "reconnecting" }) }));
     expect(list.find((s) => s.camera === DEMO_IDS.driveway)?.state).toBe("reconnecting");
     expect(await runOk("stream.status", {}, demoEngine({ backend: createDemoBackend({ scenario: "signed_out" }) }))).toEqual([]);
+  });
+
+  it("reports viewers as null when simulated, with no stream server to count them", async () => {
+    const list = await runOk<StreamStatus[]>("stream.status");
+    for (const s of list) expect(s.viewers, s.camera).toBeNull();
+  });
+
+  it("passes the stream server's viewers and kbps through", async () => {
+    const backend = createDemoBackend();
+    let cameras: string[] = [];
+    const server: RealStreamServer = {
+      ...noStreams,
+      setCameras: async (list) => void (cameras = list.map((c) => c.id)),
+      status: async () =>
+        cameras.map((id) => ({
+          camera: id, state: "live", path: "demo", route: null, codec: "h264", width: 1280, height: 720, fps: 15,
+          kbps: id === DEMO_IDS.driveway ? 1034.2 : null, viewers: id === DEMO_IDS.driveway ? 2 : 0, since: null, lastError: null,
+        })),
+    };
+    const list = await runOk<StreamStatus[]>("stream.status", {}, demoEngine({ backend, streams: createDemoStreams(backend, { server }) }));
+    const by = Object.fromEntries(list.map((s) => [s.camera, s]));
+    expect(by[DEMO_IDS.driveway]).toMatchObject({ state: "live", kbps: 1034.2, viewers: 2 });
+    expect(by[DEMO_IDS.frontDoor]).toMatchObject({ state: "live", kbps: null, viewers: 0 });
+    // Offline and off are the world's to say; the stream server has no viewers for them.
+    expect(by[DEMO_IDS.garage]).toMatchObject({ state: "offline", viewers: 0 });
   });
 
   it("lists nothing before the stream server exists", async () => {

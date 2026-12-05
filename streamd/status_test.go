@@ -75,3 +75,21 @@ func TestStatusAcrossListUpdates(t *testing.T) {
 		t.Errorf("after quality change: %+v", a2)
 	}
 }
+
+// kbps is measured from what the camera's source plays, not from what
+// viewers pull: it is a number with or without a viewer, and the viewer
+// count follows who is attached.
+func TestStatusKbpsWithViewer(t *testing.T) {
+	h := demoCamera(t, CameraConfig{ID: "front", Source: "demo:front-door", Quality: "hd"})
+	before := h.waitFor("front", 4*time.Second, func(c CameraStatus) bool { return c.Kbps != nil })
+	if before.Viewers != 0 {
+		t.Errorf("viewers before %d, want 0", before.Viewers)
+	}
+	v := newViewer(t, h, "front")
+	v.frames(16, 10*time.Second)
+	c := h.camera("front")
+	if c.Viewers != 1 || c.Kbps == nil || *c.Kbps < 400 || *c.Kbps > 2500 {
+		t.Fatalf("with a viewer: viewers %d kbps %v", c.Viewers, c.Kbps)
+	}
+	t.Logf("with a viewer: viewers=%d kbps=%v", c.Viewers, *c.Kbps)
+}
