@@ -140,13 +140,24 @@ describe("createLiveStreams", () => {
 
   it("keeps a brand's cameras when its sources fail to read, and reads again on the next call", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
-    const { server, lists } = fakeServer();
-    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    const { server, lists, errors } = fakeServer();
+    const settings = memorySettings();
+    const live = createLiveStreams({ backends: [a.backend], server, settings: () => settings.get(), listWaitMs: 50 });
     await live.status();
     const sources = a.backend.sources;
     a.backend.sources = async () => Promise.reject(new Error("network"));
     await live.resync();
     expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A"]);
+    // A quality saved meanwhile still reaches the server.
+    await settings.update({ cameras: { "wyze:A": { quality: "sd" } } });
+    await live.resync();
+    expect(lists.at(-1)?.[0]?.quality).toBe("sd");
+    // A timeout while sources cannot be read gives no DHCP hint (nothing fresh to compare).
+    errors.set("wyze:A", { code: "timeout", at: "t1" });
+    await live.status();
+    await live.idle();
+    expect((await live.status("wyze:A"))[0]?.lastError?.code).toBe("timeout");
+    errors.delete("wyze:A");
     a.backend.sources = sources;
     a.state.sources = [src("wyze:A", "192.0.2.10"), src("wyze:B", "192.0.2.11")];
     await live.status();

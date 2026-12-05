@@ -71,7 +71,8 @@ function addressOf(url: string): string {
   }
 }
 
-type Built = { cameras: StreamCamera[]; owner: Map<CameraId, Backend> };
+/** `failed`: backends whose sources could not be read; their cameras are as last sent. */
+type Built = { cameras: StreamCamera[]; owner: Map<CameraId, Backend>; failed: Set<Backend> };
 
 export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const { server } = opts;
@@ -96,7 +97,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const prefs = opts.settings ? (await opts.settings()).cameras : {};
     const cameras: StreamCamera[] = [];
     const owner = new Map<CameraId, Backend>();
-    let failed = false;
+    const failed = new Set<Backend>();
     for (const backend of opts.backends) {
       let sources: StreamSource[];
       try {
@@ -106,11 +107,12 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         // One brand failing leaves the others streaming, and its own cameras as last sent; the next call tries again.
         // The error could name a host: never log it.
         log(`[cam-ui] ${backend.label} stream sources could not be read`);
-        failed = true;
+        failed.add(backend);
         for (const c of current?.cameras ?? []) {
           if (current?.owner.get(c.id) !== backend || owner.has(c.id)) continue;
           owner.set(c.id, backend);
-          cameras.push(c);
+          // The source as last read, with the settings as saved now.
+          cameras.push({ ...c, path: prefs[c.id]?.path ?? c.path, quality: prefs[c.id]?.quality ?? c.quality });
         }
         continue;
       }
@@ -125,8 +127,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         });
       }
     }
-    if (failed) dirty = true;
-    return { cameras, owner };
+    if (failed.size) dirty = true;
+    return { cameras, owner, failed };
   };
 
   /** Sends a list and waits until the server's status lists exactly those cameras (stdin can lag a call). */
@@ -175,6 +177,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     await backend.cameras();
     dirty = true;
     const built = await sync();
+    // No fresh read, so nothing to compare.
+    if (built.failed.has(backend)) return { before, after: undefined };
     return { before, after: built.cameras.find((c) => c.id === camera)?.source };
   };
 
