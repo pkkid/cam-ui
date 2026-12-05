@@ -527,6 +527,20 @@ describe("login and logout on a scripted terminal", () => {
     expect((await backend.status()).signedIn).toBe(false);
   });
 
+  it("run and scripts refuse auth.login.start, so a password never sits in --params or a file", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const params = JSON.stringify({ brand: "demo", fields: { email: "demo@example.com", password: "Pa55word!secret", keyId: "k", apiKey: "a" } });
+    const one = await cli(terminal(backend, []).host, ["run", "auth.login.start", "--params", params]);
+    expect(one.code).toBe(2);
+    expect(one.stderr).toContain("Sign in with cam-ui login");
+    const script = join(dir, "login.jsonl");
+    await writeFile(script, `{"id":"auth.login.start","params":${params}}\n`);
+    const lines = await cli(terminal(backend, []).host, ["run", script]);
+    expect(lines.code).toBe(10);
+    expect(lines.stderr).toContain("Sign in with cam-ui login");
+    expect((await backend.status()).signedIn).toBe(false);
+  });
+
   it("logout --confirm signs out without asking", async () => {
     const backend = createDemoBackend();
     const { host, asked } = terminal(backend, [], { inputIsTTY: false });
@@ -542,8 +556,9 @@ describe("ttyLineReader", () => {
     const stdin = Object.assign(new EventEmitter(), { setRawMode: vi.fn(), resume: vi.fn(), pause: vi.fn() });
     let out = "";
     const stderr = { write: (t: string) => ((out += t), true) };
-    const read = ttyLineReader(stdin as unknown as NodeJS.ReadStream, stderr as unknown as NodeJS.WriteStream);
-    return { stdin, read, output: () => out };
+    const restore: (() => void)[] = [];
+    const read = ttyLineReader(stdin as unknown as NodeJS.ReadStream, stderr as unknown as NodeJS.WriteStream, (r) => void restore.push(r));
+    return { stdin, read, output: () => out, exit: () => restore.forEach((r) => r()) };
   }
 
   it("hides a secret, handles backspace, and keeps pasted text for the next question", async () => {
@@ -552,9 +567,12 @@ describe("ttyLineReader", () => {
     t.stdin.emit("data", "hunterX\u007f2\r\nnext line\r");
     expect(await secret).toBe("hunter2");
     expect(t.output()).toBe("Password: \n");
-    expect(t.stdin.setRawMode).toHaveBeenLastCalledWith(false);
     expect(await t.read("Email: ", true)).toBe("next line");
     expect(t.output()).toBe("Password: \nEmail: next line\n");
+    // Echo stays off between questions, and comes back only at exit.
+    expect(t.stdin.setRawMode.mock.calls).toEqual([[true]]);
+    t.exit();
+    expect(t.stdin.setRawMode).toHaveBeenLastCalledWith(false);
   });
 
   it("answers null for Ctrl D on an empty line", async () => {

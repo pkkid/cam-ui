@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import type { ExecuteResult } from "../core/errors";
 import { errorLine, json, maskSensitive, renderTable } from "./format";
 import { type CliContext, type CliIo, EXIT } from "./index";
-import { usage } from "./run";
+import { LOGIN_ONLY, LOGIN_ONLY_MESSAGE, usage } from "./run";
 
 type Line = { line: number; id: string | null; result: ExecuteResult };
 
@@ -71,7 +71,11 @@ export async function runScript(io: CliIo, ctx: CliContext, target: string): Pro
     const parsed = parseLine(trimmed);
     const line = i + 1;
     const result: ExecuteResult =
-      "error" in parsed ? { ok: false, error: { code: "bad_params", message: parsed.error } } : await engine.execute(parsed.id, parsed.params);
+      "error" in parsed
+        ? { ok: false, error: { code: "bad_params", message: parsed.error } }
+        : LOGIN_ONLY.has(parsed.id)
+          ? { ok: false, error: { code: "bad_params", message: LOGIN_ONLY_MESSAGE } }
+          : await engine.execute(parsed.id, parsed.params);
     print({ line, id: parsed.id, result });
     if (!result.ok) {
       failed = true;

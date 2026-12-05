@@ -224,10 +224,13 @@ export const NO_LIVE_BACKEND = "Wyze sign-in comes in a later milestone, so ther
  * Reads one line from a terminal in raw mode, echoing typed characters only
  * when `echo` is set. Ctrl C sends SIGINT (cliMain exits 130) and answers
  * null; Ctrl D on an empty line answers null. Text typed past the newline
- * (a paste) is kept for the next question.
+ * (a paste) is kept for the next question. Raw mode (no terminal echo) stays
+ * on from the first question until the process exits, so a paste that
+ * arrives between two questions is never echoed.
  */
-export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: NodeJS.WriteStream = process.stderr) {
+export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: NodeJS.WriteStream = process.stderr, onExit: (restore: () => void) => void = (r) => process.once("exit", r)) {
   let carry = "";
+  let raw = false;
   return (question: string, echo: boolean): Promise<string | null> =>
     new Promise((resolve) => {
       out.write(question);
@@ -235,7 +238,6 @@ export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: Nod
       const finish = (value: string | null, rest = "") => {
         carry = rest;
         stdin.off("data", onData);
-        stdin.setRawMode(false);
         stdin.pause();
         out.write("\n");
         resolve(value);
@@ -264,7 +266,11 @@ export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: Nod
           if (echo) out.write(ch);
         }
       };
-      stdin.setRawMode(true);
+      if (!raw) {
+        raw = true;
+        stdin.setRawMode(true);
+        onExit(() => stdin.setRawMode(false));
+      }
       stdin.resume();
       stdin.on("data", onData);
       if (carry) {

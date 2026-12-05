@@ -69,7 +69,9 @@ in to (demo mode has only `demo`).
   answers `needs_verification` it prints the brand's hint and asks for the
   code; a code the brand refuses is asked for again, three tries in all.
   Secrets are never taken from flags, `--params` (refused, exit 2) or piped
-  input: without a terminal on stdin `login` stops with exit 2. Ctrl C or
+  input: without a terminal on stdin `login` stops with exit 2. For the same
+  reason `run auth.login.start` and a script line with it are refused
+  (`bad_params`, "Sign in with cam-ui login"). Ctrl C or
   the end of input cancels (exit 130). Success prints
   `Signed in to Wyze as <account>.`, or the `auth.login.*` envelope with
   `--format json`.

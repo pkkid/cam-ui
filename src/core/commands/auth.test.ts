@@ -122,6 +122,18 @@ describe("auth.login.start", () => {
     expect(err).toEqual({ code: "brand_error", message: "Stub did not accept the sign-in.", detail: { brand: "stub" } });
   });
 
+  it("scrubs a secret that JSON escapes in the detail", async () => {
+    const pin = 'a"b\\c-secret';
+    const b = stubBackend({
+      login: async () => {
+        throw new BackendError("brand_error", "Refused.", { brand: "stub", brandCode: pin });
+      },
+    });
+    const err = await runErr("auth.login.start", { brand: "stub", fields: { user: "u", pin } }, stubEngine(b));
+    expect(err.message).toBe("Stub did not accept the sign-in.");
+    expect(JSON.stringify(err)).not.toContain("secret");
+  });
+
   it("keeps a brand failure that holds no secret, with its code and detail", async () => {
     const b = stubBackend({
       login: async () => {

@@ -60,7 +60,8 @@ export function setupFields(backend: Backend, params: Record<string, unknown>): 
 function scrubbed(err: unknown, backend: Backend, secrets: string[]): unknown {
   if (!(err instanceof BackendError || err instanceof CommandError)) return err;
   const text = `${err.message} ${JSON.stringify(err.detail ?? {})}`;
-  if (!secrets.some((s) => s.length > 0 && text.includes(s))) return err;
+  // Detail is searched as JSON, so look for each secret as typed and as JSON escapes it.
+  if (!secrets.some((s) => s.length > 0 && (text.includes(s) || text.includes(JSON.stringify(s).slice(1, -1))))) return err;
   return new BackendError(err.code === "bad_params" ? "bad_params" : "brand_error", `${backend.label} did not accept the sign-in.`, { brand: backend.brand });
 }
 

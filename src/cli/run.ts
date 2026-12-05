@@ -71,8 +71,13 @@ async function info(ctx: CliContext, id: string): Promise<CommandInfo | undefine
   return (await ctx.engine()).commands().find((c) => c.id === id);
 }
 
+/** Commands that take a password or key: on the CLI only `login` runs them, so a secret is never in --params, a file or a script. */
+export const LOGIN_ONLY = new Set(["auth.login.start"]);
+export const LOGIN_ONLY_MESSAGE = "Sign in with cam-ui login; it asks on the terminal, so the password is never in a file or the shell history.";
+
 /** Runs one command id with the CLI's params and confirm flags. */
 async function runOne(io: CliIo, ctx: CliContext, id: string): Promise<number> {
+  if (LOGIN_ONLY.has(id)) return usage(io, ctx, LOGIN_ONLY_MESSAGE);
   let params: Params;
   try {
     params = await readParams(ctx.args.flags.params, ctx);
