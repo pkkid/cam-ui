@@ -1,8 +1,9 @@
 /**
- * Exposes `window.cam` to the renderer. Minimal until M1.3 adds the bridge
- * (`execute`, `commands`, `on`), built in src/main/ipc.ts next to the main
- * side of the same channels.
+ * Exposes `window.cam` to the renderer. The bridge itself is built in
+ * src/main/ipc.ts next to the main side of the same channels, so both halves
+ * are tested together.
  */
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
+import { createCamBridge } from "../main/ipc";
 
-contextBridge.exposeInMainWorld("cam", { platform: process.platform });
+contextBridge.exposeInMainWorld("cam", createCamBridge(ipcRenderer, process.platform));
