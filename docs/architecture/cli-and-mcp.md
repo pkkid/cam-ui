@@ -12,6 +12,22 @@ and MCP. The installer (or Settings, Install CLI) puts a `cam-ui` launcher
 on PATH. Windows uses the stdio relay; Linux without a Secret Service keeps
 the session in memory for that process only.
 
+The stream server (`cam-ui-streamd`, src/main/streamd.ts) is the host's
+too. `run`, scripts and `mcp` share one engine per process, so a command
+that asks for stream state (`stream.*`, `camera.list`, `camera.get`) starts
+the server on first need, and the process stops it before it exits (and
+streamd exits on its own if the parent dies). A command that never asks
+never starts it. In demo mode the demo cameras go to the server as `demo:`
+sources; without the binary (a dev checkout without Go) demo answers with
+simulated stream status and logs one line to stderr, never stdout, so an
+MCP client's stdio stays clean.
+
+`nodeHost()` in `src/cli/index.ts` is a test host, not a shipped surface:
+every `cam-ui` launcher runs the Electron `--cli` host. It takes the stream
+host by injection (`nodeHost({ streams: createStreamdHost(...) })`), since
+`src/cli` never imports `src/main`, and `cliMain` calls its `close()`
+before exit; without one it uses the simulated demo streams.
+
 ## Usage
 
 ```sh
@@ -115,7 +131,8 @@ to the snapshot folder when omitted, and prints the path, never the bytes.
   host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
   and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
   the server the same `grant()` to filter the tool list. The engine comes
-  from the CLI host (`ctx.engine("mcp")`); until M3 brings a live session,
+  from the CLI host (`ctx.engine("mcp")`), so MCP streams through the same
+  stream server as `run`; `runMcp` builds no engine of its own. Until M3 brings a live session,
   `cam-ui mcp` without `--demo` says to use `--demo` and exits.
 
 ## Setup snippets
