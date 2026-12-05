@@ -2,7 +2,7 @@
  * Dev-only gallery of every UI primitive (components/ui/) and the theme
  * controls, with invented data, so they can be checked in every theme in
  * light and dark. Shown at #/dev/ui only when import.meta.env.DEV is true
- * (App.tsx), as Mesh UI's chart gallery at #/dev/charts. Not linked from
+ * (app/routes.ts), as Mesh UI's chart gallery at #/dev/charts. Not linked from
  * anywhere. Nothing here runs a command.
  */
 import { Bell, Camera, Copy, Maximize2, MoreHorizontal, Palette, Pencil, Power, RotateCw, Search, Trash2, Volume2, VolumeX } from "lucide-react";

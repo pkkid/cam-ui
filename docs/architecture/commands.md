@@ -232,6 +232,7 @@ Params are a union on `brand`: each brand's fields come from its
 | `app.access.set` | write | `cli?`, `mcp?`, `secrets?`, `images?` | Window only: hidden from MCP, `bad_params` from the CLI | v1 |
 | `app.audit.list` | query | `since?`, `limit?` | CLI and MCP calls this week, never their results | v1 |
 | `app.cli.install` | write | | Puts `cam-ui` on PATH. Not an MCP tool | v1 |
+| `app.demo.set` | write | `enabled` | "Restart in demo mode" and leaving it: relaunches Cam UI with or without the demo backend (as Mesh UI). Already in that mode: `{ demo, restarting: false }`, no relaunch. Window only: not an MCP tool, `bad_params` from the CLI. In `commands/app-demo.ts` | v1 |
 
 ### demo (`commands/demo.ts`, scope app, `demoOnly`)
 

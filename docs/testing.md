@@ -63,6 +63,21 @@ never change, and never look.
 theme (Gruvbox Hard dark) for chat and the default theme for PRs, as Mesh
 UI's AGENTS.md describes. Only demo scenes ever appear.
 
+`scripts/ui-shot.mjs` is Mesh UI's, ported: it builds `out/` when `src/`
+is newer, starts it with `CAM_UI_HEADLESS=1` (offscreen, never shown; on
+Linux with no `DISPLAY` and `--ozone-platform=headless`) and a temp user
+data dir, drives it over the DevTools protocol, and fails when the renderer
+logs an error. `--help` lists the options. The ones used most:
+
+- `--route '#/events'`, `--theme light|dark` (default dark), and
+  `--theme-file none` for the default theme instead of Gruvbox Hard
+  (`test/ui-shots/themes/gruvbox-hard.json`).
+- `--crop header` (a CSS selector, here the topbar) or `--crop x,y,w,h`.
+- `--set <name>`: a named list from `test/ui-shots/shots.ts` (`shell` is
+  the topbar on every route in light and dark), with `--out-dir`.
+- `--live`: starts without demo, to see the no-brand screen. No brand is
+  registered in M1, so nothing is signed in and nothing calls a brand.
+
 ## Packaging and CI
 
 Packaging checks run locally: `pnpm dist:dir`, then `pnpm dist:smoke` (the
