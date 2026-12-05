@@ -69,6 +69,13 @@ export type WyzeAuth = {
 
 export function createWyzeAuth(ctx: WyzeContext): WyzeAuth {
   let pending: Pending | null = null;
+  // Sign-in, code and sign-out run one at a time, so a sign-out always has the last word.
+  let chain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn, fn);
+    chain = run.catch(() => {});
+    return run;
+  };
 
   const live = (): Pending | null => {
     if (pending && ctx.clock() >= pending.expires) pending = null;
@@ -79,14 +86,15 @@ export function createWyzeAuth(ctx: WyzeContext): WyzeAuth {
   const signedIn = async (answer: LoginAnswer, email: string, apiKey: ApiKey): Promise<void> => {
     const tokens = tokensOf(answer);
     if (!tokens) throw brandError("Wyze did not send a session. Try again.");
-    await ctx.save({ keyId: apiKey.keyId, apiKey: apiKey.apiKey, account: email, since: new Date(ctx.clock()).toISOString(), cameras: undefined });
+    // One write for the whole session, then the client adopts the tokens.
+    await ctx.save({ tokens, keyId: apiKey.keyId, apiKey: apiKey.apiKey, account: email, since: new Date(ctx.clock()).toISOString(), cameras: undefined });
     await (await ctx.client()).setTokens(tokens);
   };
 
   return {
     pending: () => live() !== null,
 
-    async login(fields) {
+    login: (fields) => serial(async (): Promise<M.LoginResult> => {
       const email = (fields.email ?? "").trim();
       const password = fields.password ?? "";
       const apiKey = { keyId: (fields.keyId ?? "").trim(), apiKey: fields.apiKey ?? "" };
@@ -123,9 +131,9 @@ export function createWyzeAuth(ctx: WyzeContext): WyzeAuth {
       if (!verificationId) throw brandError("Wyze asked for a code but did not say how to check it. Try again.");
       pending = { email, passwordHash, apiKey, method, verificationId, expires: ctx.clock() + PENDING_MS };
       return { state: "needs_verification", hint: HINTS[method], offered: [method] };
-    },
+    }),
 
-    async verify(code) {
+    verify: (code) => serial(async () => {
       const p = live();
       if (!p) throw new BackendError("bad_params", "No Wyze sign-in is waiting for a code. Sign in again.", { brand: BRAND });
       const client = await ctx.client();
@@ -146,12 +154,13 @@ export function createWyzeAuth(ctx: WyzeContext): WyzeAuth {
       }
       if (pending === p) pending = null;
       await signedIn(answer, p.email, p.apiKey);
-    },
+    }),
 
-    async logout() {
-      pending = null;
-      await ctx.reset();
-    },
+    logout: () =>
+      serial(async () => {
+        pending = null;
+        await ctx.reset();
+      }),
   };
 }
 

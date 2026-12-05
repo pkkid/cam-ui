@@ -271,6 +271,16 @@ describe("session", () => {
     expect(wyze.requests.length).toBe(before);
   });
 
+  it("a sign-out sent while a sign-in is in flight has the last word", async () => {
+    const s = store();
+    const b = backend(s);
+    const login = b.login(fields(PLAIN));
+    const logout = b.logout();
+    await Promise.all([login, logout]);
+    expect(s.data).toBeNull();
+    expect(await b.status()).toMatchObject({ signedIn: false, pending: false });
+  });
+
   it("logout drops a waiting sign-in", async () => {
     const b = backend();
     await b.login(fields(TOTP));
