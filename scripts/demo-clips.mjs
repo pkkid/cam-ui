@@ -22,9 +22,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { sceneSvg } from "../src/core/demo/scenes.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const { sceneSvg } = await import(join(ROOT, "src/core/demo/scenes.ts"));
 
 /** Clip length and rate. M2.4 paces frames from these; keep them in step with the README. */
 const FPS = 15;
@@ -154,56 +154,58 @@ function buildGraph(clip, inputs) {
   return parts;
 }
 
-for (const clip of clips) {
-  const dir = join(work, clip.name);
-  mkdirSync(dir);
-  let svg = sceneWithoutGrain(clip.scene, clip.night === true);
-  if (clip.extra === "tree") for (const f of TREE) svg = cut(svg, f);
+try {
+  for (const clip of clips) {
+    const dir = join(work, clip.name);
+    mkdirSync(dir);
+    let svg = sceneWithoutGrain(clip.scene, clip.night === true);
+    if (clip.extra === "tree") for (const f of TREE) svg = cut(svg, f);
 
-  const inputs = {};
-  const inArgs = ["-loop", "1", "-framerate", String(FPS), "-i", rasterize(svg, join(dir, "scene.png"), W, H)];
-  if (clip.extra === "car") {
-    inputs.car = 1;
-    inArgs.push("-loop", "1", "-framerate", String(FPS), "-i", rasterize(CAR_SVG, join(dir, "car.png"), CAR.w * S, CAR.h * S));
-  } else if (clip.extra === "tree") {
-    inputs.tree = 1;
-    const file = rasterize(treeLayerSvg(clip.scene, clip.night === true), join(dir, "tree.png"), TREE_BOX.w * S, TREE_BOX.h * S);
-    inArgs.push("-loop", "1", "-framerate", String(FPS), "-i", file);
-  }
+    const inputs = {};
+    const inArgs = ["-loop", "1", "-framerate", String(FPS), "-i", rasterize(svg, join(dir, "scene.png"), W, H)];
+    if (clip.extra === "car") {
+      inputs.car = 1;
+      inArgs.push("-loop", "1", "-framerate", String(FPS), "-i", rasterize(CAR_SVG, join(dir, "car.png"), CAR.w * S, CAR.h * S));
+    } else if (clip.extra === "tree") {
+      inputs.tree = 1;
+      const file = rasterize(treeLayerSvg(clip.scene, clip.night === true), join(dir, "tree.png"), TREE_BOX.w * S, TREE_BOX.h * S);
+      inArgs.push("-loop", "1", "-framerate", String(FPS), "-i", file);
+    }
 
-  for (const v of VARIANTS) {
-    const graph = [
-      ...buildGraph(clip, inputs),
-      `[pan]scale=${v.width}:${v.height}:flags=lanczos:out_color_matrix=bt709,format=yuv420p,noise=c0s=5:c0f=t,setsar=1[v]`,
-    ].join(";");
-    const file = join(outDir, `${clip.name}${v.suffix}.h264`);
-    ffmpeg([
-      ...inArgs,
-      "-filter_complex", graph,
-      "-map", "[v]",
-      "-frames:v", String(FPS * SECONDS),
-      "-r", String(FPS),
-      "-c:v", "libx264",
-      "-threads", "1",
-      "-profile:v", "baseline",
-      "-level:v", v.level,
-      "-preset", "slow",
-      "-g", String(FPS),
-      "-keyint_min", String(FPS),
-      "-sc_threshold", "0",
-      "-bf", "0",
-      "-b:v", `${v.kbps}k`,
-      "-maxrate", `${v.kbps}k`,
-      "-bufsize", `${v.kbps}k`,
-      "-x264-params", "repeat-headers=1:aud=1:open-gop=0",
-      "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-      "-bitexact",
-      "-f", "h264",
-      file,
-    ]);
-    console.log(file);
+    for (const v of VARIANTS) {
+      const graph = [
+        ...buildGraph(clip, inputs),
+        `[pan]scale=${v.width}:${v.height}:flags=lanczos:out_color_matrix=bt709,format=yuv420p,noise=c0s=5:c0f=t,setsar=1[v]`,
+      ].join(";");
+      const file = join(outDir, `${clip.name}${v.suffix}.h264`);
+      ffmpeg([
+        ...inArgs,
+        "-filter_complex", graph,
+        "-map", "[v]",
+        "-frames:v", String(FPS * SECONDS),
+        "-r", String(FPS),
+        "-c:v", "libx264",
+        "-threads", "1",
+        "-profile:v", "baseline",
+        "-level:v", v.level,
+        "-preset", "slow",
+        "-g", String(FPS),
+        "-keyint_min", String(FPS),
+        "-sc_threshold", "0",
+        "-bf", "0",
+        "-b:v", `${v.kbps}k`,
+        "-maxrate", `${v.kbps}k`,
+        "-bufsize", `${v.kbps}k`,
+        "-x264-params", "repeat-headers=1:aud=1:open-gop=0:colorprim=bt709:transfer=bt709:colormatrix=bt709",
+        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+        "-bitexact",
+        "-f", "h264",
+        file,
+      ]);
+      console.log(file);
+    }
   }
+} finally {
+  if (args.keep) console.log(`Intermediate files kept in ${work}`);
+  else rmSync(work, { recursive: true, force: true });
 }
-
-if (args.keep) console.log(`Intermediate files kept in ${work}`);
-else rmSync(work, { recursive: true, force: true });
