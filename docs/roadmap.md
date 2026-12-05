@@ -28,7 +28,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
-| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | in review ([review](reviews/M3.md)); M3.11 waits on the maintainer's capture |
+| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
@@ -482,7 +482,7 @@ Carried from M2:
 - From M1, still open: default theme Classic vs Gruvbox Hard.
 
 Carried from M3 (to M4 unless the review says otherwise):
-- M3.11 if the capture has not landed by the merge: M4's first story.
+- Unconfirmed live: the second-factor route, Wyze's error codes and a working `get_iotc_info` request (the `get_device_Info` fallback covers keys). Confirm on an account with a second factor; recapture with headers to answer open questions 9 and 11.
 - Opaque camera ids: the brand derives a stable id instead of `wyze:<MAC>`, the MAC stays in secrets (review question 2, decided: an M4 story).
 - A supported camera with missing connection details shows `connecting`, not its own state.
 - `streamd` confirms a new camera list by ids only; changed sources for the same id are not confirmed (needs a protocol change).
