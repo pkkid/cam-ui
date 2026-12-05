@@ -261,6 +261,16 @@ describe("wyze-capture redaction", () => {
     expectNoPlanted(files.map((f: { text: string }) => f.text).join("\n"));
   });
 
+  it("blocks a returned value in keys even when it is also an enum elsewhere", () => {
+    const raw = {
+      device_list: [{ nickname: "camera", product_type: "Camera", property_list: [{ pid: "P3", value: 1 }] }],
+      group_list: [{ group_id: "P3" }],
+      sort: { room_camera: 1, P3: 2 },
+    };
+    const blocked = [...cap.leaves(raw)];
+    expect(cap.redact(raw, "", blocked).sort).toEqual({ "<key>": "integer" });
+  });
+
   it("does not keep a name as an enum, key or file name", () => {
     expect(cap.redact({ mfa_options: ["SageNursery"], product_model: "SageNursery", product_type: "Sage Nursery" })).toEqual({
       mfa_options: ["string"],
@@ -302,10 +312,7 @@ describe("wyze-capture redaction", () => {
       group_list: [{ group_id: "P42" }],
       device_sort_list: { nurseryCam: 1, room_nurserycam: 2, shortId42: 3, P42: 4, P3: 5, p2p_id: "x" },
     };
-    const received = new Set<string>();
-    const enums = new Set<string>();
-    cap.leaves(raw, received, enums);
-    const blocked = cap.blockedValues(received, enums);
+    const blocked = [...cap.leaves(raw)];
     const kept = new Map();
     const shape = cap.redact(raw, "", blocked, kept);
     expect(shape.device_sort_list).toEqual({ "<key>": "integer", P3: "integer", p2p_id: "string" });

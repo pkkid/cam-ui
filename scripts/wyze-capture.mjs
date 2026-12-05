@@ -100,7 +100,7 @@ export class CaptureError extends Error {}
  * start, no digit pairs: `device_list`, `errorCode`, `p2p_id`) or property
  * ids (`P3`), and contain no value Wyze returned outside an enum field (a
  * camera name or group id used in a map key). Anything else becomes `<key>`.
- * `blocked` holds those values, lower-cased (see `blockedValues`).
+ * `blocked` holds those values, lower-cased (see `leaves`).
  */
 export function safeKey(key, blocked = []) {
   const lower = key.toLowerCase();
@@ -171,25 +171,20 @@ export function redact(value, key = "", blocked = [], kept = new Map(), path = "
 }
 
 /**
- * Walks a raw response: every string and number value Wyze returned goes in
- * `into` (lower-cased), and those sitting in an enum field (a model, a
- * property id) also go in `enums`.
+ * Walks a raw response and adds to `into` (lower-cased) every string and
+ * number value Wyze returned outside an enum field: no key may contain one.
+ * Each occurrence counts on its own, so a camera named "camera" is blocked
+ * even though `Camera` is also a product type.
  */
-export function leaves(value, into = new Set(), enums = new Set(), key = "", parent = null) {
-  if (Array.isArray(value)) for (const v of value) leaves(v, into, enums, key, null);
+export function leaves(value, into = new Set(), key = "", parent = null) {
+  if (Array.isArray(value)) for (const v of value) leaves(v, into, key, null);
   else if (value !== null && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) leaves(v, into, enums, k, value);
+    for (const [k, v] of Object.entries(value)) leaves(v, into, k, value);
   } else if (typeof value === "string" || typeof value === "number") {
-    const lower = String(value).toLowerCase();
-    into.add(lower);
-    if (keepEnum(key, value) || (key === "pid" && parent && isPropertyId(value))) enums.add(lower);
+    const isEnum = keepEnum(key, value) || (key === "pid" && parent !== null && isPropertyId(value));
+    if (!isEnum) into.add(String(value).toLowerCase());
   }
   return into;
-}
-
-/** Values Wyze returned outside enum fields: no key may contain one. */
-export function blockedValues(received, enums) {
-  return [...received].filter((r) => !enums.has(r));
 }
 
 /**
@@ -279,11 +274,10 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const apiKey = (await ask("API Key: ", { hidden: true })).trim();
   const phoneId = randomUUID();
   const secrets = [email, password, hashPassword(password), keyId, apiKey, phoneId];
-  const received = new Set();
-  const enums = new Set();
+  const blocked = new Set();
   const files = [];
   const record = (name, endpoint, response) => {
-    leaves(response, received, enums);
+    leaves(response, blocked);
     files.push({ name, endpoint, raw: response });
   };
 
@@ -313,7 +307,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
       verify = { mfa_type: "PrimaryPhone", verification_id: sms?.session_id };
     } else {
       log("No second-factor kind this script knows. The login shape is saved; stopping.");
-      return finish(files, secrets, blockedValues(received, enums));
+      return finish(files, secrets, [...blocked]);
     }
     const code = (await ask("Code: ", { hidden: true })).trim();
     secrets.push(code);
@@ -325,7 +319,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const accessToken = login?.access_token;
   if (!accessToken) {
     log("Sign-in did not return a token. The response shape is saved; stopping (no retry).");
-    return finish(files, secrets, blockedValues(received, enums));
+    return finish(files, secrets, [...blocked]);
   }
   secrets.push(accessToken);
   if (login.refresh_token) secrets.push(login.refresh_token);
@@ -358,7 +352,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     log(`  ${tag}: done`);
   }
 
-  return finish(files, secrets, blockedValues(received, enums));
+  return finish(files, secrets, [...blocked]);
 }
 
 /**
