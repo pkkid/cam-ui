@@ -24,7 +24,7 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "vitest run test/e2e --testTimeout=180000",
+    "test:e2e": "vitest run test/e2e --testTimeout=180000 --no-file-parallelism",
     "test:keychainless": "pnpm build && node scripts/dist-smoke.mjs --keychainless",
     "streamd": "node scripts/streamd.mjs build",
     "streamd:all": "node scripts/streamd.mjs all",

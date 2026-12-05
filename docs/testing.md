@@ -57,7 +57,7 @@ never change, and never look.
 | Stream server | Go tests in `streamd/`: the stdin protocol, the HTTP API and its token, loopback-only binding, demo clip looping. Protocol code is go2rtc's and tested there |
 | Stream server client | Against `test/fake-streamd/` (a Node stand-in for the same contract): start, ready line, stdin config, token on every call, restart after a crash, giving up after repeated crashes, error mapping, no token or source URL in errors or logs |
 | Host wiring | `src/main/streamd.test.ts`: binary resolution (dev and packaged), start on first need, demo cameras as `demo:` sources, stop on quit, the missing-binary fallback, and that the server dies with its parent; the real binary too when `pnpm streamd` has built it |
-| Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app |
+| Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app; and [sign-in on the fake](#sign-in-on-the-fake) in live mode |
 | Renderer | Component tests for the wall layout math, state mapping and the confirm flow; `pnpm ui:shot` screenshots in demo mode |
 
 ## Main and streamd together
@@ -80,6 +80,35 @@ The test runs it three times: against the app as built, which must pass,
 and against two staged copies that must fail: one with no binary in
 `resources/bin/`, and one whose binary plays clips cut down to their SPS
 and PPS, so cameras are live and connect but no picture is ever sent.
+
+`pnpm test:e2e` runs its files one at a time (`--no-file-parallelism`), so
+two files never build `out/` at once; together about two minutes.
+
+### Sign-in on the fake
+
+`test/e2e/signin-fake.test.ts` runs the same script with `--fake`: live
+mode, not demo, against the fake Wyze (`test/fake-wyze/`, started inside
+the script on a random `127.0.0.1` port, with `CAM_UI_FAKE_ORIGIN` as
+`pnpm dev:fake` sets it, so its cameras play as demo clips). Through the
+window, the way a person does it, it:
+
+1. opens Settings, Camera accounts and **Sign in…**, types the account,
+   then the Key ID and API Key, and the code (`totp@example.com`, 123456);
+2. waits for Cameras found to list cameras, then **Open the wall**;
+3. waits for a tile to decode frames, as the demo run does;
+4. checks the brand's section in `session.json`: present while signed in
+   when there is a real keychain, never written when there is none;
+5. signs out (**Sign out…**, confirmed) and checks `stream.status` serves
+   no camera, the wall has no tile video and the section is gone;
+6. closes the window and checks `cam-ui-streamd` exited with the app.
+
+Sign-out sends the stream server an empty camera list; the process itself
+stops with the app. With a keychain the run uses the app's existing
+"Cam UI Safe Storage" key; `session.json` lives only in the run's temp
+user data dir.
+
+It must fail twice more: with `--break-signin` (the fake answers 500 to
+every sign-in) and with a staged app that has no stream server binary.
 
 ## Screenshots
 
