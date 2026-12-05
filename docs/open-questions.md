@@ -19,6 +19,17 @@ into the docs they affect.
    is open? The CLI and MCP need a path that works without a window.
 4. **Pan and tilt:** which K-commands does go2rtc support today, and is the
    Pan v3 fix upstream yet? Presets and motion tracking: local or cloud?
+   **Partly answered (code, M4.6):** go2rtc v1.10.0 sends no pan or tilt
+   K-commands and keeps its camera session private. Its DTLS IO-control
+   fix (#2758) is in v1.10.0; the PTZ work is open upstream: relative
+   move K11000 (#2761, tested on a Pan v3), position read K11006/K11007
+   (#2762) and an HTTP API (#2779). streamd carries a one-method patch
+   (`Client.WriteIOCtrl`, [PATCHES.md](../streamd/PATCHES.md)) and builds
+   K11000 (move), K11018 (go to) and K11004 (home) itself
+   ([stream-server.md](architecture/stream-server.md#pan-and-tilt)).
+   Open: the K11018 first field and scale, the K11004 argument and the
+   K11000 units on a real Pan camera; presets and motion tracking are
+   not looked at yet (later in the roadmap).
 5. **Local controls:** which of spotlight, siren, night vision and status
    light work as local K-commands (faster, no cloud) versus only through
    `run_action` and `set_property`?

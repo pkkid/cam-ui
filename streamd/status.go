@@ -27,6 +27,8 @@ type CameraStatus struct {
 	Viewers   int        `json:"viewers"`
 	Since     *string    `json:"since"`
 	LastError *LastError `json:"lastError"`
+	// PTZ is a demo camera's virtual pan and tilt; absent for other cameras.
+	PTZ *PTZPosition `json:"ptz,omitempty"`
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
