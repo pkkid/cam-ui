@@ -11,7 +11,7 @@
  */
 
 import type { Backend } from "../backend";
-import { createDemoBackend, createDemoStreams } from "../demo";
+import { createDemoBackend, createDemoStreams, isDemoBackend } from "../demo";
 import { createEngine, type Engine, type EngineOptions, memorySettings } from "../engine";
 import type { ExecuteError, ExecuteResult } from "../errors";
 import type { AppSettings } from "../model";
@@ -36,9 +36,11 @@ const isStore = (s: TestEngineOptions["settings"]): s is SettingsStore => typeof
 
 /** A fresh engine on the demo backend. */
 export function demoEngine(opts: TestEngineOptions = {}): Engine {
+  const backend = opts.backend ?? createDemoBackend();
   return createEngine({
-    backends: [opts.backend ?? createDemoBackend()],
-    streams: opts.streams ?? createDemoStreams(),
+    backends: [backend],
+    // The demo stream server shares the demo backend's world, so writes show in stream status.
+    streams: opts.streams ?? (isDemoBackend(backend) ? createDemoStreams(backend) : createDemoStreams()),
     settings: isStore(opts.settings) ? opts.settings : memorySettings(opts.settings),
     commands: opts.commands,
     surface: opts.surface ?? "ui",

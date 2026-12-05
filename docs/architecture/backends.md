@@ -82,7 +82,7 @@ unsupported controls is tested too.
 | --- | --- | --- | --- | --- |
 | Front door | wyze | Video Doorbell v2 | TUTK, LAN | Live, frequent motion |
 | Driveway | wyze | Cam v4 | WebRTC (fallback) | Live |
-| Backyard | wyze | Cam v3 | TUTK, LAN | Live, night vision |
+| Backyard | wyze | Cam v3 (Floodlight accessory) | TUTK, LAN | Live, night vision |
 | Nursery | wyze | Cam Pan v3 | TUTK, LAN | Live, pan and tilt |
 | Garage | wyze | Cam v3 Pro | TUTK | Offline |
 | Living room | wyze | Cam OG | WebRTC | Camera off |
@@ -90,6 +90,35 @@ unsupported controls is tested too.
 
 Video comes from bundled clips we render ourselves (no real footage), looped
 by the stream server.
+
+The code is in `src/core/demo/`:
+
+- `fixtures.ts`: the account, the seven cameras, their stream facts
+  (path, route, codec, HD and SD sizes), the extras the model has no field
+  for (spotlight, floodlight, siren, pan and tilt position and presets,
+  motion tracking, SD card, latest firmware) and three days of invented
+  events. Ids use locally administered MACs (`wyze:02DE...`) and addresses
+  come from the documentation range `192.0.2.0/24`. Between them the
+  cameras cover every capability; Shed has none.
+- `backend.ts`: `createDemoBackend({ clock, seed, scenario, slowMs })`.
+  Writes check the camera's capability (`not_supported`) and reachability
+  (`camera_offline`), then apply. A restart or firmware update shows
+  `connecting` for 10s, the siren stops after 30s, and Front door records an
+  event every 6 minutes while motion detection is on. `extras(id)` and
+  `account()` expose what `Camera` does not hold. Event thumbnails are the
+  camera's scene; clips wait for the demo clips (M2).
+- `streams.ts`: `createDemoStreams(backend)`, a `StreamServer` over the same
+  world, so stream status follows the cameras: `offline`, `off`,
+  `connecting` during a restart, else the stream's own state with its path,
+  route, codec, size for the chosen quality, and an fps and kbps that wander
+  a little. `connect` answers `stream_error` until M2. Hosts and the
+  testkit create the pair together.
+- `scenes.ts`: one illustrated SVG scene per camera (the mockups' six plus
+  the Shed), with a night (grayscale infrared) variant and an optional
+  timestamp, as placeholder pictures until there is video.
+- `scenario.ts`: `default`, `all_live`, `reconnecting` (Driveway drops),
+  `empty` (no cameras), `slow` (every call waits about 1.5s) and
+  `signed_out`. `setScenario` rebuilds the fixtures, undoing every write.
 
 ## Fakes
 
