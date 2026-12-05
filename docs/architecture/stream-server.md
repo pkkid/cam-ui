@@ -113,10 +113,17 @@ later improvement ([open questions](../open-questions.md)).
   the stderr log line is the acknowledgment: `hello` is logged once the
   token is set and `cameras` once the new list is in `/status`, so a
   client that needs the new state waits for that line before calling the
-  API.
+  API. The engine (`src/core/streams/process.ts`) sends a new token (64
+  hex characters) on every start and counts the server ready once an
+  authorized `GET /status` answers 200; it resends the latest camera list
+  at that moment.
 - **Listen:** `--listen` takes a loopback IP literal and port only
   (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
   with code 2 before binding.
+- **Restarts:** if it exits on its own, the engine starts it again with
+  backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
+  camera list. After 3 restarts inside a minute it gives up, and every call
+  answers `stream_error` until the next app start.
 - **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
   line). The server also exits when its parent pid disappears, so a crashed
   app never leaves it running.
@@ -145,6 +152,13 @@ Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
 `not_found` for an unknown route or camera id. Until video lands, the
 `/cameras/{id}/...` routes answer 501 `not_supported` for a known camera.
+Once video lands, `POST /cameras/{id}/webrtc` takes the offer as
+`Content-Type: application/sdp` and answers 200 or 201 with the answer SDP
+as the body (WHEP-style, the one non-JSON response), and `restart`,
+`quality` and `ptz` answer 204. The engine (`src/core/streams/client.ts`)
+never shows an error body: any failure becomes `stream_error` with
+`detail.path` and `detail.status`, except 501, which becomes
+`not_supported`.
 
 `GET /status` returns the cameras in the order the engine sent them, with
 the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`

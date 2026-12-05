@@ -1,0 +1,94 @@
+/**
+ * The wire contract between the engine and `cam-ui-streamd`: the ready line
+ * on stdout, the config messages on stdin and the HTTP API's JSON shapes.
+ * Plain types and parsers only; see docs/architecture/stream-server.md.
+ */
+
+import { CAMERA_STATES, type CameraId, type CameraState, type Quality, type StreamPath, type StreamStatus } from "../model";
+
+/** One camera as the stream server gets it on stdin. `source` holds keys: it never leaves the engine except on stdin. */
+export type StreamCamera = {
+  id: CameraId;
+  /** A go2rtc source URL. Secret. */
+  source: string;
+  path: StreamPath | null;
+  quality: Quality;
+};
+
+/** One JSON object per line on the stream server's stdin. */
+export type StdinMessage = { type: "hello"; token: string } | { type: "cameras"; cameras: StreamCamera[] } | { type: "quit" };
+
+/** The first line the stream server prints on stdout. */
+export type ReadyLine = { ready: true; port: number };
+
+/** Parses the ready line, or returns null for anything else. */
+export function parseReadyLine(line: string): ReadyLine | null {
+  try {
+    const v = JSON.parse(line) as unknown;
+    if (typeof v !== "object" || v === null) return null;
+    const o = v as Record<string, unknown>;
+    if (o.ready !== true || typeof o.port !== "number" || !Number.isInteger(o.port) || o.port <= 0 || o.port > 65535) return null;
+    return { ready: true, port: o.port };
+  } catch {
+    return null;
+  }
+}
+
+/** Encodes one stdin message as a line. */
+export function encodeMessage(msg: StdinMessage): string {
+  return `${JSON.stringify(msg)}\n`;
+}
+
+/** One camera in `GET /status`: `{"cameras":[...]}`. */
+export type WireCameraStatus = {
+  id: CameraId;
+  state: CameraState;
+  path: StreamPath | null;
+  route: "lan" | "relay" | null;
+  codec: "h264" | "h265" | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  kbps: number | null;
+  viewers: number;
+  since: string | null;
+  lastError: { code: string; message: string; at: string } | null;
+};
+
+export type WireStatus = { cameras: WireCameraStatus[] };
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | null => (values.includes(v as T) ? (v as T) : null);
+
+/** Maps `GET /status` to model statuses, dropping anything malformed. Throws on a body that is not the expected object. */
+export function parseStatus(body: unknown): StreamStatus[] {
+  if (typeof body !== "object" || body === null || !Array.isArray((body as { cameras?: unknown }).cameras)) {
+    throw new Error("malformed status");
+  }
+  const out: StreamStatus[] = [];
+  for (const raw of (body as { cameras: unknown[] }).cameras) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const c = raw as Record<string, unknown>;
+    const id = str(c.id);
+    const state = oneOf(c.state, CAMERA_STATES);
+    if (!id || !state) continue;
+    const e = c.lastError as Record<string, unknown> | null | undefined;
+    const lastError =
+      e && typeof e === "object" && str(e.code) && str(e.message) && str(e.at) ? { code: e.code as string, message: e.message as string, at: e.at as string } : null;
+    out.push({
+      camera: id,
+      state,
+      path: str(c.path),
+      route: oneOf(c.route, ["lan", "relay"] as const),
+      codec: oneOf(c.codec, ["h264", "h265"] as const),
+      width: num(c.width),
+      height: num(c.height),
+      fps: num(c.fps),
+      kbps: num(c.kbps),
+      since: str(c.since),
+      lastError,
+    });
+  }
+  return out;
+}

@@ -1,0 +1,175 @@
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test/fake-streamd/server";
+import { BackendError } from "../errors";
+import { MAX_RESTARTS, StreamdProcess, type StreamdOptions } from "./process";
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const open: StreamdProcess[] = [];
+const make = (opts: StreamdOptions): StreamdProcess => {
+  const p = new StreamdProcess(opts);
+  open.push(p);
+  return p;
+};
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((p) => p.close()));
+});
+
+describe("StreamdProcess", () => {
+  it("starts the server, reads the ready line and sends hello and the cameras on stdin", async () => {
+    const proc = make(fakeOptions());
+    proc.setCameras(CAMERAS);
+    const ep = await proc.ready();
+    expect(ep.port).toBeGreaterThan(0);
+    expect(ep.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(proc.status).toBe("running");
+
+    const s = await seen(ep);
+    expect(s.hello).toBe(true);
+    expect(s.cameras).toEqual(["cam-1", "cam-2"]);
+    // Nothing secret in argv or the environment.
+    expect(s.argv).toEqual(["--mode", "normal", "--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+    expect(s.secretInEnv).toBe(false);
+    // A second ready() reuses the running server.
+    expect(await proc.ready()).toEqual(ep);
+  });
+
+  it("resends the camera list when it changes", async () => {
+    const proc = make(fakeOptions());
+    const ep = await proc.ready();
+    expect((await seen(ep)).cameras).toEqual([]);
+    proc.setCameras(CAMERAS);
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual(["cam-1", "cam-2"]));
+    proc.setCameras(CAMERAS.slice(1));
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual(["cam-2"]));
+  });
+
+  it("restarts after a crash with a new token and the same cameras", async () => {
+    const proc = make(fakeOptions());
+    proc.setCameras(CAMERAS);
+    const first = await proc.ready();
+    const firstPid = proc.pid as number;
+    await crash(first);
+    await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+    const second = await proc.ready();
+    expect(proc.status).toBe("running");
+    expect(proc.pid).not.toBe(firstPid);
+    expect(second.token).not.toBe(first.token);
+    expect((await seen(second)).cameras).toEqual(["cam-1", "cam-2"]);
+    expect(proc.logs().some((l) => l.includes("stream server restarting"))).toBe(true);
+  });
+
+  it(`gives up after ${MAX_RESTARTS} restarts in a minute and answers stream_error`, async () => {
+    const onLog = vi.fn();
+    const proc = make(fakeOptions("crash", { onLog }));
+    await proc.ready();
+    await vi.waitFor(() => expect(proc.status).toBe("failed"), { timeout: 10_000, interval: 50 });
+    expect(proc.logs().filter((l) => l.includes("stream server restarting"))).toHaveLength(MAX_RESTARTS);
+    const err = await proc.ready().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BackendError);
+    expect((err as BackendError).code).toBe("stream_error");
+    expect(onLog).toHaveBeenCalledWith(expect.stringContaining("gave up"));
+    // start() tries again from scratch.
+    await proc.start();
+  });
+
+  it("counts restarts in a sliding minute, so occasional crashes never give up", async () => {
+    let now = 0;
+    const proc = make(fakeOptions("normal", { now: () => now }));
+    for (let i = 0; i < MAX_RESTARTS + 2; i++) {
+      await crash(await proc.ready());
+      await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+      now += 61_000;
+    }
+    await proc.ready();
+    expect(proc.status).toBe("running");
+  });
+
+  it("fails to start without a ready line, or with a bad one", async () => {
+    for (const mode of ["no-ready", "garbage"]) {
+      const proc = make(fakeOptions(mode, { readyTimeoutMs: 500, backoffMs: () => 60_000 }));
+      const err = await proc.ready().catch((e: unknown) => e);
+      expect((err as BackendError).code).toBe("stream_error");
+      expect(proc.status).toBe("restarting");
+    }
+  });
+
+  it("fails to start a missing binary with stream_error", async () => {
+    const proc = make({ command: resolve(__dirname, "no-such-streamd-M2.3"), backoffMs: () => 60_000 });
+    const err = await proc.ready().catch((e: unknown) => e);
+    expect((err as BackendError).code).toBe("stream_error");
+    await proc.close();
+    expect(proc.status).toBe("closed");
+  });
+
+  it("waits until the server has taken the token before it is ready", async () => {
+    const proc = make(fakeOptions("slow-hello"));
+    proc.setCameras(CAMERAS);
+    const ep = await proc.ready();
+    const res = await fetch(`http://127.0.0.1:${ep.port}/status`, { headers: { Authorization: `Bearer ${ep.token}` } });
+    expect(res.status).toBe(200);
+  });
+
+  it("sends a camera list set while it was starting", async () => {
+    const proc = make(fakeOptions("slow-hello"));
+    proc.setCameras(CAMERAS);
+    const starting = proc.ready();
+    await vi.waitFor(() => expect(proc.pid).toBeDefined());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(proc.status).toBe("starting");
+    proc.setCameras(CAMERAS.slice(1));
+    const ep = await starting;
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual(["cam-2"]), { timeout: 2_000 });
+  });
+
+  it("redacts tokens from earlier starts and URLs no longer sent, raw or JSON-escaped", async () => {
+    const proc = make(fakeOptions());
+    proc.setCameras(CAMERAS);
+    const first = await proc.ready();
+    await crash(first);
+    await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+    await proc.ready();
+    proc.setCameras([]);
+    const quoted = { id: "cam-3", source: 'rtsp://user:p"w@192.0.2.12/live', path: null, quality: "hd" as const };
+    proc.setCameras([quoted]);
+    const line = `${first.token} ${CAMERAS[0]?.source} ${JSON.stringify({ u: quoted.source })}`;
+    expect(proc.redact(line)).toBe('[redacted] [redacted] {"u":"[redacted]"}');
+  });
+
+  it("stops the server on close and does not restart it", async () => {
+    const proc = make(fakeOptions());
+    await proc.ready();
+    const pid = proc.pid as number;
+    expect(alive(pid)).toBe(true);
+    await proc.close();
+    expect(alive(pid)).toBe(false);
+    expect(proc.status).toBe("closed");
+    expect(((await proc.ready().catch((e: unknown) => e)) as BackendError).code).toBe("stream_error");
+  });
+
+  it("keeps stderr in the log with the token and source URLs scrubbed", async () => {
+    const lines: string[] = [];
+    const proc = make(fakeOptions("leaky", { onLog: (l) => lines.push(l) }));
+    proc.setCameras(CAMERAS);
+    const ep = await proc.ready();
+    await vi.waitFor(() => expect(proc.logs().filter((l) => l.includes("[redacted]")).length).toBeGreaterThanOrEqual(3));
+    const all = [...proc.logs(), ...lines].join("\n");
+    expect(all).toContain("cam-1");
+    expect(all).not.toContain(ep.token);
+    for (const c of CAMERAS) {
+      expect(all).not.toContain(c.source);
+      expect(all).not.toContain("s3cr3t");
+    }
+  });
+});
