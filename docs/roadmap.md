@@ -28,7 +28,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
-| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | |
+| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | planned |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
@@ -317,13 +317,152 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 
 ## M3: Wyze sign-in and live cameras
 
-Not planned yet; run `milestone-plan M3` when the maintainer asks.
+Issue: (created when the stories are approved)
+
+Goal: sign in to Wyze in the window (email, password, Key ID and API Key,
+a second factor when Wyze asks), see every camera listed with what Cam UI
+can do with it, and watch the LAN cameras live on the wall through
+`cam-ui-streamd`, the same path demo video took in M2. Read only: nothing
+in M3 changes a camera.
+In: the Wyze client (requests, rate limiter, token refresh, error
+mapping) and its fake, `auth.login.start`, `auth.login.verify`,
+`auth.logout` and the CLI `login` and `logout`, the Wyze backend's
+sign-in, camera list, models table and `wyze://` sources, `camera.import`,
+the `wyze` source in `streamd` (go2rtc's LAN TUTK), the live engine and
+stream server in live mode, the Sign in screen, Settings' Camera account
+section, `pnpm dev:fake`, a read-only capture of real response shapes, and
+the M2 carry-overs.
+Out: camera writes and controls (M4), events (M5), the WebRTC (KVS) and
+TUTK relay paths (cameras that need them show as not supported yet), ARP
+discovery, snapshots (M4).
+
+Preflight: none to start. Mid-run, once M3.5 merges, the maintainer runs
+`pnpm wyze:capture` once on their own machine (it asks for the sign-in on
+the terminal, reads only, and writes redacted shapes) and pushes the result
+as the script says; M3.11 waits on it.
+
+Done when:
+- `pnpm check` passes; every new command has tests through
+  `engine.execute`, and the Wyze client and backend are tested against
+  `test/fake-wyze/` (sign-in, second factor, refresh once and replay,
+  single-flight refresh, rate limits, no automatic sign-in retry, error
+  mapping).
+- No test or run calls a Wyze host except the capture script and manual
+  checks; the password is never stored, and no token, API key or camera key
+  appears in a result, log, error, audit line or IPC message (tests).
+- `pnpm dev:fake` signs in to the fake through the Sign in screen
+  (including a code), lists the cameras found, and the wall plays every
+  supported camera (fake sources map to the demo clips).
+- The e2e test signs in to the fake headless and sees decoded frames in a
+  wall tile.
+- The maintainer signs in to their real account and the wall plays their
+  LAN TUTK cameras (manual check), with unsupported ones listed, not
+  hidden.
+- `docs/wyze-api/endpoints.md` rows used in M3 carry a "checked" date from
+  the capture, and open questions 8, 9 and 11 are answered as far as the
+  capture shows.
+
+Parallelism: 4 waves (5, 4, 2, 1, R); critical path M3.1 > M3.7 > M3.10 >
+M3.12 > M3.R. Hotspots: `src/core/brands/wyze/backend.ts` (skeleton by
+M3.1; M3.6 and M3.7 fill their methods with small edits),
+`test/fake-wyze/server.ts` (complete by M3.1; later stories only add small
+cases), `src/core/brands/index.ts` (M3.6 registers `wyze`),
+`src/main/streamd.ts` (M3.4, then M3.10), `src/core/demo/backend.ts` (M3.2),
+`src/core/model.ts`, `package.json`, `pnpm-lock.yaml`,
+`docs/architecture/commands.md`, `docs/testing.md` and `.gitignore` (small
+edits by anyone).
+
+### M3.1 Wyze client core and fake Wyze ☐
+- after: M2.R
+- docs: architecture/wyze-client.md, wyze-api/endpoints.md, architecture/backends.md (fakes), testing.md (guards), architecture/security.md
+- files: src/core/brands/wyze/client.ts, src/core/brands/wyze/client.test.ts, src/core/brands/wyze/limiter.ts, src/core/brands/wyze/limiter.test.ts, src/core/brands/wyze/errors.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md
+- scope: The one Wyze HTTP client: hosts from endpoints.md, app-like headers (configurable), JSON requests with the access token, Wyze's response envelope unwrapped, refresh once on code 2001 and replay (single-flight), the limiter (about 30 a minute in total; on 429 or Wyze's rate-limit code honour the reset and answer `rate_limited` with `retryAfterSec`), retries for `query` calls only, every failure mapped to `brand_error`, `rate_limited`, `not_signed_in` or `network_error` with a plain message and no secret. `fetch` is injected (`BrandDeps`). `test/fake-wyze/` is a stateful Node fake for every endpoint M3 uses (login with and without a second factor, refresh, expired tokens, rate limits, `get_object_list`, `get_device_Info`, `get_iotc_info`) with invented cameras covering each supported model and one unsupported. `backend.ts` is the `wyze` backend skeleton: `setup` (account, four fields, second factor), capabilities, and stubs that M3.6 and M3.7 fill; not registered yet.
+- done when: client tests against the fake cover refresh and replay, single-flight refresh, rate-limit reset, query-only retry, each error mapping, and a scan of every error and log line for tokens, keys and passwords; `test/setup.ts`'s Wyze-host guard still passes.
+
+### M3.2 Sign-in commands and CLI login ☐
+- after: M2.R
+- docs: architecture/commands.md (auth), architecture/cli-and-mcp.md, architecture/security.md (audit), ux/pages/sign-in.md
+- files: src/core/commands/auth.ts, src/core/commands/auth.test.ts, src/core/demo/backend.ts, src/core/demo/scenario.ts, src/cli/run.ts, src/cli/args.ts, src/cli/index.ts, src/cli/format.ts, docs/architecture/cli-and-mcp.md
+- scope: `auth.login.start` (brand plus the brand's `SetupSpec` fields, validated from it; may answer `needs_verification` with what was offered), `auth.login.verify` (`brand`, `code`) and `auth.logout` (`brand`; forgets tokens and camera keys), surfaces ui and cli, never MCP. Fields marked `secret` never reach the audit log or an error. The demo backend signs in from the `signed_out` scenario (any password, code `123456` when the email asks for one), so the Sign in screen and the CLI can be built and tested without Wyze. The CLI's `login` prompts on the TTY (password and API Key hidden, never accepted as flags or params files) and `logout` asks first; both stop answering "comes in a later milestone".
+- done when: tests through `engine.execute` on demo cover each command, `needs_verification`, `bad_params`, wrong code, `not_supported` for a brand without a second factor, and that no secret field reaches the audit log; `cam-ui --demo login` and `logout` work in a scripted TTY test.
+
+### M3.3 Wyze source in streamd ☐
+- after: M2.R
+- docs: architecture/stream-server.md (sources, Wyze paths, stale IPs), architecture/security.md, m0-proof-of-concept.md
+- files: streamd/wyze.go, streamd/wyze_test.go, streamd/sources.go, streamd/sources_test.go, streamd/status.go, streamd/PATCHES.md, streamd/go.mod, streamd/go.sum, docs/architecture/stream-server.md
+- scope: Add `wyze` to the allowlist and play `wyze://` sources (the URL shape go2rtc v1.10.0's `pkg/wyze` takes, built by the backend) through go2rtc's LAN TUTK producer, HD and SD by the camera's quality, into the same receiver and WebRTC path the demo source uses. Map failures to `lastError` codes the engine can act on (`timeout`, `auth`, `unsupported`), never logging the URL, IP, `p2pId` or `enr`. No relay and no KVS.
+- done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out); a MANUAL line covers a real LAN camera.
+
+### M3.4 M2 carry-overs ☐
+- after: M2.R
+- docs: architecture/stream-server.md (Wyze paths per camera, demo mode), reviews/M2.md
+- files: src/main/streamd.ts, src/main/streamd.test.ts, src/core/streams/process.test.ts, src/core/demo/fixtures.ts, src/core/demo/streams.ts, src/core/demo/backend.test.ts
+- scope: The host keeps each camera's unsaved quality (`stream.quality.set { save: false }`) and sends it in every camera list, so a resend no longer undoes the wall's size choice. The host passes `--clips <dir>` from `demoClipsDir()`. Harden `process.test.ts` "starts the server, reads the ready line" (it failed once on Windows CI). Align the demo fixtures' HD and SD sizes and fps with the clips (720p and 360p, 15 fps).
+- done when: a host test resends the list after a path change and the unsaved quality survives; streamd gets `--clips`; the process test passes 20 runs in a row locally; the simulated fallback reports 1280x720 at 15 fps.
+
+### M3.5 Read-only Wyze capture ☐
+- after: M2.R
+- docs: roadmap (capture before mapping), testing.md (sandbox rule), wyze-api/endpoints.md, architecture/security.md
+- files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, test/fixtures/wyze/README.md, docs/wyze-api/captures.md, package.json, .gitignore
+- scope: `pnpm wyze:capture`, run by the maintainer only: asks for email, password, Key ID, API Key and a code on the TTY, signs in once, calls only `get_object_list`, `get_device_Info` and `get_iotc_info` (one camera each of a few models), and writes the response shapes with every value replaced by its type, except enums Cam UI maps (product model, product type, property ids and their values, error codes, the second-factor kinds). Never writes tokens, names, MACs, IPs, ids or URLs; output goes to `test/fixtures/wyze/` for the maintainer to review and commit. Standalone (no app code), never run by tests or agents against Wyze.
+- done when: tests run the redaction over the fake's responses and a planted-secret fixture and find no planted value in the output; the script refuses to run without a TTY; `captures.md` says how to run and review it.
+
+### M3.6 Wyze sign-in ☐
+- after: M3.1
+- docs: architecture/wyze-client.md (sign-in, tokens), ux/pages/sign-in.md (errors, storage), architecture/security.md, architecture/brands.md
+- files: src/core/brands/wyze/auth.ts, src/core/brands/wyze/auth.test.ts, src/core/brands/wyze/account.ts, src/core/brands/wyze/backend.ts, src/core/brands/index.ts, src/core/brands/brands.test.ts
+- scope: `login` (password hashed as the endpoints doc says, `keyid` and `apikey` headers), the second factor (`needs_verification` with TOTP or SMS, `verify` with the code, the password held in memory only between the two calls), `logout`, `status` (account label, Key ID last 4, session age) and `accountInfo` (email, name, camera count, Cam Plus state read only). Tokens, Key ID and API Key go to the brand's `SecretStore` section; the password never does. A failed sign-in is never retried. Wrong password, rejected key and rate limits come back with the plain messages from sign-in.md. Register `wyze` in `src/core/brands/index.ts`.
+- done when: tests against the fake cover sign-in with and without a code, wrong password, rejected key, rate limit with `retryAfterSec`, no retry after a failure, refresh across a restart from stored tokens, logout clearing the section, and that the stored section never holds the password; `brands.test.ts` passes with `wyze` registered.
+
+### M3.7 Wyze cameras and sources ☐
+- after: M3.1
+- docs: architecture/wyze-client.md (camera list and keys), architecture/data-model.md, architecture/stream-server.md (Wyze paths per camera), architecture/brands.md, architecture/commands.md (camera.import)
+- files: src/core/brands/wyze/cameras.ts, src/core/brands/wyze/cameras.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, src/core/brands/wyze/backend.ts, src/core/commands/camera.ts, src/core/commands/camera.test.ts
+- scope: `cameras()` maps `get_object_list` to `Camera` (cameras only, by product type and model; name, model, online and power state, capabilities from a models table, `path` and `path.offered`: TUTK for LAN-capable models, unsupported for KVS-only models until that path exists). Connection details (IP, `p2pId`, `enr`, MAC, model, DTLS) from the list plus `get_iotc_info` where missing, stored in the brand's secrets, never in settings. `sources()` builds `wyze://` URLs for `streamd`. `camera.import` re-reads and stores them and reports per camera "Ready, local" or "Not supported".
+- done when: tests against the fake map every invented model, keep non-camera devices out, store keys only in secrets, build sources only for supported cameras, and prove no `camera.*` result holds a key (the result-schema check); `camera.import` has tests through `engine.execute`.
+
+### M3.8 Sign in screen ☐
+- after: M3.2
+- docs: ux/pages/sign-in.md, mockups/05-sign-in.html, design/design-system.md, ux/overview.md
+- files: src/renderer/src/features/signin/SignInView.tsx, src/renderer/src/features/signin/steps.tsx, src/renderer/src/features/signin/signin.test.ts, src/renderer/src/App.tsx, src/renderer/src/features/shell/NoBrandYet.tsx, test/ui-shots/shots.ts
+- scope: The Sign in screen from the mockup, shown when no brand is signed in: account step, API key step (with the developer console link opened in the browser), the six-digit code step, and Cameras found from `camera.import`, then Open the wall. Errors as sign-in.md says, a countdown while rate limited, "Just looking? Try demo mode", and the memory-only notice without a keychain. Built and screenshotted against the demo `signed_out` scenario.
+- done when: component tests cover each step, each error and the countdown; `ui:shot` of every step in light and dark is in the PR.
+
+### M3.9 Camera account in Settings ☐
+- after: M3.2
+- docs: ux/pages/settings.md (Camera account), mockups/04-settings.html, architecture/commands.md (account, auth)
+- files: src/renderer/src/features/settings/AccountSection.tsx, src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/features/settings/settings.test.ts, src/renderer/src/features/settings/CamerasSection.tsx
+- scope: The Camera account section from `account.get` and `auth.status`: email, Key ID (last 4, mono), signed in since, plan read only, **Sign out…** (confirm: camera keys are forgotten on this computer), and Re-import cameras (`camera.import`) enabled in Cameras. Plain-text titles for Places.
+- done when: tests cover the section and the sign-out confirm on demo; `ui:shot` of the section in the PR.
+
+### M3.10 Live streams and dev:fake ☐
+- after: M3.3, M3.4, M3.6, M3.7
+- docs: architecture/overview.md (processes and hosts), architecture/stream-server.md (Wyze paths, stale IPs), architecture/backends.md (fakes), testing.md
+- files: src/main/streamd.ts, src/main/streamd.test.ts, src/main/index.ts, src/main/cli-host.ts, src/core/session.ts, src/core/session.test.ts, scripts/cam-ui-dev.mjs, package.json, docs/architecture/overview.md
+- scope: In live mode the host starts `streamd` on first need with every signed-in backend's `sources()` (only `session.ts` and the stream client touch them) and resends on import, sign-in and sign-out. A TUTK timeout refreshes the camera from Wyze once and reports a DHCP-reservation hint if the IP is unchanged; an auth failure re-imports once per camera per hour. No WebRTC fallback yet: those cameras show unsupported. `pnpm dev:fake` starts the fake Wyze and runs the app against it, with fake sources rewritten to `demo:` clips (dev and tests only).
+- done when: host tests cover live sources reaching `streamd` on stdin only, resend after import and sign-out, the stale-IP refresh, the hourly re-import; `pnpm dev:fake` plays the fake's cameras headless (`ui:shot` in the PR).
+
+### M3.11 Captures reconciled ☐
+- after: M3.5, M3.6, M3.7
+- blocked: waits for the maintainer to run `pnpm wyze:capture` and commit its output
+- docs: wyze-api/endpoints.md, wyze-api/captures.md, open-questions.md (8, 9, 11), testing.md
+- files: test/fixtures/wyze/*.json, test/fake-wyze/fixtures.ts, test/fake-wyze/server.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/cameras.ts, docs/wyze-api/endpoints.md, docs/open-questions.md
+- scope: Compare the captured shapes with the fake and the mappers; fix what differs; add "checked" dates to the endpoints doc; answer open questions 8, 9 and 11 as far as the capture shows.
+- done when: every endpoint M3 uses is checked, the fake matches the captured shapes (a test loads both), and the doc answers are in.
+
+### M3.12 Sign-in end to end on the fake ☐
+- after: M3.8, M3.10
+- docs: testing.md (main and streamd together)
+- files: test/e2e/signin-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
+- scope: Extend the e2e harness: start the fake Wyze and the built app headless in live mode against it, sign in through the Sign in screen (with a code), see Cameras found, open the wall and wait for a tile to decode frames, then sign out and check the stream server stops and the brand's secrets section is empty. Runs in `pnpm test:e2e`.
+- done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when sign-in or streaming breaks.
+
+### M3.R Review ☐
+- owner: maintainer
+- after: M3.1, M3.2, M3.3, M3.4, M3.5, M3.6, M3.7, M3.8, M3.9, M3.10, M3.11, M3.12
 
 Carried from M2:
-- Quality resend caveat: a resent camera list carries the saved quality and can undo the wall's size-based choice until the next poll. Keep unsaved per-camera quality in the engine and send it in the list.
-- The host should pass `--clips <dir>` to `streamd` (`demoClipsDir()` in `src/main/streamd.ts`) instead of relying on the binary-relative lookup.
-- `src/core/streams/process.test.ts` "starts the server, reads the ready line" failed once on Windows CI; harden it.
-- Demo fixtures describe HD as 1080p/20 fps in the simulated fallback while the clips are 720p/15 fps; align them.
-- Only Backyard has a night clip; night vision on another demo camera has no night video.
-- M2 manual checks on real cameras (Stream path, real wall, quality resend) run once M3 can sign in.
+- Quality resend caveat, `--clips`, the flaky process test and the demo fixture numbers: M3.4.
+- Only Backyard has a night clip; night vision on another demo camera has no night video. Not planned; M4 if night vision controls need it.
+- M2 manual checks on real cameras (Stream path, real wall, quality resend) are gathered at M3.R.
 - From M1, still open: default theme Classic vs Gruvbox Hard.
