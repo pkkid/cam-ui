@@ -270,7 +270,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: A `demo:<clip>` source that reads an M2.2 clip and paces its frames at the clip's frame rate in a loop, as a go2rtc producer, HD or SD by the camera's quality. `POST /cameras/{id}/webrtc` (SDP offer in, answer out) with go2rtc's `pkg/webrtc`, host candidates restricted to loopback, several viewers per camera. `POST /cameras/{id}/restart` and `/quality`. `GET /status` now reports real state, codec, resolution, fps, kbps and viewers per camera, and `lastError`. No transcoding.
 - done when: a Go test negotiates WebRTC with a Pion client against a demo camera and receives H.264 frames; quality switches change the reported resolution; only loopback candidates appear in the answer.
 
-### M2.5 Host wiring for streamd ☐
+### M2.5 Host wiring for streamd ✅ (#46)
 - issue: [#34](https://github.com/pkkid/cam-ui/issues/34)
 - after: M2.1, M2.3
 - docs: architecture/overview.md (processes and hosts), platform/build-and-release.md, testing.md

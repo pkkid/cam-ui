@@ -111,3 +111,41 @@ describe("cliExitDelay", () => {
     expect(cliExitDelay("win32", null, 1_000)).toBe(0);
   });
 });
+
+type Ensure = (opts: {
+  root: string;
+  platform: NodeJS.Platform;
+  exists?: (file: string) => boolean;
+  run?: (cmd: string, args: string[], opts: unknown) => { status: number | null; error?: Error };
+  log?: (line: string) => void;
+}) => "present" | "built" | "no-go" | "failed";
+
+async function ensureStreamd(): Promise<Ensure> {
+  const path = "../../scripts/cam-ui-dev.mjs";
+  return ((await import(/* @vite-ignore */ path)) as { ensureStreamd: Ensure }).ensureStreamd;
+}
+
+describe("pnpm dev builds streamd if it is missing (cam-ui-dev.mjs --ensure-streamd)", () => {
+  it("does nothing when the binary is there", async () => {
+    const run = vi.fn();
+    expect((await ensureStreamd())({ root: "/src", platform: "linux", exists: () => true, run, log: () => {} })).toBe("present");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("builds it with pnpm streamd's script when Go is there", async () => {
+    const run = vi.fn(() => ({ status: 0 }));
+    const exists = vi.fn(() => false);
+    expect((await ensureStreamd())({ root: "/src", platform: "win32", exists, run, log: () => {} })).toBe("built");
+    expect(exists).toHaveBeenCalledWith(join("/src", "resources", "bin", "cam-ui-streamd.exe"));
+    expect(run).toHaveBeenLastCalledWith(process.execPath, [join("/src", "scripts", "streamd.mjs"), "build"], expect.anything());
+  });
+
+  it("says so and carries on without Go or when the build fails", async () => {
+    const log = vi.fn();
+    const noGo = vi.fn(() => ({ status: null, error: new Error("ENOENT") }));
+    expect((await ensureStreamd())({ root: "/src", platform: "linux", exists: () => false, run: noGo, log })).toBe("no-go");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("simulated"));
+    const failing = vi.fn((cmd: string) => ({ status: cmd === "go" ? 0 : 1 }));
+    expect((await ensureStreamd())({ root: "/src", platform: "linux", exists: () => false, run: failing, log })).toBe("failed");
+  });
+});
