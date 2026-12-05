@@ -547,8 +547,7 @@ Parallelism: 3 waves (6, 3, 2, R); critical path M4.6 > M4.8 > M4.11 >
 M4.R (M4.1 and M4.5 also gate M4.7 and M4.8). Hotspots: `src/core/model.ts`, `src/core/demo/backend.ts` (M4.1, then
 M4.8), `src/core/brands/wyze/backend.ts` (M4.2; M4.3 small edits),
 `test/fake-wyze/server.ts` and `fixtures.ts` (M4.2 owns; M4.3 small edits),
-`streamd/api.go` and `src/core/streams/client.ts` (M4.4 and M4.6 each add
-one route and one method), `src/core/commands/index.ts`,
+`streamd/api.go` and `src/core/streams/client.ts` (M4.6), `src/core/commands/index.ts`,
 `src/core/settings.ts` (M4.3, then M4.10),
 `src/renderer/src/features/camera/CameraView.tsx` (M4.5 owns; M4.7 and M4.8
 each add one section), `src/cli/format.ts`,
@@ -581,12 +580,11 @@ each add one section), `src/cli/format.ts`,
 
 ### M4.4 Snapshots ☐
 - issue: [#88](https://github.com/pkkid/cam-ui/issues/88)
-- blocked: the maintainer picks the snapshot source (open question 3): window frame plus thumbnail, or bundled ffmpeg
 - after: M3.R
 - docs: architecture/stream-server.md (snapshot), architecture/security.md (images), open-questions.md (3), architecture/cli-and-mcp.md
-- files: streamd/snapshot.go, streamd/snapshot_test.go, streamd/api.go, src/core/streams/client.ts, src/core/streams/client.test.ts, src/core/commands/snapshot.ts, src/core/commands/snapshot.test.ts, src/cli/format.ts, docs/architecture/stream-server.md, docs/open-questions.md
-- scope: `camera.snapshot` (`query`, `sensitive: "image"`, needs `snapshot`) as open question 3's answer at plan approval decides. Recommended: `streamd` keeps each live camera's latest H.264 keyframe and `GET /cameras/{id}/snapshot` returns it as JPEG through a decoder that needs no new binary, or, if none is good enough, the window grabs the frame from its `<video>` and the CLI and MCP fall back to the brand's latest thumbnail (marked `source: "thumbnail"` with its age). The window saves to the snapshots folder; the CLI writes a file; MCP returns an image only with Allow camera images on. No picture is cached on disk.
-- done when: tests take a snapshot of a demo camera on each surface, MCP refuses it with images off, the audit records the call and never the image, and no file appears outside the chosen folder.
+- files: src/main/snapshot.ts, src/main/snapshot.test.ts, src/renderer/src/features/wall/useSnapshot.ts, src/core/commands/snapshot.ts, src/core/commands/snapshot.test.ts, src/cli/format.ts, docs/architecture/stream-server.md, docs/open-questions.md
+- scope: `camera.snapshot` (`query`, `sensitive: "image"`, needs `snapshot`), with no new binary (maintainer's answer to open question 3, 2026-12-05). The window grabs the frame from its `<video>` at full quality. The CLI and MCP get that live frame through the host when the window is open and playing the camera; otherwise they fall back to the brand's latest cloud thumbnail (Wyze: `camera_thumbnails` from the list, fetched by core), and the result says `source: "live"` or `source: "thumbnail"` with its age. A camera with neither answers `not_supported`. The window saves to the snapshots folder; the CLI writes a file; MCP returns an image only with Allow camera images on. No picture is cached on disk. `streamd` gets no snapshot route; update stream-server.md to drop it.
+- done when: tests take a snapshot of a demo camera on each surface (live with the window playing it, thumbnail without, with `source` and age), MCP refuses it with images off, the audit records the call and never the image, and no file appears outside the chosen folder.
 
 ### M4.5 Camera view ☐
 - issue: [#89](https://github.com/pkkid/cam-ui/issues/89)
@@ -630,10 +628,10 @@ each add one section), `src/cli/format.ts`,
 
 ### M4.10 M3 carry-overs ☐
 - issue: [#94](https://github.com/pkkid/cam-ui/issues/94)
-- after: M4.3, M4.4, M4.8
+- after: M4.3, M4.8
 - docs: reviews/M3.md (open items), architecture/stream-server.md
 - files: src/core/settings.ts, src/core/settings.test.ts, src/core/session.ts, src/core/session.test.ts, src/core/streams.ts, src/core/demo/backend.ts, streamd/status.go, streamd/status_test.go, src/core/streams/client.test.ts, scripts/ui-shot.mjs, src/renderer/src/components/cam/AppIcon.tsx
-- scope: Settings re-read when the file changes, so the window sees what the CLI saved. A supported camera with missing connection details reports its own state ("Missing connection details") instead of `connecting`. `streamd` stops calling a camera `live` when its video stops but audio keeps coming. Harden `client.test.ts`'s `GET /status` count (failed once on Windows). Demo `camera.import` reports Shed by its real path. Fix the stale "later milestone" and "no-brand screen" wording. (It runs after M4.8 for `demo/backend.ts` and after M4.4 for `client.test.ts`.)
+- scope: Settings re-read when the file changes, so the window sees what the CLI saved. A supported camera with missing connection details reports its own state ("Missing connection details") instead of `connecting`. `streamd` stops calling a camera `live` when its video stops but audio keeps coming. Harden `client.test.ts`'s `GET /status` count (failed once on Windows). Demo `camera.import` reports Shed by its real path. Fix the stale "later milestone" and "no-brand screen" wording. (It runs after M4.8 for `demo/backend.ts`.)
 - done when: a test saves a setting from the CLI engine and the window engine sees it; tests for the missing-details state and the video-stopped case; `client.test.ts` passes 20 runs in a row; the wording grep is clean.
 
 ### M4.11 Camera view end to end on the fake ☐
