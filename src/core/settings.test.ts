@@ -1,0 +1,93 @@
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { demoEngine, runOk } from "./commands/testkit";
+import { DEFAULT_SETTINGS } from "./engine";
+import type { AppSettings } from "./model";
+import { cleanSettings, fileSettings } from "./settings";
+
+let dir: string;
+let file: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "cam-ui-settings-test-"));
+  file = join(dir, "sub", "settings.json");
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const readJson = async () => JSON.parse(await readFile(file, "utf8")) as AppSettings;
+
+describe("fileSettings", () => {
+  it("reads the defaults when the file is missing, and writes on update", async () => {
+    const store = fileSettings(file);
+    expect(await store.get()).toEqual(DEFAULT_SETTINGS);
+    await store.update({ groups: ["Outside"] });
+    expect(await readJson()).toEqual({ ...DEFAULT_SETTINGS, groups: ["Outside"] });
+  });
+
+  it("writes atomically with mode 600 and leaves no temp files", async () => {
+    const store = fileSettings(file);
+    await Promise.all([store.update({ groups: ["A"] }), store.update({ snapshotDir: "/tmp/x" }), store.update({ allowImages: true })]);
+    // Every update applies on a fresh read, so none is lost.
+    expect(await readJson()).toMatchObject({ groups: ["A"], snapshotDir: "/tmp/x", allowImages: true });
+    expect(await readdir(join(dir, "sub"))).toEqual(["settings.json"]);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  it("sees another process's change on reload and never writes back a stale copy", async () => {
+    const window = fileSettings(file);
+    const cli = fileSettings(file);
+    await cli.get();
+    await window.update({ mcpAccess: "off" });
+    expect((await cli.get()).mcpAccess).toBe("changes");
+    expect((await cli.reload?.())?.mcpAccess).toBe("off");
+    await cli.update({ groups: ["G"] });
+    expect(await readJson()).toMatchObject({ mcpAccess: "off", groups: ["G"] });
+  });
+
+  it("drops unknown keys and bad values from a hand-edited file", async () => {
+    const path = join(dir, "settings.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        groups: ["A", "A", 3, ""],
+        cameras: { "demo:1": { hidden: "yes", order: 2, name: "Porch", token: "x" }, "demo:2": "bad" },
+        cliAccess: "root",
+        mcpAccess: "read",
+        allowImages: 1,
+        apiKey: "secret",
+      }),
+    );
+    const s = await fileSettings(path).get();
+    expect(s).toEqual({ ...DEFAULT_SETTINGS, groups: ["A"], cameras: { "demo:1": { order: 2, name: "Porch" } }, mcpAccess: "read" });
+    expect(s).not.toHaveProperty("apiKey");
+  });
+
+  it("reads a file that is not JSON as the defaults", async () => {
+    const path = join(dir, "settings.json");
+    await writeFile(path, "{ not json");
+    expect(await fileSettings(path).get()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("fills fields the file lacks from initial", async () => {
+    expect((await fileSettings(file, { cliAccess: "read" }).get()).cliAccess).toBe("read");
+  });
+
+  it("backs the app commands", async () => {
+    const engine = demoEngine({ settings: fileSettings(file) });
+    await runOk("app.groups.set", { groups: ["Outside"] }, engine);
+    await runOk("app.cameras.set", { camera: "Shed", group: "Outside", order: 0 }, engine);
+    const disk = await readJson();
+    expect(disk.groups).toEqual(["Outside"]);
+    expect(Object.values(disk.cameras)).toEqual([{ group: "Outside", order: 0 }]);
+  });
+});
+
+describe("cleanSettings", () => {
+  it("returns a copy of the base for anything that is not an object", () => {
+    for (const raw of [null, 3, "x", []]) expect(cleanSettings(raw)).toEqual(DEFAULT_SETTINGS);
+  });
+});

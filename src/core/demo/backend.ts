@@ -381,6 +381,11 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       const drop = new Set(ids);
       fx.events = fx.events.filter((e) => !drop.has(e.id));
     },
+    accountInfo: async () => {
+      await gate();
+      requireSignedIn();
+      return { email: fx.account.email, name: fx.account.name, plan: null };
+    },
   };
   return backend;
 }

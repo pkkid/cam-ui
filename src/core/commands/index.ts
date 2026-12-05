@@ -7,4 +7,9 @@
  * Registration file: one-line edits by anyone.
  */
 
-export {};
+export { commands as account } from "./account";
+export { commands as app } from "./app";
+export { commands as auth } from "./auth";
+export { commands as camera } from "./camera";
+export { commands as demo } from "./demo";
+export { commands as stream } from "./stream";

@@ -11,12 +11,14 @@
  * Registration file: one-line edits by anyone.
  */
 
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { version as packageVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { createDemoBackend, createDemoStreams, isDemoBackend } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
 import type { ErrorCode } from "../core/errors";
+import { fileSettings } from "../core/settings";
 import type { AnyCommand, Surface } from "../core/spec";
 import { type CliFlags, type Format, type ParsedArgs, parseArgs, USAGE } from "./args";
 import type { Style } from "./format";
@@ -202,14 +204,14 @@ export function nodeHost(opts: NodeHostOptions = {}): CliHost {
     env: process.env,
     createEngine({ mode, surface, userDataDir }) {
       if (mode !== "demo") throw new Error(NO_LIVE_BACKEND);
-      // M1.7's file store (src/core/settings.ts) replaces this for a given user data dir.
       const backend = (opts.demoBackend ?? createDemoBackend)();
       return createEngine({
         backends: [backend],
         // One demo world for both, so writes show in stream status.
         streams: isDemoBackend(backend) ? createDemoStreams(backend) : createDemoStreams(),
         commands: opts.commands,
-        settings: memorySettings(),
+        // settings.json in the user data dir when one is given, else in memory.
+        settings: userDataDir ? fileSettings(join(userDataDir, "settings.json")) : memorySettings(),
         surface,
         host: { version: packageVersion, configDir: userDataDir, demo: true },
       });
