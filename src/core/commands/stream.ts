@@ -93,13 +93,16 @@ export const commands: AnyCommand[] = [
     params: z.object({
       camera: cameraParam,
       quality: z.enum(["hd", "sd"]).describe("hd or sd."),
-      save: z.boolean().default(true).describe("Keep the choice in settings (default true). The wall passes false for its tile-size choice, so only a person's choice counts as set."),
+      save: z.boolean().default(true).describe("Keep the choice in settings (default true). False only switches the running stream, and does nothing when the camera has a saved quality: the wall's tile-size choice."),
     }),
     effect: "write",
     needs: "quality",
     invalidates: ["streams", "settings"],
     run: async (ctx, p): Promise<StreamQualityResult> => {
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      // An unsaved switch (the wall's tile-size choice) never overrides a saved one.
+      const saved = p.save ? undefined : (await ctx.settings.get()).cameras[camera.id]?.quality;
+      if (saved) return { camera: camera.id, quality: saved };
       // The stream server first: a camera it cannot switch keeps its old choice.
       await ctx.streams.setQuality(camera.id, p.quality);
       if (p.save) await savePrefs(ctx, camera.id, { quality: p.quality });

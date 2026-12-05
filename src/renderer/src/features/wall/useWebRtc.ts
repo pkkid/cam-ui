@@ -29,6 +29,8 @@ export const SMALL_TILE_PX = 480;
 export const HIDDEN_STOP_MS = 30_000;
 /** A disconnected connection gets this long to come back before it is replaced. */
 export const DISCONNECT_GRACE_MS = 3_000;
+/** Failed first attempts before a tile counts its stream as unavailable (the placeholder shows). */
+export const UNAVAILABLE_AFTER = 3;
 /** Longest wait for our own ICE candidates before sending the offer anyway. */
 const GATHER_MS = 1_000;
 
@@ -68,8 +70,9 @@ export const retryDelay = (attempt: number): number => Math.min(15_000, 1_000 * 
  * - `connecting`: the first connection is coming up.
  * - `live`: connected.
  * - `reconnecting`: it was live and dropped; trying again.
- * - `unavailable`: there is no stream to play (no stream server, or it
- *   refused); retried in the background, the placeholder shows meanwhile.
+ * - `unavailable`: there is no stream to play (the first 3 attempts failed:
+ *   no stream server, or it refused); retried in the background, the
+ *   placeholder shows meanwhile.
  */
 export type RtcState = "idle" | "connecting" | "live" | "reconnecting" | "unavailable";
 
@@ -86,10 +89,12 @@ export function withConnection(look: TileLook, rtc: RtcState, name: string): Til
 
 /** Whether any part of the element is on screen (scrolled into its scroll container's view). */
 export function useInView(ref: RefObject<Element | null>): boolean {
-  const [inView, setInView] = useState(true);
+  // False until the observer's first report, so tiles below the fold never start a connection.
+  const [inView, setInView] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") return setInView(true);
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) setInView(e.isIntersecting);
     });
@@ -170,7 +175,8 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
       if (closed) return;
       drop();
       clearTimeout(timer);
-      setState(wasLive.current ? "reconnecting" : unavailable ? "unavailable" : "connecting");
+      // A first connection that keeps failing has no stream to play (no stream server); until then it is Connecting.
+      setState(wasLive.current ? "reconnecting" : unavailable && attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting");
       timer = setTimeout(() => void connect(), retryDelay(attempt++));
     };
 

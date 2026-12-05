@@ -125,6 +125,15 @@ describe("stream.quality.set", () => {
     expect((await runErr("stream.quality.set", { camera: "Driveway", quality: "sd", save: "no" })).code).toBe("bad_params");
   });
 
+  it("with save false leaves a saved quality alone", async () => {
+    const settings = memorySettings({ cameras: { [DEMO_IDS.driveway]: { quality: "hd" } } });
+    const engine = demoEngine({ settings });
+    const before = (await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height;
+    expect(await runOk("stream.quality.set", { camera: "Driveway", quality: "sd", save: false }, engine)).toEqual({ camera: DEMO_IDS.driveway, quality: "hd" });
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height).toBe(before);
+    expect((await settings.get()).cameras[DEMO_IDS.driveway]).toEqual({ quality: "hd" });
+  });
+
   it("keeps the camera's other prefs", async () => {
     const settings = memorySettings({ groups: ["Outside"], cameras: { [DEMO_IDS.driveway]: { group: "Outside", path: "webrtc" } } });
     await runOk("stream.quality.set", { camera: "Driveway", quality: "sd" }, demoEngine({ settings }));
