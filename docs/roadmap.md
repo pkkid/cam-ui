@@ -317,7 +317,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 
 ## M3: Wyze sign-in and live cameras
 
-Issue: (created when the stories are approved)
+Issue: [#54](https://github.com/pkkid/cam-ui/issues/54) (parent of every M3 story)
 
 Goal: sign in to Wyze in the window (email, password, Key ID and API Key,
 a second factor when Wyze asks), see every camera listed with what Cam UI
@@ -374,6 +374,7 @@ cases), `src/core/brands/index.ts` (M3.6 registers `wyze`),
 edits by anyone).
 
 ### M3.1 Wyze client core and fake Wyze ☐
+- issue: [#55](https://github.com/pkkid/cam-ui/issues/55)
 - after: M2.R
 - docs: architecture/wyze-client.md, wyze-api/endpoints.md, architecture/backends.md (fakes), testing.md (guards), architecture/security.md
 - files: src/core/brands/wyze/client.ts, src/core/brands/wyze/client.test.ts, src/core/brands/wyze/limiter.ts, src/core/brands/wyze/limiter.test.ts, src/core/brands/wyze/errors.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md
@@ -381,6 +382,7 @@ edits by anyone).
 - done when: client tests against the fake cover refresh and replay, single-flight refresh, rate-limit reset, query-only retry, each error mapping, and a scan of every error and log line for tokens, keys and passwords; `test/setup.ts`'s Wyze-host guard still passes.
 
 ### M3.2 Sign-in commands and CLI login ☐
+- issue: [#56](https://github.com/pkkid/cam-ui/issues/56)
 - after: M2.R
 - docs: architecture/commands.md (auth), architecture/cli-and-mcp.md, architecture/security.md (audit), ux/pages/sign-in.md
 - files: src/core/commands/auth.ts, src/core/commands/auth.test.ts, src/core/demo/backend.ts, src/core/demo/scenario.ts, src/cli/run.ts, src/cli/args.ts, src/cli/index.ts, src/cli/format.ts, docs/architecture/cli-and-mcp.md
@@ -388,6 +390,7 @@ edits by anyone).
 - done when: tests through `engine.execute` on demo cover each command, `needs_verification`, `bad_params`, wrong code, `not_supported` for a brand without a second factor, and that no secret field reaches the audit log; `cam-ui --demo login` and `logout` work in a scripted TTY test.
 
 ### M3.3 Wyze source in streamd ☐
+- issue: [#57](https://github.com/pkkid/cam-ui/issues/57)
 - after: M2.R
 - docs: architecture/stream-server.md (sources, Wyze paths, stale IPs), architecture/security.md, m0-proof-of-concept.md
 - files: streamd/wyze.go, streamd/wyze_test.go, streamd/sources.go, streamd/sources_test.go, streamd/status.go, streamd/PATCHES.md, streamd/go.mod, streamd/go.sum, docs/architecture/stream-server.md
@@ -395,6 +398,7 @@ edits by anyone).
 - done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out); a MANUAL line covers a real LAN camera.
 
 ### M3.4 M2 carry-overs ☐
+- issue: [#58](https://github.com/pkkid/cam-ui/issues/58)
 - after: M2.R
 - docs: architecture/stream-server.md (Wyze paths per camera, demo mode), reviews/M2.md
 - files: src/main/streamd.ts, src/main/streamd.test.ts, src/core/streams/process.test.ts, src/core/demo/fixtures.ts, src/core/demo/streams.ts, src/core/demo/backend.test.ts
@@ -402,6 +406,7 @@ edits by anyone).
 - done when: a host test resends the list after a path change and the unsaved quality survives; streamd gets `--clips`; the process test passes 20 runs in a row locally; the simulated fallback reports 1280x720 at 15 fps.
 
 ### M3.5 Read-only Wyze capture ☐
+- issue: [#59](https://github.com/pkkid/cam-ui/issues/59)
 - after: M2.R
 - docs: roadmap (capture before mapping), testing.md (sandbox rule), wyze-api/endpoints.md, architecture/security.md
 - files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, test/fixtures/wyze/README.md, docs/wyze-api/captures.md, package.json, .gitignore
@@ -409,6 +414,7 @@ edits by anyone).
 - done when: tests run the redaction over the fake's responses and a planted-secret fixture and find no planted value in the output; the script refuses to run without a TTY; `captures.md` says how to run and review it.
 
 ### M3.6 Wyze sign-in ☐
+- issue: [#60](https://github.com/pkkid/cam-ui/issues/60)
 - after: M3.1
 - docs: architecture/wyze-client.md (sign-in, tokens), ux/pages/sign-in.md (errors, storage), architecture/security.md, architecture/brands.md
 - files: src/core/brands/wyze/auth.ts, src/core/brands/wyze/auth.test.ts, src/core/brands/wyze/account.ts, src/core/brands/wyze/backend.ts, src/core/brands/index.ts, src/core/brands/brands.test.ts
@@ -416,6 +422,7 @@ edits by anyone).
 - done when: tests against the fake cover sign-in with and without a code, wrong password, rejected key, rate limit with `retryAfterSec`, no retry after a failure, refresh across a restart from stored tokens, logout clearing the section, and that the stored section never holds the password; `brands.test.ts` passes with `wyze` registered.
 
 ### M3.7 Wyze cameras and sources ☐
+- issue: [#61](https://github.com/pkkid/cam-ui/issues/61)
 - after: M3.1
 - docs: architecture/wyze-client.md (camera list and keys), architecture/data-model.md, architecture/stream-server.md (Wyze paths per camera), architecture/brands.md, architecture/commands.md (camera.import)
 - files: src/core/brands/wyze/cameras.ts, src/core/brands/wyze/cameras.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, src/core/brands/wyze/backend.ts, src/core/commands/camera.ts, src/core/commands/camera.test.ts
@@ -423,6 +430,7 @@ edits by anyone).
 - done when: tests against the fake map every invented model, keep non-camera devices out, store keys only in secrets, build sources only for supported cameras, and prove no `camera.*` result holds a key (the result-schema check); `camera.import` has tests through `engine.execute`.
 
 ### M3.8 Camera accounts and sign-in in Settings ☐
+- issue: [#62](https://github.com/pkkid/cam-ui/issues/62)
 - after: M3.2
 - docs: ux/pages/settings.md (Camera account), ux/pages/sign-in.md, mockups/04-settings.html, mockups/05-sign-in.html, architecture/backends.md (SetupSpec), architecture/brands.md, design/design-system.md
 - files: src/renderer/src/features/settings/AccountSection.tsx, src/renderer/src/features/settings/signin/SignInDialog.tsx, src/renderer/src/features/settings/signin/steps.tsx, src/renderer/src/features/settings/signin/SetupForm.tsx, src/renderer/src/features/settings/signin/signin.test.ts, src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/features/settings/settings.test.ts, test/ui-shots/shots.ts, docs/ux/pages/sign-in.md, docs/ux/pages/settings.md
@@ -430,6 +438,7 @@ edits by anyone).
 - done when: component tests cover the section signed in and out, each dialog step, each error, the countdown and the sign-out confirm; `ui:shot` of the section and every dialog step in light and dark is in the PR.
 
 ### M3.9 No-account wall and Re-import ☐
+- issue: [#63](https://github.com/pkkid/cam-ui/issues/63)
 - after: M3.2
 - docs: ux/overview.md (routes and the shell), ux/pages/wall.md (empty states), ux/pages/settings.md (Cameras)
 - files: src/renderer/src/features/shell/NoBrandYet.tsx, src/renderer/src/App.tsx, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/wall/WallView.tsx, docs/ux/overview.md, docs/ux/pages/wall.md
@@ -437,6 +446,7 @@ edits by anyone).
 - done when: tests cover the empty state and its two actions on the demo `signed_out` scenario and the return after the last sign-out; `ui:shot` of the empty wall in the PR.
 
 ### M3.10 Live streams and dev:fake ☐
+- issue: [#64](https://github.com/pkkid/cam-ui/issues/64)
 - after: M3.3, M3.4, M3.6, M3.7
 - docs: architecture/overview.md (processes and hosts), architecture/stream-server.md (Wyze paths, stale IPs), architecture/backends.md (fakes), testing.md
 - files: src/main/streamd.ts, src/main/streamd.test.ts, src/main/index.ts, src/main/cli-host.ts, src/core/session.ts, src/core/session.test.ts, scripts/cam-ui-dev.mjs, package.json, docs/architecture/overview.md
@@ -444,6 +454,7 @@ edits by anyone).
 - done when: host tests cover live sources reaching `streamd` on stdin only, resend after import and sign-out, the stale-IP refresh, the hourly re-import; `pnpm dev:fake` plays the fake's cameras headless (`ui:shot` in the PR).
 
 ### M3.11 Captures reconciled ☐
+- issue: [#65](https://github.com/pkkid/cam-ui/issues/65)
 - after: M3.5, M3.6, M3.7
 - blocked: waits for the maintainer to run `pnpm wyze:capture` and commit its output
 - docs: wyze-api/endpoints.md, wyze-api/captures.md, open-questions.md (8, 9, 11), testing.md
@@ -452,6 +463,7 @@ edits by anyone).
 - done when: every endpoint M3 uses is checked, the fake matches the captured shapes (a test loads both), and the doc answers are in.
 
 ### M3.12 Sign-in end to end on the fake ☐
+- issue: [#66](https://github.com/pkkid/cam-ui/issues/66)
 - after: M3.8, M3.10
 - docs: testing.md (main and streamd together)
 - files: test/e2e/signin-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
@@ -459,6 +471,7 @@ edits by anyone).
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when sign-in or streaming breaks.
 
 ### M3.R Review ☐
+- issue: [#67](https://github.com/pkkid/cam-ui/issues/67)
 - owner: maintainer
 - after: M3.1, M3.2, M3.3, M3.4, M3.5, M3.6, M3.7, M3.8, M3.9, M3.10, M3.11, M3.12
 
