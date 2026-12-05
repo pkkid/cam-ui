@@ -14,6 +14,10 @@ import { cameraId, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { IOTC_TTL_MS, listSources, sourceUrl } from "./sources";
 
+/** An invented id key, so the expected ids are known. */
+const ID_KEY = "00".repeat(32);
+const idOf = (mac: string) => cameraId(mac, ID_KEY);
+
 let wyze: FakeWyze;
 let now: number;
 const clock = () => now;
@@ -51,7 +55,7 @@ async function signedIn(): Promise<{ secrets: Memory; ctx: WyzeContext }> {
     apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
   });
   const secrets = memory();
-  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token }, idKey: ID_KEY };
   return { secrets, ctx: createWyzeContext({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] }) };
 }
 
@@ -73,10 +77,10 @@ describe("Wyze sources", () => {
   it("answers a source for every supported camera and none for the rest, with the fake's details", async () => {
     const { ctx } = await signedIn();
     const sources = await listSources(ctx);
-    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
+    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => idOf(e.mac));
     expect(sources.map((s) => s.camera).sort()).toEqual(supported.sort());
     for (const s of sources) {
-      const d = DEVICES.find((x) => cameraId(x.mac) === s.camera);
+      const d = DEVICES.find((x) => idOf(x.mac) === s.camera);
       if (!d) throw new Error(s.camera);
       const info = iotcInfo(d);
       const u = new URL(s.url);
@@ -112,7 +116,7 @@ describe("Wyze sources", () => {
 
   it("asks get_iotc_info again at once for a camera asked fresh, and only that camera", async () => {
     const { ctx, secrets } = await signedIn();
-    const nursery = cameraId("02AA00000007");
+    const nursery = idOf("02AA00000007");
     await listSources(ctx);
     // Cached keys well inside the hour, which the camera no longer takes.
     const stored = (await ctx.load()).cameras ?? {};
@@ -143,9 +147,9 @@ describe("Wyze sources", () => {
     const nursery = wyze.devicesOf(PLAIN.email).find((d) => d.mac === "02AA00000007");
     if (nursery) nursery.product_type = "Doorbell";
     const sources = await listSources(ctx);
-    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
-    expect(sources.map((s) => s.camera).sort()).toEqual(supported.filter((id) => id !== cameraId("02AA00000007")).sort());
-    expect((secrets.data?.cameras as Record<string, { iotcAt?: number; enr: string | null }>)[cameraId("02AA00000007")]).toMatchObject({ iotcAt: now, enr: null });
+    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => idOf(e.mac));
+    expect(sources.map((s) => s.camera).sort()).toEqual(supported.filter((id) => id !== idOf("02AA00000007")).sort());
+    expect((secrets.data?.cameras as Record<string, { iotcAt?: number; enr: string | null }>)[idOf("02AA00000007")]).toMatchObject({ iotcAt: now, enr: null });
     await listSources(ctx);
     expect(wyze.count(PATHS.iotcInfo)).toBe(1);
   });
@@ -156,7 +160,7 @@ describe("Wyze sources", () => {
     await listCameras(ctx);
     wyze.failNext({ kind: "drop", path: PATHS.iotcInfo, times: 3 });
     await expect(listSources(ctx)).rejects.toMatchObject({ code: expect.any(String) });
-    expect((secrets.data?.cameras as Record<string, { iotcAt?: number }>)[cameraId("02AA00000007")]?.iotcAt).toBeUndefined();
+    expect((secrets.data?.cameras as Record<string, { iotcAt?: number }>)[idOf("02AA00000007")]?.iotcAt).toBeUndefined();
   });
 
   it("goes through the backend, and needs a session", async () => {

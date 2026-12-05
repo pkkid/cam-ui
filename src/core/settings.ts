@@ -113,3 +113,27 @@ export function fileSettings(path: string, initial: Partial<AppSettings> = {}): 
     },
   };
 }
+
+/**
+ * Moves saved camera prefs (quality, path, name, group, order, hidden) from
+ * old ids to new ones, for a brand whose camera ids changed. Brand-neutral:
+ * the brand says which id became which. Prefs already saved under a new id
+ * win over the old ones field by field; the old entry is dropped, so a move
+ * happens once. Writes only when something moved. Answers how many moved.
+ */
+export async function moveCameraPrefs(store: SettingsStore, moves: Readonly<Record<string, string>>): Promise<number> {
+  const pending = Object.entries(moves).filter(([from, to]) => from !== to);
+  if (pending.length === 0) return 0;
+  // A fresh read: the CLI or another window may have saved prefs since this process last looked.
+  const next = { ...(await (store.reload?.() ?? store.get())).cameras };
+  let moved = 0;
+  for (const [from, to] of pending) {
+    const old = next[from];
+    if (!old) continue;
+    next[to] = { ...old, ...next[to] };
+    delete next[from];
+    moved++;
+  }
+  if (moved > 0) await store.update({ cameras: next });
+  return moved;
+}

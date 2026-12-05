@@ -192,7 +192,7 @@ describe("camera.import", () => {
       const cams = EXPECTATIONS.filter((e) => e.camera);
       expect(res.cameras).toHaveLength(cams.length);
       for (const e of cams) {
-        const row = res.cameras.find((c) => c.camera === cameraId(e.mac));
+        const row = res.cameras.find((c) => c.camera === cameraId(e.mac, secrets.data?.idKey as string));
         expect(row, e.mac).toMatchObject({ brand: "wyze", ready: e.supported, status: e.supported ? "Ready, local" : "Not supported" });
       }
       expect(res.message).toBe(`Imported ${cams.length} cameras: ${cams.length - 1} ready, 1 not ready.`);
