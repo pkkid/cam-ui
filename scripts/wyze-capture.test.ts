@@ -5,6 +5,7 @@
  * blocks any Wyze host besides. Every value below is invented.
  */
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -48,6 +49,8 @@ const PLANTED = {
   gateway: "planted-gateway-parent-1234",
   msg: "Planted message for owner",
   authKey: "plantedAuthKeyQwErTy123",
+  mfaName: "PlantedNurseryCam",
+  mapKey: "PlantedKitchen",
 };
 
 function device(n: 1 | 2 | 3, model: string, type: string) {
@@ -81,11 +84,11 @@ function fakeWyze({ mfa }: { mfa: "none" | "totp" | "sms" }) {
   const post = async (url: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
     calls.push({ url, body, headers });
     const u = new URL(url);
-    if (u.pathname === "/api/user/login") {
+    if (u.pathname === "/api/user/login" || u.pathname === "/user/login") {
       logins++;
       if (mfa !== "none" && logins === 1) {
         return {
-          mfa_options: mfa === "totp" ? ["TotpVerificationCode"] : ["PrimaryPhone"],
+          mfa_options: mfa === "totp" ? ["TotpVerificationCode", PLANTED.mfaName] : ["PrimaryPhone"],
           mfa_details: { totp_apps: [{ app_id: PLANTED.totpAppId, app_name: PLANTED.nickname2 }] },
           sms_session_id: PLANTED.smsSession,
           email_session_id: PLANTED.smsSession,
@@ -111,7 +114,7 @@ function fakeWyze({ mfa }: { mfa: "none" | "totp" | "sms" }) {
             { mac: PLANTED.mac3, nickname: PLANTED.nickname3, product_model: "WLPP1CFH", product_type: "Plug" },
           ],
           device_group_list: [{ group_name: PLANTED.nickname1, device_mac_list: [PLANTED.mac1] }],
-          device_sort_list: { [PLANTED.mac1]: 1, [PLANTED.hashKey]: 2 },
+          device_sort_list: { [PLANTED.mac1]: 1, [PLANTED.hashKey]: 2, [PLANTED.mapKey]: 3 },
         },
       };
     }
@@ -191,17 +194,31 @@ describe("wyze-capture redaction", () => {
     const paths = calls.map((c) => new URL(c.url).pathname);
     const allowed = new Set([
       "/api/user/login",
+      "/user/login",
       "/user/login/sendSmsCode",
       "/app/v2/home_page/get_object_list",
       "/app/v2/device/get_device_Info",
       "/app/v2/device/get_iotc_info",
     ]);
     for (const p of paths) expect(allowed.has(p)).toBe(true);
-    expect(paths.filter((p) => p === "/api/user/login")).toHaveLength(2);
+    expect(paths.filter((p) => p === "/api/user/login")).toHaveLength(1);
     expect(paths.filter((p) => p === "/app/v2/home_page/get_object_list")).toHaveLength(1);
     // Three camera models (the second HL_CAM4 and the plug are skipped).
     const models = calls.filter((c) => c.url.endsWith("get_device_Info")).map((c) => c.body.device_model);
     expect(models).toEqual(["WYZE_CAKP2JFUS", "HL_CAM4", "WYZEDB3"]);
+    // Sign-in sends the developer keys; the second-factor calls send only the app key (as wyze-sdk).
+    const login = calls.find((c) => c.url.endsWith("/api/user/login"))!;
+    expect(login.headers).toMatchObject({ keyid: PLANTED.keyId, apikey: PLANTED.apiKey });
+    for (const c of calls.filter((c) => /\/user\/login(\/sendSmsCode)?(\?|$)/.test(new URL(c.url).pathname + new URL(c.url).search) && !c.url.includes("/api/"))) {
+      expect(Object.keys(c.headers)).toEqual(["x-api-key"]);
+    }
+    const verify = calls.find((c) => new URL(c.url).pathname === "/user/login")!;
+    expect(verify.body).toMatchObject({ mfa_type: "PrimaryPhone", verification_id: PLANTED.smsSession2, verification_code: PLANTED.code });
+    // get_device_Info has its own sc/sv pair; the others share go2rtc's.
+    const sc = (name: string) => calls.find((c) => c.url.endsWith(name))!.body.sc;
+    expect(sc("get_device_Info")).toBe("01dd431d098546f9baf5233724fa2ee2");
+    expect(sc("get_object_list")).toBe("9f275790cab94a72bd206c8876429f3c");
+    expect(sc("get_iotc_info")).toBe("9f275790cab94a72bd206c8876429f3c");
     // The password goes out hashed, never plain.
     for (const c of calls) expect(JSON.stringify(c.body)).not.toContain(PLANTED.password);
   });
@@ -209,7 +226,7 @@ describe("wyze-capture redaction", () => {
   it("keeps the enums Cam UI maps", async () => {
     const { files } = await run("totp");
     const byName = Object.fromEntries(files.map((f) => [f.name, JSON.parse(f.text)]));
-    expect(byName["login.json"].response.mfa_options).toEqual(["TotpVerificationCode"]);
+    expect(byName["login.json"].response.mfa_options).toEqual(["TotpVerificationCode", "string"]);
     const list = byName["get_object_list.json"].response;
     expect(list.code).toBe("1");
     const models = list.data.device_list.map((d: { product_model: string }) => d.product_model);
@@ -219,11 +236,38 @@ describe("wyze-capture redaction", () => {
     expect(list.data.device_list[0].device_params.ip).toBe("string:ipv4");
     expect(list.data.device_list[0].device_params.camera_thumbnails.thumbnails_url).toBe("string:url");
     expect(list.data.device_sort_list).toEqual({ "<key>": "integer" });
+    expect(byName["login.json"].response.mfa_options).not.toContain(PLANTED.mfaName);
     const info = byName["get_device_Info.HL_CAM4.json"].response;
     expect(info.data.property_list).toContainEqual({ pid: "P3", value: "3", ts: "integer" });
     expect(info.data.property_list).toContainEqual({ pid: "P1", value: 2, ts: "integer" });
     expect(info.data.property_list).toContainEqual({ pid: "P1612", value: "string", ts: "integer" });
     expect(byName["get_iotc_info.WYZEDB3.json"].response).toEqual({ code: "2001", msg: "string", data: {} });
+  });
+
+  it("keeps a model that contains another model (WYZEC1 and WYZEC1-JZ)", async () => {
+    const post = async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === "/api/user/login") return { access_token: PLANTED.accessToken };
+      if (path.endsWith("get_object_list")) {
+        return { code: "1", data: { device_list: [
+          { mac: PLANTED.mac1, nickname: PLANTED.nickname1, product_model: "WYZEC1", product_type: "Camera" },
+          { mac: PLANTED.mac2, nickname: PLANTED.nickname2, product_model: "WYZEC1-JZ", product_type: "Camera" },
+        ] } };
+      }
+      return { code: "1", data: { mac: PLANTED.mac1 } };
+    };
+    const files = await cap.capture({ ask: answers().ask, post, wait: async () => {} });
+    expect(files.map((f: { name: string }) => f.name)).toContain("get_device_Info.WYZEC1-JZ.json");
+    expectNoPlanted(files.map((f: { text: string }) => f.text).join("\n"));
+  });
+
+  it("does not keep a name as an enum, key or file name", () => {
+    expect(cap.redact({ mfa_options: ["SageNursery"], product_model: "SageNursery", product_type: "Sage Nursery" })).toEqual({
+      mfa_options: ["string"],
+      product_model: "string",
+      product_type: "string",
+    });
+    expect(cap.redact({ SageNursery: 1, P3: 1 })).toEqual({ "<key>": "integer", P3: "integer" });
   });
 
   it("dedupes array entries with the same shape", () => {
@@ -280,5 +324,31 @@ describe("wyze-capture refuses to run", () => {
     expect(cap.refuseReason({ CI: "1" }, tty, tty)).toMatch(/never runs/);
     expect(cap.refuseReason({}, { isTTY: false }, tty)).toMatch(/terminal/);
     expect(cap.refuseReason({}, tty, tty)).toBeNull();
+  });
+});
+
+describe("wyze-capture terminal input", () => {
+  function fakeTty() {
+    const stdin = Object.assign(new EventEmitter(), { setRawMode: () => {}, setEncoding: () => {}, resume: () => {}, pause: () => {} });
+    let written = "";
+    const stdout = { write: (s: string) => (written += s) };
+    return { stdin, stdout, written: () => written };
+  }
+
+  it("echoes nothing for hidden answers, even on a redraw", async () => {
+    const t = fakeTty();
+    const p = cap.askTty("API Key: ", { hidden: true }, t.stdin, t.stdout);
+    t.stdin.emit("data", PLANTED.apiKey.slice(0, 10));
+    t.stdin.emit("data", "x\u007f");
+    t.stdin.emit("data", `${PLANTED.apiKey.slice(10)}\r`);
+    await expect(p).resolves.toBe(PLANTED.apiKey);
+    expect(t.written()).toBe("API Key: \n");
+  });
+
+  it("stops on Ctrl-C", async () => {
+    const t = fakeTty();
+    const p = cap.askTty("Wyze password: ", { hidden: true }, t.stdin, t.stdout);
+    t.stdin.emit("data", "abc\u0003");
+    await expect(p).rejects.toThrow("Stopped.");
   });
 });

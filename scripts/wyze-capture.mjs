@@ -23,7 +23,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,9 +32,15 @@ const AUTH_HOST = "https://auth-prod.api.wyze.com";
 const API_HOST = "https://api.wyzecam.com";
 const APP_NAME = "com.hualai.WyzeCam";
 const APP_VERSION = "2.50.0";
-// Public app constants every open client sends; not secrets.
-const SC = "9f275790cab94a72bd206c8876429f3c";
-const SV = "9d74946e652647e9b6c9d59326aef104";
+// Public constants of the Wyze app that every open client sends; not secrets.
+// `sc`/`sv` for the list and P2P calls as go2rtc v1.10.0 sends them;
+// get_device_Info has its own pair.
+const SC_SV = {
+  default: { sc: "9f275790cab94a72bd206c8876429f3c", sv: "9d74946e652647e9b6c9d59326aef104" },
+  get_device_Info: { sc: "01dd431d098546f9baf5233724fa2ee2", sv: "0bc2c3bedf6c4be688754c9ad42bbf2e" },
+};
+/** The Wyze app's public key for the auth host; the second-factor calls send it. */
+const AUTH_APP_KEY = "RckMFKbsds5p6QY3COEXc2ABwNTYY0q18ziEiSEm";
 
 /** At most this many camera models get the two per-camera calls. */
 export const MAX_MODELS = 8;
@@ -45,29 +50,35 @@ const GAP_MS = 3000;
 // ---------------------------------------------------------------------------
 // Redaction
 
-/** Keys whose value is an enum Cam UI maps. Kept only if the value also passes `isEnumValue`. */
-const ENUM_KEYS = new Set([
-  "product_model",
-  "product_type",
-  "device_model",
-  "code",
-  "errorCode",
-  "error_code",
-  "mfa_options",
-  "mfa_type",
-]);
+/** Second-factor kinds Wyze is known to offer. Any other kind is written as its type. */
+export const MFA_KINDS = new Set(["TotpVerificationCode", "PrimaryPhone", "Email"]);
 
-/** A short word-like token: models (WYZEC1-JZ, HL_CAM4), types (Camera), MFA kinds, numeric codes. */
-export function isEnumValue(value) {
-  if (typeof value === "number") return Number.isInteger(value) && Math.abs(value) < 1_000_000;
-  if (typeof value !== "string") return false;
-  if (/^-?\d{1,6}$/.test(value)) return true;
-  if (!/^[A-Za-z][A-Za-z0-9_.-]{0,39}$/.test(value)) return false;
-  // Anything that looks like an id or a MAC: long hex runs or long digit runs.
-  if (/[0-9A-Fa-f]{8,}/.test(value) && /\d/.test(value)) return false;
-  if (/\d{6,}/.test(value)) return false;
-  if (/^[A-Za-z0-9+/=]{24,}$/.test(value)) return false;
-  return true;
+const idLike = (v) => (/[0-9A-Fa-f]{8,}/.test(v) && /\d/.test(v)) || /\d{6,}/.test(v);
+const isCode = (v) => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) < 1_000_000) || (typeof v === "string" && /^-?\d{1,6}$/.test(v));
+/** Models are Wyze's upper-case codes: WYZEC1-JZ, HL_CAM4, WYZE_CAKP2JFUS. */
+const isModel = (v) => typeof v === "string" && /^[A-Z][A-Z0-9_-]{1,23}$/.test(v) && !idLike(v);
+/** Product types are one capitalised word: Camera, Doorbell. */
+const isTypeWord = (v) => typeof v === "string" && /^[A-Z][A-Za-z]{1,23}$/.test(v);
+
+/**
+ * The enums Cam UI maps, by field, each with the only values it keeps. These
+ * fields are set by Wyze, never typed by the account owner.
+ */
+const ENUM_FIELDS = {
+  product_model: isModel,
+  device_model: isModel,
+  product_type: isTypeWord,
+  code: isCode,
+  errorCode: isCode,
+  error_code: isCode,
+  mfa_options: (v) => MFA_KINDS.has(v),
+  mfa_type: (v) => MFA_KINDS.has(v),
+};
+
+/** True when `value` is kept as is under field `key`. */
+export function keepEnum(key, value) {
+  const test = Object.hasOwn(ENUM_FIELDS, key) ? ENUM_FIELDS[key] : null;
+  return test !== null && test(value);
 }
 
 /** A property value worth keeping: a small number (1 on, 2 off, 3 auto). */
@@ -81,11 +92,14 @@ function isPropertyId(value) {
   return typeof value === "string" && /^P\d{1,5}$/.test(value);
 }
 
-/** Object keys are kept when they read like field names; anything else (a MAC or id used as a key) becomes `<key>`. */
+/**
+ * Object keys are kept when they read like Wyze field names (lower-case
+ * start: `device_list`, `errorCode`) or property ids (`P3`). Anything else, a
+ * MAC, id or name used as a map key, becomes `<key>`.
+ */
 export function safeKey(key) {
-  if (!/^[A-Za-z_][A-Za-z0-9_-]{0,47}$/.test(key)) return "<key>";
-  if (/[0-9A-Fa-f]{8,}/.test(key) && /\d/.test(key)) return "<key>";
-  if (/\d{6,}/.test(key)) return "<key>";
+  if (isPropertyId(key)) return key;
+  if (!/^[a-z][A-Za-z0-9_]{0,47}$/.test(key) || idLike(key)) return "<key>";
   return key;
 }
 
@@ -112,11 +126,10 @@ export function typeOf(value) {
  */
 export function redact(value, key = "") {
   if (Array.isArray(value)) {
-    const keepItems = ENUM_KEYS.has(key);
     const out = [];
     const seen = new Set();
     for (const item of value) {
-      const shaped = keepItems && isEnumValue(item) ? item : redact(item);
+      const shaped = keepEnum(key, item) ? item : redact(item);
       const sig = JSON.stringify(shaped);
       if (!seen.has(sig)) {
         seen.add(sig);
@@ -132,7 +145,7 @@ export function redact(value, key = "") {
       const name = safeKey(k);
       if (isProperty && k === "pid") out[name] = v;
       else if (isProperty && k === "value" && isPropertyValue(v)) out[name] = v;
-      else if (ENUM_KEYS.has(k) && (Array.isArray(v) || isEnumValue(v))) out[name] = Array.isArray(v) ? redact(v, k) : v;
+      else if (keepEnum(k, v)) out[name] = v;
       else out[name] = redact(v, k);
     }
     return out;
@@ -155,10 +168,27 @@ export function leaves(value, into = new Set()) {
   return into;
 }
 
+/** Every key and string or number leaf in the output. */
+function tokens(value, into = []) {
+  if (Array.isArray(value)) for (const v of value) tokens(v, into);
+  else if (value !== null && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      into.push(k);
+      tokens(v, into);
+    }
+  } else if (typeof value === "string" || typeof value === "number") into.push(String(value));
+  return into;
+}
+
+const isAnyEnum = (t) => isModel(t) || isTypeWord(t) || isCode(t) || MFA_KINDS.has(t);
+
 /**
  * Throws if any secret appears in `text`. `secrets` are values that must
- * never appear (what the maintainer typed, tokens); `received` are every leaf
- * Wyze returned, which may appear only as an allowed enum or field name.
+ * never appear anywhere (what the maintainer typed, tokens); `received` are
+ * every leaf Wyze returned, which may appear only inside an output token
+ * that is itself a kept enum value (so WYZEC1 may sit inside WYZEC1-JZ).
+ * Values shaped like an enum are skipped: the redaction only keeps them
+ * under Wyze-set fields.
  */
 export function assertClean(text, secrets, received) {
   const lower = text.toLowerCase();
@@ -167,13 +197,16 @@ export function assertClean(text, secrets, received) {
       throw new Error("Refusing to write: a sign-in value or token appears in the output.");
     }
   }
-  const allowed = leaves(JSON.parse(text));
+  const out = tokens(JSON.parse(text));
   for (const r of received) {
-    if (r.length < 6) continue; // Short values (1, "on", "Camera") collide with field names and types.
-    if (!lower.includes(r.toLowerCase())) continue;
-    // Present: allowed only when it is itself a kept enum value in the output.
-    if (!allowed.has(r) || !isEnumValue(r)) {
-      throw new Error("Refusing to write: a value Wyze returned appears in the output.");
+    // Short values (1, "on") collide with field names and types; enum-shaped
+    // values (Camera, HL_CAM4) are what the output keeps on purpose.
+    if (r.length < 6 || isAnyEnum(r)) continue;
+    const needle = r.toLowerCase();
+    for (const t of out) {
+      if (t.toLowerCase().includes(needle) && !isAnyEnum(t)) {
+        throw new Error("Refusing to write: a value Wyze returned appears in the output.");
+      }
     }
   }
 }
@@ -188,7 +221,7 @@ export function hashPassword(password) {
   return h;
 }
 
-function appBody(accessToken, phoneId, extra = {}) {
+function appBody(endpoint, accessToken, phoneId, extra = {}) {
   return {
     access_token: accessToken,
     phone_id: phoneId,
@@ -196,8 +229,7 @@ function appBody(accessToken, phoneId, extra = {}) {
     app_ver: `${APP_NAME}___${APP_VERSION}`,
     app_version: APP_VERSION,
     phone_system_type: 1,
-    sc: SC,
-    sv: SV,
+    ...(SC_SV[endpoint] ?? SC_SV.default),
     ts: Date.now(),
     ...extra,
   };
@@ -209,6 +241,8 @@ export async function httpPost(url, body, headers = {}) {
     method: "POST",
     headers: { "content-type": "application/json", "user-agent": "cam-ui-capture", ...headers },
     body: JSON.stringify(body),
+    // Never replay a request carrying the sign-in somewhere else.
+    redirect: "error",
   });
   const text = await res.text();
   try {
@@ -239,8 +273,11 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     files.push({ name, data: { endpoint, captured: new Date().toISOString().slice(0, 10), response: redact(response) } });
   };
 
-  // Sign in once. Never retried; a second call happens only to send the code Wyze asked for.
+  // Sign in once, as go2rtc v1.10.0 does. Never retried; a second call
+  // happens only to send the code Wyze asked for. The second-factor calls
+  // follow wyze-sdk: the app key header, and the code goes to /user/login.
   const authHeaders = { keyid: keyId, apikey: apiKey };
+  const mfaHeaders = { "x-api-key": AUTH_APP_KEY };
   const loginBody = { email, password: hashPassword(password) };
   log("Signing in...");
   let login = await post(`${AUTH_HOST}/api/user/login`, loginBody, authHeaders);
@@ -248,7 +285,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
 
   const options = Array.isArray(login?.mfa_options) ? login.mfa_options : [];
   if (!login?.access_token && options.length > 0) {
-    log(`Wyze asks for a second factor: ${options.filter(isEnumValue).join(", ") || "unknown kind"}.`);
+    log(`Wyze asks for a second factor: ${options.filter((o) => MFA_KINDS.has(o)).join(", ") || "a kind this script does not know"}.`);
     let verify;
     if (options.includes("TotpVerificationCode")) {
       const appId = login?.mfa_details?.totp_apps?.[0]?.app_id;
@@ -257,7 +294,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     } else if (options.includes("PrimaryPhone")) {
       await wait(GAP_MS);
       const params = new URLSearchParams({ mfaPhoneType: "Primary", sessionId: login.sms_session_id ?? "", userId: login.user_id ?? "" });
-      const sms = await post(`${AUTH_HOST}/user/login/sendSmsCode?${params}`, {}, authHeaders);
+      const sms = await post(`${AUTH_HOST}/user/login/sendSmsCode?${params}`, {}, mfaHeaders);
       record("login-sms.json", "POST /user/login/sendSmsCode", sms);
       verify = { mfa_type: "PrimaryPhone", verification_id: sms?.session_id };
     } else {
@@ -267,8 +304,8 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     const code = (await ask("Code: ", { hidden: true })).trim();
     secrets.push(code);
     await wait(GAP_MS);
-    login = await post(`${AUTH_HOST}/api/user/login`, { ...loginBody, ...verify, verification_code: code }, authHeaders);
-    record("login-verified.json", "POST /api/user/login (with code)", login);
+    login = await post(`${AUTH_HOST}/user/login`, { ...loginBody, ...verify, verification_code: code }, mfaHeaders);
+    record("login-verified.json", "POST /user/login (with code)", login);
   }
 
   const accessToken = login?.access_token;
@@ -282,7 +319,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
 
   log("Listing devices...");
   await wait(GAP_MS);
-  const list = await post(`${API_HOST}/app/v2/home_page/get_object_list`, appBody(accessToken, phoneId));
+  const list = await post(`${API_HOST}/app/v2/home_page/get_object_list`, appBody("get_object_list", accessToken, phoneId));
   record("get_object_list.json", "POST /app/v2/home_page/get_object_list", list);
 
   const devices = Array.isArray(list?.data?.device_list) ? list.data.device_list : [];
@@ -296,13 +333,13 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
 
   for (const d of picked) {
     const model = d.product_model;
-    const tag = isEnumValue(model) ? model.replace(/[^A-Za-z0-9_-]/g, "_") : `model${picked.indexOf(d) + 1}`;
+    const tag = isModel(model) ? model.replace(/[^A-Za-z0-9_-]/g, "_") : `model${picked.indexOf(d) + 1}`;
     const extra = { device_mac: d.mac, device_model: model };
     await wait(GAP_MS);
-    const info = await post(`${API_HOST}/app/v2/device/get_device_Info`, appBody(accessToken, phoneId, extra));
+    const info = await post(`${API_HOST}/app/v2/device/get_device_Info`, appBody("get_device_Info", accessToken, phoneId, extra));
     record(`get_device_Info.${tag}.json`, "POST /app/v2/device/get_device_Info", info);
     await wait(GAP_MS);
-    const iotc = await post(`${API_HOST}/app/v2/device/get_iotc_info`, appBody(accessToken, phoneId, extra));
+    const iotc = await post(`${API_HOST}/app/v2/device/get_iotc_info`, appBody("get_iotc_info", accessToken, phoneId, extra));
     record(`get_iotc_info.${tag}.json`, "POST /app/v2/device/get_iotc_info", iotc);
     log(`  ${tag}: done`);
   }
@@ -321,21 +358,43 @@ function finish(files, secrets, received) {
 // ---------------------------------------------------------------------------
 // Terminal
 
-/** Reads one line; hidden input is not echoed. */
-function makeAsk(rl) {
-  return (question, { hidden = false } = {}) =>
-    new Promise((resolveAnswer) => {
-      if (!hidden) return rl.question(question, resolveAnswer);
-      const write = rl._writeToOutput;
-      rl._writeToOutput = (s) => {
-        if (s.includes(question)) write.call(rl, s);
-      };
-      rl.question(question, (answer) => {
-        rl._writeToOutput = write;
-        process.stdout.write("\n");
-        resolveAnswer(answer);
-      });
-    });
+/**
+ * Reads one line from the terminal in raw mode, echoing nothing (hidden) or
+ * the typed characters. No readline: nothing redraws the input on resize and
+ * nothing keeps a history. Ctrl-C and Ctrl-D stop the script.
+ */
+export function askTty(question, { hidden = false } = {}, stdin = process.stdin, stdout = process.stdout) {
+  return new Promise((resolveAnswer, reject) => {
+    let line = "";
+    stdout.write(question);
+    stdin.setRawMode(true);
+    stdin.setEncoding("utf8");
+    const done = (err) => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdout.write("\n");
+      if (err) reject(err);
+      else resolveAnswer(line);
+    };
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") return done();
+        if (ch === "\u0003" || ch === "\u0004") return done(new Error("Stopped."));
+        if (ch === "\u007f" || ch === "\b") {
+          if (line.length > 0) {
+            line = line.slice(0, -1);
+            if (!hidden) stdout.write("\b \b");
+          }
+        } else if (ch >= " ") {
+          line += ch;
+          if (!hidden) stdout.write(ch);
+        }
+      }
+    };
+    stdin.on("data", onData);
+    stdin.resume();
+  });
 }
 
 export function refuseReason(env = process.env, stdin = process.stdin, stdout = process.stdout) {
@@ -348,25 +407,25 @@ async function main() {
   const reason = refuseReason();
   if (reason) {
     process.stderr.write(`${reason}\n`);
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   process.stdout.write(
     "Read-only Wyze capture. Signs in once, then calls get_object_list, and get_device_Info and\n" +
       `get_iotc_info for one camera of each model (up to ${MAX_MODELS}). Nothing is changed on any camera.\n` +
       `Redacted shapes go to ${OUT_DIR}. The password is not stored.\n\n`,
   );
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   try {
-    const files = await capture({ ask: makeAsk(rl), post: httpPost, log: (m) => process.stdout.write(`${m}\n`) });
+    const files = await capture({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`) });
     mkdirSync(OUT_DIR, { recursive: true });
     for (const f of files) writeFileSync(join(OUT_DIR, f.name), f.text);
     process.stdout.write(`\nWrote ${files.length} files to test/fixtures/wyze/. Review with git diff before committing.\n`);
   } catch (err) {
-    // Only the message: never a stack with request bodies.
-    process.stderr.write(`wyze:capture failed: ${err instanceof Error ? err.message : "unknown error"}\n`);
+    // Only this script's own messages; anything else (network, fetch) may
+    // quote a header or URL, so it is reduced to its error class.
+    const own = err instanceof Error && /^(Refusing to write|Stopped)/.test(err.message);
+    process.stderr.write(`wyze:capture failed: ${own ? err.message : `request failed (${err?.name ?? "error"}), nothing written`}\n`);
     process.exitCode = 1;
-  } finally {
-    rl.close();
   }
 }
 

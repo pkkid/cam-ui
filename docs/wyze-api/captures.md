@@ -12,12 +12,13 @@ no app code.
 
 1. Refuses to start without a terminal (stdin and stdout both TTYs), or
    when `CI` or `VITEST` is set.
-2. Asks for email, password, Key ID and API Key on the terminal. Only the
-   email is echoed.
-3. Signs in once (`POST /api/user/login`, password hashed as Wyze expects).
-   If Wyze asks for a second factor it sends the SMS code request (for
-   `PrimaryPhone`) or uses the authenticator app (`TotpVerificationCode`),
-   asks for the code, and calls login once more with it. A failed sign-in
+2. Asks for email, password, Key ID and API Key on the terminal, reading
+   raw keystrokes with no line history. Only the email is echoed.
+3. Signs in once (`POST /api/user/login` as go2rtc v1.10.0 does, password
+   hashed as Wyze expects). If Wyze asks for a second factor it sends the
+   SMS code request (`POST /user/login/sendSmsCode`, for `PrimaryPhone`) or
+   uses the authenticator app (`TotpVerificationCode`), asks for the code,
+   and sends it to `POST /user/login` (as wyze-sdk does). A failed sign-in
    is never retried: the script saves the error's shape and stops.
 4. Calls `POST /app/v2/home_page/get_object_list` once.
 5. For one camera of each model (up to 8; devices whose `product_type`
@@ -37,19 +38,25 @@ One JSON file per response, `{ endpoint, captured, response }`, where
 - Every value becomes its type: `string`, `integer`, `number`, `boolean`,
   `null`, with a hint that never carries the value: `string:empty`,
   `string:ipv4`, `string:url`, `string:digits`, `string:hex`.
-- Kept as is, only when the value is a short word or code (no long hex or
-  digit runs): `product_model`, `product_type`, `device_model`, `code`,
-  `errorCode`, `error_code`, `mfa_options`, `mfa_type`; and in an object
-  with a property id `pid` (`P3`), the `pid` and a `value` that is a small
-  number (`1`, `"3"`).
-- Object keys that look like ids (a MAC as a key) become `<key>`.
+- Kept as is, only for these Wyze-set fields and only in these forms:
+  `product_model` and `device_model` as an upper-case code (`HL_CAM4`,
+  `WYZEC1-JZ`, no long hex or digit runs); `product_type` as one
+  capitalised word (`Camera`); `code`, `errorCode` and `error_code` as up
+  to six digits; `mfa_options` and `mfa_type` only when a known kind
+  (`TotpVerificationCode`, `PrimaryPhone`, `Email`). In an object with a
+  property id `pid` (`P3`), the `pid` and a `value` that is a small number
+  (`1`, `"3"`).
+- Object keys are kept only when they read like Wyze field names
+  (lower-case start) or property ids; any other key (a MAC, id or name used
+  as a map key) becomes `<key>`.
 - Arrays keep one entry per distinct shape, so twenty cameras of three
   models become about three entries.
 
 Before writing, every file is checked against what the maintainer typed,
-the tokens, and every value Wyze returned. If any appears other than as a
-kept enum, nothing is written and the script fails with "Refusing to
-write". The tests (`scripts/wyze-capture.test.ts`) run the whole capture
+the tokens, and every value Wyze returned. If any appears other than inside
+a kept enum, nothing is written and the script fails with "Refusing to
+write". Requests never follow redirects, and a failed request prints only
+its error class. The tests (`scripts/wyze-capture.test.ts`) run the whole capture
 over invented responses with a planted value in every field and find none
 in the output.
 
