@@ -160,7 +160,7 @@ there for every later command test).
 - scope: Settings from [04-settings](mockups/04-settings.html) in the 1000px column, sections as in settings.md: Appearance (the ported theme cards, Add theme, theme editor), Wall (view settings kept in the renderer, Snapshot folder shown disabled until M4), Cameras (rows in wall order with drag to reorder, group, Show on wall, local Rename; Stream path and Re-import shown disabled until M2 and M3), Command line and agents (access levels, Allow camera images, MCP snippets, audit list; Install CLI disabled until M6), Keyboard shortcuts, About (version, the go2rtc notice). The account section shows the demo account, or "No camera account yet" with the brand table's brands. Plain-text section and row titles so Places index them.
 - done when: every write goes through `app.*` commands; reorder and groups persist across restart; `ui:shot` of each section in light and dark, in the PR.
 
-### M1.11 Wall with demo cameras ☐
+### M1.11 Wall with demo cameras ✅ (#25)
 - after: M1.7, M1.8
 - docs: ux/pages/wall.md, ux/overview.md (camera states), design/design-system.md (camera state, video tiles)
 - files: src/renderer/src/features/wall/WallView.tsx, src/renderer/src/features/wall/WallGrid.tsx, src/renderer/src/features/wall/layout.ts, src/renderer/src/features/wall/layout.test.ts, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/TileState.tsx, src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/WallTools.tsx, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/wall/PlaceholderVideo.tsx
