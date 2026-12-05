@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { demoEngine, runOk } from "./commands/testkit";
 import { DEFAULT_SETTINGS } from "./engine";
 import type { AppSettings } from "./model";
-import { cleanSettings, fileSettings } from "./settings";
+import { cleanSettings, fileSettings, moveCameraPrefs } from "./settings";
 
 let dir: string;
 let file: string;
@@ -89,5 +89,35 @@ describe("fileSettings", () => {
 describe("cleanSettings", () => {
   it("returns a copy of the base for anything that is not an object", () => {
     for (const raw of [null, 3, "x", []]) expect(cleanSettings(raw)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe("moveCameraPrefs", () => {
+  const prefs = { quality: "sd", path: "tutk", name: "Porch", group: "Outside", order: 3, hidden: true } as const;
+
+  it("moves every saved pref from an old id to the new one, once", async () => {
+    const store = fileSettings(file);
+    await store.update({ cameras: { "brand:OLD1": prefs, "brand:keep": { order: 1 } } });
+    expect(await moveCameraPrefs(store, { "brand:OLD1": "brand:new1", "brand:OLD2": "brand:new2" })).toBe(1);
+    expect((await readJson()).cameras).toEqual({ "brand:new1": prefs, "brand:keep": { order: 1 } });
+    // Nothing left under the old id: a second run moves nothing and writes nothing.
+    const before = (await stat(file)).mtimeMs;
+    expect(await moveCameraPrefs(store, { "brand:OLD1": "brand:new1" })).toBe(0);
+    expect((await stat(file)).mtimeMs).toBe(before);
+  });
+
+  it("keeps prefs already saved under the new id over the old ones", async () => {
+    const store = fileSettings(file);
+    await store.update({ cameras: { "brand:OLD": prefs, "brand:new": { name: "Front" } } });
+    await moveCameraPrefs(store, { "brand:OLD": "brand:new" });
+    expect((await store.get()).cameras).toEqual({ "brand:new": { ...prefs, name: "Front" } });
+  });
+
+  it("reads the file afresh, so prefs another process saved are not lost", async () => {
+    const store = fileSettings(file);
+    await store.update({ groups: [] });
+    await writeFile(file, JSON.stringify({ cameras: { "brand:OLD": { name: "Porch" }, "brand:other": { order: 2 } } }));
+    expect(await moveCameraPrefs(store, { "brand:OLD": "brand:new" })).toBe(1);
+    expect((await readJson()).cameras).toEqual({ "brand:new": { name: "Porch" }, "brand:other": { order: 2 } });
   });
 });

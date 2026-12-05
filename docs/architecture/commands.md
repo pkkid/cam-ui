@@ -72,7 +72,7 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
 
 ## Params conventions
 
-- `camera: Ref` on every camera-scoped command: an id (`wyze:2CAA8E000000`)
+- `camera: Ref` on every camera-scoped command: an id (`wyze:3f9a0c41be`)
   or an exact, case-insensitive name. An ambiguous name
   fails with `bad_params` and lists the matches.
 - Bulk actions take `cameras: Ref[]` (1 to 50) and return one entry per

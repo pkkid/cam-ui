@@ -9,8 +9,11 @@ client is built and checked against redacted captures.
 ```ts
 type BrandId = string; // "wyze", "demo", later "rtsp", ...
 
-// "<brand>:<the brand's own id>", e.g. "wyze:2CAA8E000000" (Wyze's MAC,
-// uppercase, no separators). Stable across restarts and renames.
+// "<brand>:<an id the brand chooses>", stable across restarts and renames.
+// Wyze: "wyze:" and 10 lowercase hex characters, e.g. "wyze:3f9a0c41be",
+// the start of an HMAC-SHA256 of the camera's MAC under a random key made
+// once per install and kept in the brand's secrets section (see Ids below).
+// Demo: invented MAC-shaped ids ("wyze:02DE00000001"), unchanged.
 type CameraId = string;
 
 // What a camera can do beyond live video, which every camera has.
@@ -131,3 +134,28 @@ can never carry a secret through.
 `null` means the brand did not report the value; the UI shows `-` and a
 dashed, disabled switch, as Mesh UI does. A setting whose capability the
 camera lacks is not shown at all.
+
+## Ids
+
+A camera id appears in settings, every result, CLI output, the audit log
+and `streamd` logs, so it must not carry a connection key. Wyze ids are
+opaque (M4.3):
+
+- `wyze:<10 hex>` is the first 40 bits of `HMAC-SHA256(idKey, MAC)`, the MAC
+  uppercase without separators. `idKey` is 32 random bytes made on the
+  first camera list and stored in the Wyze secrets section, so the id is
+  stable across restarts, differs on another install, and cannot be turned
+  back into the MAC (a plain hash could: the MAC space is small).
+- The key stays when the account signs out (it is the only thing kept), so
+  a later sign-in lists the same ids and finds the same settings. A new
+  config dir or a lost keychain entry makes new ids; settings under the old
+  ones are then orphaned, as for a camera removed from the account.
+- M3 used `wyze:<MAC>`. On the first camera list after the upgrade the
+  brand moves each camera's saved prefs (quality, path, name, group, order,
+  hidden) to its new id with `moveCameraPrefs` (settings.ts); prefs already
+  under the new id win, and the old entry is dropped, so the move runs once.
+  Connection details stored under an old id are carried over too; a source
+  read that finds old ids reads the list first.
+- The MAC itself stays in the secrets section with the other connection
+  details, and in the `wyze://` URL only `streamd` sees.
+

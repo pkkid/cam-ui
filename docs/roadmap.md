@@ -570,7 +570,7 @@ each add one section), `src/cli/format.ts`,
 - scope: The Wyze backend's `setProperty` (`set_property`, `pid` and `pvalue`) and `runAction` (`run_action`: power, restart, siren, spotlight, floodlight), writes never retried. A property map per model from public clients checked against the M3 capture (`test/fixtures/wyze/`): a capability is granted only where the capture or a named public client shows the property for that model, so nothing is guessed silently. `cameras()` fills `Camera.settings` from `get_device_Info`'s `property_list` (one request per camera, inside the limiter, cached as `sources()` caches keys). The fake applies `set_property` and `run_action` to its state and answers the envelope and error codes M3 uses.
 - done when: tests against the fake cover each property and action per model, a refused write mapping to `brand_error`, no retry on any write, settings read back after a write, and no capability granted without a map entry; endpoints.md rows for `set_property` and `run_action` say "not captured (writes are never run by agents)" with the public sources named.
 
-### M4.3 Opaque camera ids ☐
+### M4.3 Opaque camera ids ✅ (#PR)
 - issue: [#87](https://github.com/pkkid/cam-ui/issues/87)
 - after: M3.R
 - docs: architecture/data-model.md (ids), architecture/security.md, reviews/M3.md (question 2)

@@ -13,7 +13,7 @@
 import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
-import { DEVICE_INFO_PATH, IOTC_INFO_PATH, listCameras, storedConnections, type WyzeConnection } from "./cameras";
+import { DEVICE_INFO_PATH, IOTC_INFO_PATH, isOpaqueId, listCameras, storedConnections, type WyzeConnection } from "./cameras";
 import type { WyzeClient } from "./client";
 import { modelInfo } from "./models";
 
@@ -92,12 +92,14 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
 
 /**
  * Sources for every supported camera with complete details. Reads the
- * camera list first when nothing is stored yet. `fresh`: cameras whose keys
+ * camera list first when nothing is stored yet or the stored ids are M3's. `fresh`: cameras whose keys
  * the stream server just refused (`auth`); their details are asked again
  * whatever their age.
  */
 export async function listSources(ctx: WyzeContext, fresh: readonly M.CameraId[] = []): Promise<M.StreamSource[]> {
-  if ((await ctx.load()).cameras === undefined) await listCameras(ctx);
+  // Nothing stored yet, or details stored by M3 under "wyze:<MAC>" ids: read the list (which also moves their settings).
+  const stored = (await ctx.load()).cameras;
+  if (stored === undefined || Object.keys(stored).some((id) => !isOpaqueId(id))) await listCameras(ctx);
   const connections = await fillFromIotc(ctx, await storedConnections(ctx), new Set(fresh));
   const out: M.StreamSource[] = [];
   for (const [camera, c] of Object.entries(connections)) {

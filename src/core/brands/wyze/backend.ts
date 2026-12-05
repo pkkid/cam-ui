@@ -57,6 +57,8 @@ export type WyzeStored = {
   account?: string;
   /** ISO time the session started. */
   since?: string;
+  /** The install's key for camera ids (cameras.ts `cameraId`). Kept across sign-out so ids and their settings stay. */
+  idKey?: string;
   /** Connection details per camera id (cameras.ts `WyzeConnection`). */
   cameras?: Record<string, import("./cameras").WyzeConnection>;
 };
@@ -85,7 +87,7 @@ export type WyzeContext = {
   load(): Promise<WyzeStored>;
   /** Merges into the stored section and saves it. */
   save(patch: Partial<WyzeStored>): Promise<M.SessionStorageKind>;
-  /** Sign-out: ends the client's session, forgets the cached section and clears the stored one. */
+  /** Sign-out: ends the client's session, forgets the cached section and clears the stored one but the id key. */
   reset(): Promise<void>;
 };
 
@@ -133,9 +135,11 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
     const current = built;
     built = null;
     cache = null;
+    const idKey = (await load()).idKey;
     if (current) await (await current.catch(() => null))?.logout();
     cache = null;
     await deps.secrets.clear();
+    if (idKey) await save({ idKey });
   };
   return { client, deps, clock, load, save, reset };
 }

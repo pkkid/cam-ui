@@ -383,8 +383,8 @@ describe("createLiveStreams", () => {
         body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
         apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
       });
-      secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
-      const nursery = cameraId("02AA00000007");
+      secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token }, idKey: "00".repeat(32) };
+      const nursery = cameraId("02AA00000007", "00".repeat(32));
       await createWyzeBackend({ secrets, hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] }).sources();
       // Keys cached inside the hour that the camera no longer takes.
       const stored = secrets.data?.cameras as Record<string, Record<string, unknown>>;

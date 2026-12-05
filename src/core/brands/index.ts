@@ -10,6 +10,7 @@
 
 import type { Backend, BrandSecrets } from "../backend";
 import type { BrandId } from "../model";
+import type { SettingsStore } from "../spec";
 import { createWyzeBackend } from "./wyze/backend";
 
 /** What a host gives a brand's backend. */
@@ -22,6 +23,8 @@ export type BrandDeps = {
   clock?: () => number;
   /** `pnpm dev:fake` only: the origin of the brand's fake server (test/fake-<brand>/), used for every host. */
   fakeOrigin?: string;
+  /** The engine's settings, for a brand that moves saved camera prefs when its ids change (settings.ts `moveCameraPrefs`). */
+  settings?: SettingsStore;
 };
 
 export type BrandEntry = {

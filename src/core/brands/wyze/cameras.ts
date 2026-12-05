@@ -5,7 +5,10 @@
  * result. See docs/architecture/wyze-client.md#camera-list-and-keys.
  */
 
+import { createHmac, randomBytes } from "node:crypto";
+
 import type * as M from "../../model";
+import { moveCameraPrefs } from "../../settings";
 import type { WyzeContext } from "./backend";
 import { isCameraDevice, modelCapabilities, modelInfo } from "./models";
 
@@ -51,13 +54,39 @@ export type WyzeConnection = {
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
-/** "wyze:<MAC>", uppercase without separators. */
-export function cameraId(mac: string): M.CameraId {
-  return `wyze:${mac.replace(/[^0-9a-z]/gi, "").toUpperCase()}`;
+/** A MAC uppercase without separators. */
+const normalMac = (mac: string): string => mac.replace(/[^0-9a-z]/gi, "").toUpperCase();
+
+/**
+ * The camera's id: "wyze:" and 10 hex characters of an HMAC-SHA256 of its
+ * MAC under the install's id key. Stable while the key is kept, different
+ * on another install, and the MAC cannot be read back from it (the key is
+ * secret, so the small MAC space cannot be searched).
+ * See docs/architecture/data-model.md#ids.
+ */
+export function cameraId(mac: string, idKey: string): M.CameraId {
+  return `wyze:${createHmac("sha256", idKey).update(normalMac(mac)).digest("hex").slice(0, 10)}`;
+}
+
+/** The id M3 used, "wyze:<MAC>": only to move what was saved under it. */
+export function legacyCameraId(mac: string): M.CameraId {
+  return `wyze:${normalMac(mac)}`;
+}
+
+/** True for an id made by `cameraId`. */
+export const isOpaqueId = (id: string): boolean => /^wyze:[0-9a-f]{10}$/.test(id);
+
+/** The install's id key from the stored section, made and saved the first time. */
+export async function idKeyOf(ctx: WyzeContext): Promise<string> {
+  const stored = await ctx.load();
+  if (stored.idKey) return stored.idKey;
+  const idKey = randomBytes(32).toString("hex");
+  await ctx.save({ idKey });
+  return idKey;
 }
 
 /** One listed device to a Camera, or null when it is not a camera. */
-export function toCamera(d: WyzeDevice): M.Camera | null {
+export function toCamera(d: WyzeDevice, idKey: string): M.Camera | null {
   const mac = str(d.mac);
   const model = str(d.product_model);
   if (!mac || !model || !isCameraDevice(d.product_type, model)) return null;
@@ -65,7 +94,7 @@ export function toCamera(d: WyzeDevice): M.Camera | null {
   const thumbTs = params.camera_thumbnails?.thumbnails_ts;
   const { capabilities, path } = modelCapabilities(model);
   return {
-    id: cameraId(mac),
+    id: cameraId(mac, idKey),
     brand: "wyze",
     name: str(d.nickname) ?? modelInfo(model).name,
     model,
@@ -105,20 +134,26 @@ export async function storedConnections(ctx: WyzeContext): Promise<Record<M.Came
  * Reads the device list, stores every camera's connection details (keeping
  * the p2p id and `enr` an earlier per-camera read found when the list lacks
  * them, and dropping cameras no longer listed), and answers the cameras.
+ * Settings saved under an M3 id ("wyze:<MAC>") move to the camera's id here,
+ * once.
  */
 export async function listCameras(ctx: WyzeContext): Promise<M.Camera[]> {
   const client = await ctx.client();
   const data = await client.app<{ device_list?: unknown }>({ path: OBJECT_LIST_PATH, effect: "query" });
   const devices = Array.isArray(data?.device_list) ? (data.device_list as WyzeDevice[]) : [];
+  const idKey = await idKeyOf(ctx);
   const before = await storedConnections(ctx);
   const cameras: M.Camera[] = [];
   const connections: Record<M.CameraId, WyzeConnection> = {};
+  const moves: Record<M.CameraId, M.CameraId> = {};
   for (const d of devices) {
-    const camera = toCamera(d);
+    const camera = toCamera(d, idKey);
     if (!camera) continue;
     cameras.push(camera);
     const listed = connectionFrom(d);
-    const old = before[camera.id];
+    const legacy = legacyCameraId(listed.mac);
+    moves[legacy] = camera.id;
+    const old = before[camera.id] ?? before[legacy];
     if ((!listed.p2pId || !listed.enr) && old?.iotcAt !== undefined && old.mac === listed.mac) {
       connections[camera.id] = { ...listed, p2pId: listed.p2pId ?? old.p2pId, enr: listed.enr ?? old.enr, ip: listed.ip ?? old.ip, iotcAt: old.iotcAt };
     } else {
@@ -126,5 +161,6 @@ export async function listCameras(ctx: WyzeContext): Promise<M.Camera[]> {
     }
   }
   await ctx.save({ cameras: connections });
+  if (ctx.deps.settings) await moveCameraPrefs(ctx.deps.settings, moves);
   return cameras;
 }
