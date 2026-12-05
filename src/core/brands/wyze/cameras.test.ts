@@ -240,6 +240,29 @@ describe("Wyze camera ids", () => {
     expect((await settings.get()).cameras[idOf(porch)]?.quality).toBe("hd");
   });
 
+  it("move no prefs while the id key is not kept in a real keychain", async () => {
+    const { secrets } = await signedIn();
+    delete secrets.data?.idKey;
+    const porch = "02AA00000001";
+    const settings = memorySettings({ cameras: { [legacyCameraId(porch)]: { name: "Steps" } } });
+    // No keychain: the key lives in memory only, so the next start makes another.
+    secrets.storage = async () => "memory";
+    const ctx = createWyzeContext({ secrets, settings, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+    await listCameras(ctx);
+    expect((await settings.get()).cameras).toEqual({ [legacyCameraId(porch)]: { name: "Steps" } });
+    // A keychain that did not keep the key: still nothing moved.
+    secrets.storage = async () => "keychain";
+    const load = secrets.load;
+    secrets.load = async () => ({ ...(await load()), idKey: "lost" });
+    await listCameras(ctx);
+    expect(Object.keys((await settings.get()).cameras)).toEqual([legacyCameraId(porch)]);
+    // Kept: the move happens.
+    secrets.load = load;
+    await listCameras(ctx);
+    const key = secrets.data?.idKey as string;
+    expect((await settings.get()).cameras).toEqual({ [cameraId(porch, key)]: { name: "Steps" } });
+  });
+
   it("leave no MAC in any camera.* or stream.status result", async () => {
     const { secrets } = await signedIn();
     const backend = createWyzeBackend({ secrets, settings: memorySettings(), hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });

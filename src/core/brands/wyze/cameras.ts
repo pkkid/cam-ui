@@ -9,6 +9,7 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import type * as M from "../../model";
 import { moveCameraPrefs } from "../../settings";
+import type { SettingsStore } from "../../spec";
 import type { WyzeContext } from "./backend";
 import { isCameraDevice, modelCapabilities, modelInfo } from "./models";
 
@@ -82,8 +83,9 @@ const making = new WeakMap<WyzeContext, Promise<string>>();
 /** The install's id key from the stored section, made and saved the first time (single-flight). */
 export async function idKeyOf(ctx: WyzeContext): Promise<string> {
   const stored = await ctx.load();
-  if (stored.idKey) return stored.idKey;
   let made = making.get(ctx);
+  if (made) return made;
+  if (stored.idKey) return stored.idKey;
   if (!made) {
     const idKey = randomBytes(32).toString("hex");
     made = ctx.save({ idKey }).then(() => idKey);
@@ -172,6 +174,20 @@ export async function listCameras(ctx: WyzeContext): Promise<M.Camera[]> {
     }
   }
   await ctx.save({ cameras: connections });
-  if (ctx.deps.settings) await moveCameraPrefs(ctx.deps.settings, moves);
+  if (ctx.deps.settings) await movePrefs(ctx, ctx.deps.settings, idKey, moves);
   return cameras;
+}
+
+/**
+ * Moves prefs saved under M3 ids, only when the id key is safely kept: in a
+ * real keychain and read back from it. Otherwise the next start makes a new
+ * key, and prefs moved to this one's ids would be lost; they stay under the
+ * old ids instead.
+ */
+async function movePrefs(ctx: WyzeContext, settings: SettingsStore, idKey: string, moves: Record<M.CameraId, M.CameraId>): Promise<void> {
+  const saved = (await settings.get()).cameras;
+  if (!Object.keys(moves).some((id) => id in saved)) return;
+  if ((await ctx.deps.secrets.storage()) !== "keychain") return;
+  if ((await ctx.deps.secrets.load())?.idKey !== idKey) return;
+  await moveCameraPrefs(settings, moves);
 }
