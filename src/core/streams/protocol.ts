@@ -6,11 +6,11 @@
 
 import { CAMERA_STATES, type CameraId, type CameraState, type Quality, type StreamPath, type StreamStatus } from "../model";
 
-/** One camera as the stream server gets it on stdin. `url` holds keys: it never leaves the engine except on stdin. */
+/** One camera as the stream server gets it on stdin. `source` holds keys: it never leaves the engine except on stdin. */
 export type StreamCamera = {
   id: CameraId;
   /** A go2rtc source URL. Secret. */
-  url: string;
+  source: string;
   path: StreamPath | null;
   quality: Quality;
 };

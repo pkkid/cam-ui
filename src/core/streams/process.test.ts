@@ -141,9 +141,9 @@ describe("StreamdProcess", () => {
     await vi.waitFor(() => expect(proc.status).not.toBe("running"));
     await proc.ready();
     proc.setCameras([]);
-    const quoted = { id: "cam-3", url: 'rtsp://user:p"w@192.0.2.12/live', path: null, quality: "hd" as const };
+    const quoted = { id: "cam-3", source: 'rtsp://user:p"w@192.0.2.12/live', path: null, quality: "hd" as const };
     proc.setCameras([quoted]);
-    const line = `${first.token} ${CAMERAS[0]?.url} ${JSON.stringify({ u: quoted.url })}`;
+    const line = `${first.token} ${CAMERAS[0]?.source} ${JSON.stringify({ u: quoted.source })}`;
     expect(proc.redact(line)).toBe('[redacted] [redacted] {"u":"[redacted]"}');
   });
 
@@ -168,7 +168,7 @@ describe("StreamdProcess", () => {
     expect(all).toContain("cam-1");
     expect(all).not.toContain(ep.token);
     for (const c of CAMERAS) {
-      expect(all).not.toContain(c.url);
+      expect(all).not.toContain(c.source);
       expect(all).not.toContain("s3cr3t");
     }
   });

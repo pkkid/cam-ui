@@ -118,7 +118,7 @@ export class StreamdProcess {
   /** Stores the camera list and sends it if the server is up. A later start sends it too. */
   setCameras(cameras: StreamCamera[]): void {
     this.cameras = cameras.map((c) => ({ ...c }));
-    for (const c of cameras) if (c.url) this.secrets.add(c.url);
+    for (const c of cameras) if (c.source) this.secrets.add(c.source);
     if (this.state === "running") this.send({ type: "cameras", cameras: this.cameras });
   }
 

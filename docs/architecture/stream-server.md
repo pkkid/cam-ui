@@ -146,27 +146,19 @@ later improvement ([open questions](../open-questions.md)).
 | `POST /cameras/{id}/ptz` | `{"direction":"left"}`, `{"pan":90,"tilt":10}` or `{"home":true}`. Wyze only for now (K-commands over the camera session); other sources answer 501 |
 | `GET /cameras/{id}/snapshot` | A JPEG from the latest keyframe (needs ffmpeg or a Go JPEG path, see open questions) |
 
-Shapes (the engine's side is `src/core/streams/protocol.ts`):
-
-- `GET /status` answers `{"cameras":[{"id","state","path","route","codec",
-  "width","height","fps","kbps","viewers","since","lastError"}]}`. `state`
-  is a `CameraState` from [data-model.md](data-model.md); `since` is ISO
-  time; `lastError` is `{"code","message","at"}` or null; unknown values
-  are null.
-- `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
-  application/sdp` and answers 200 or 201 with the answer SDP as the body.
-- `restart`, `quality` and `ptz` answer 204 on success.
-- A request without the right token gets 401, an unknown camera 404, an
-  unsupported action 501. Error bodies are never shown; the engine maps any
-  failure to `stream_error` with `detail.path` and `detail.status` (501 to
-  `not_supported`).
-
 Only the engine calls this API. The renderer never gets the port or token.
 
 Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
 `not_found` for an unknown route or camera id. Until video lands, the
 `/cameras/{id}/...` routes answer 501 `not_supported` for a known camera.
+Once video lands, `POST /cameras/{id}/webrtc` takes the offer as
+`Content-Type: application/sdp` and answers 200 or 201 with the answer SDP
+as the body (WHEP-style, the one non-JSON response), and `restart`,
+`quality` and `ptz` answer 204. The engine (`src/core/streams/client.ts`)
+never shows an error body: any failure becomes `stream_error` with
+`detail.path` and `detail.status`, except 501, which becomes
+`not_supported`.
 
 `GET /status` returns the cameras in the order the engine sent them, with
 the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`

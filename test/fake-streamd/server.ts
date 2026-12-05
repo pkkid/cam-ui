@@ -29,7 +29,7 @@ import type { Endpoint, StreamdOptions } from "../../src/core/streams/process";
 if (import.meta.main) main();
 
 function main(): void {
-  type Camera = { id: string; url: string; path: string | null; quality: "hd" | "sd" };
+  type Camera = { id: string; source: string; path: string | null; quality: "hd" | "sd" };
 
   const argv = process.argv.slice(2);
   const arg = (name: string): string | undefined => {
@@ -46,7 +46,8 @@ function main(): void {
   const requests: { method: string; path: string; authorized: boolean }[] = [];
   const started = new Date().toISOString();
 
-  const log = (msg: string, extra: Record<string, unknown> = {}) => process.stderr.write(`${JSON.stringify({ level: "info", msg, ...extra })}\n`);
+  const log = (event: string, extra: Record<string, unknown> = {}) =>
+    process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: "info", event, ...extra })}\n`);
 
   // slow-hello applies stdin late, as a busy server might, to prove the engine waits for the token.
   const apply = (fn: () => void) => (mode === "slow-hello" ? setTimeout(fn, 300) : fn());
@@ -55,18 +56,18 @@ function main(): void {
     try {
       msg = JSON.parse(line);
     } catch {
-      log("bad stdin line");
+      log("stdin", { code: "bad_message" });
       return;
     }
     if (msg.type === "hello" && typeof msg.token === "string") {
       token = msg.token;
       log("hello");
-      if (mode === "leaky") log(`token is ${token}`);
+      if (mode === "leaky") log("hello", { msg: `token is ${token}` });
       if (mode === "crash") setTimeout(() => process.exit(1), 300);
     } else if (msg.type === "cameras" && Array.isArray(msg.cameras)) {
       cameras = msg.cameras;
-      log("cameras", { ids: cameras.map((c) => c.id) });
-      if (mode === "leaky") for (const c of cameras) log(`source ${c.url}`);
+      log("cameras", { count: cameras.length });
+      if (mode === "leaky") for (const c of cameras) log("cameras", { camera: c.id, msg: `source ${c.source}` });
     } else if (msg.type === "quit") {
       process.exit(0);
     }
@@ -99,7 +100,7 @@ function main(): void {
     });
 
   const secretInEnv = (): boolean => {
-    const secrets = [...(token ? [token] : []), ...cameras.map((c) => c.url)];
+    const secrets = [...(token ? [token] : []), ...cameras.map((c) => c.source)];
     return Object.values(process.env).some((v) => v !== undefined && secrets.some((s) => v.includes(s)));
   };
 
@@ -107,7 +108,7 @@ function main(): void {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const authorized = token !== null && req.headers.authorization === `Bearer ${token}`;
     requests.push({ method: req.method ?? "", path: url.pathname, authorized });
-    if (!authorized) return send(res, 401, { error: "unauthorized" });
+    if (!authorized) return send(res, 401, { error: { code: "unauthorized", message: "unauthorized" } });
 
     if (req.method === "GET" && url.pathname === "/__fake/seen") {
       return send(res, 200, { argv, secretInEnv: secretInEnv(), hello: token !== null, cameras: cameras.map((c) => c.id), requests });
@@ -133,7 +134,7 @@ function main(): void {
             kbps: sd ? 300 : 1200,
             viewers: 0,
             since: started,
-            lastError: mode === "leaky" ? { code: "connect_failed", message: `could not reach ${c.url}`, at: started } : null,
+            lastError: mode === "leaky" ? { code: "connect_failed", message: `could not reach ${c.source}`, at: started } : null,
           };
         }),
       });
@@ -143,21 +144,21 @@ function main(): void {
       const id = decodeURIComponent(m[1] as string);
       const action = m[2];
       const body = await readBody(req);
-      if (!cameras.some((c) => c.id === id)) return send(res, 404, { error: "unknown camera" });
+      if (!cameras.some((c) => c.id === id)) return send(res, 404, { error: { code: "not_found", message: "unknown camera" } });
       if (action === "webrtc") {
-        if (!body.startsWith("v=0")) return send(res, 400, { error: "bad offer" });
+        if (!body.startsWith("v=0")) return send(res, 400, { error: { code: "bad_params", message: "bad offer" } });
         return send(res, 201, `v=0\r\no=fake-streamd 1 1 IN IP4 127.0.0.1\r\ns=${id}\r\n`, "application/sdp");
       }
       if (action === "restart") return send(res, 204);
       if (action === "quality") {
         const q = (JSON.parse(body || "{}") as { quality?: string }).quality;
-        if (q !== "hd" && q !== "sd") return send(res, 400, { error: "bad quality" });
+        if (q !== "hd" && q !== "sd") return send(res, 400, { error: { code: "bad_params", message: "bad quality" } });
         quality = { ...quality, [id]: q };
         return send(res, 204);
       }
-      if (action === "ptz") return send(res, 501, { error: "not supported" });
+      if (action === "ptz") return send(res, 501, { error: { code: "not_supported", message: "not supported" } });
     }
-    send(res, 404, { error: "not found" });
+    send(res, 404, { error: { code: "not_found", message: "not found" } });
   });
 
   const [host, port] = listen.split(":");
@@ -185,8 +186,8 @@ export const fakeOptions = (mode = "normal", extra: Partial<StreamdOptions> = {}
 
 /** Invented cameras; the `enr` values say s3cr3t so tests can grep for leaks. */
 export const FAKE_CAMERAS = [
-  { id: "cam-1", url: "wyze://192.0.2.10?uid=FAKEUID0001&enr=s3cr3t-enr-one&mac=AABBCCDDEE01&model=HL_CAM4", path: "tutk", quality: "hd" as const },
-  { id: "cam-2", url: "wyze://192.0.2.11?uid=FAKEUID0002&enr=s3cr3t-enr-two&mac=AABBCCDDEE02&model=WYZE_CAKP2JFUS", path: "tutk", quality: "sd" as const },
+  { id: "cam-1", source: "wyze://192.0.2.10?uid=FAKEUID0001&enr=s3cr3t-enr-one&mac=AABBCCDDEE01&model=HL_CAM4", path: "tutk", quality: "hd" as const },
+  { id: "cam-2", source: "wyze://192.0.2.11?uid=FAKEUID0002&enr=s3cr3t-enr-two&mac=AABBCCDDEE02&model=WYZE_CAKP2JFUS", path: "tutk", quality: "sd" as const },
 ];
 
 export type Seen = { argv: string[]; secretInEnv: boolean; hello: boolean; cameras: string[]; requests: { method: string; path: string; authorized: boolean }[] };

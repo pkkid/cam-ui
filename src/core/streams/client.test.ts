@@ -32,7 +32,7 @@ const errorOf = async (p: Promise<unknown>): Promise<BackendError> => {
 const expectSafe = (err: BackendError, token: string) => {
   const text = JSON.stringify({ message: err.message, detail: err.detail, stack: err.stack });
   expect(text).not.toContain(token);
-  for (const c of CAMERAS) expect(text).not.toContain(c.url);
+  for (const c of CAMERAS) expect(text).not.toContain(c.source);
   expect(text).not.toContain("s3cr3t");
 };
 
@@ -131,7 +131,7 @@ describe("createStreamClient", () => {
     expectSafe(err, token);
     const logs = client.process.logs().join("\n");
     expect(logs).not.toContain(token);
-    for (const c of CAMERAS) expect(logs).not.toContain(c.url);
+    for (const c of CAMERAS) expect(logs).not.toContain(c.source);
   });
 
   it("answers stream_error after close", async () => {
