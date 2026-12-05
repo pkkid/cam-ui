@@ -6,7 +6,8 @@
  *   pnpm dist:dir && pnpm dist:smoke     # the packaged app in dist/<os>-unpacked
  *   pnpm test:keychainless               # Linux: out/ build with --password-store=basic
  *
- * Packaged smoke: runs the packaged CLI (`--cli --version`, `--cli --demo
+ * Packaged smoke: checks the stream server binary is in <resources>/bin/
+ * (universal on macOS) and prints its ready line, then runs the packaged CLI (`--cli --version`, `--cli --demo
  * commands`), then opens the window with `--demo` and checks over the
  * DevTools protocol that the renderer loaded, `window.cam` is there and no
  * errors were logged. The window renders offscreen and is never shown.
@@ -23,11 +24,12 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fatArches, readyLine } from "./streamd.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
@@ -100,6 +102,24 @@ function packagedBinary() {
     if (bin && existsSync(bin)) return bin;
   }
   fail(`No unpacked app for ${process.platform} in dist/. Run pnpm dist:dir first.`);
+}
+
+/** The packaged stream server: <resources>/bin/cam-ui-streamd[.exe]. */
+function packagedStreamd(bin) {
+  const resources = process.platform === "darwin" ? join(dirname(dirname(bin)), "Resources") : join(dirname(bin), "resources");
+  return join(resources, "bin", process.platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd");
+}
+
+async function streamdSmoke(bin) {
+  const streamd = packagedStreamd(bin);
+  if (!existsSync(streamd)) fail(`No stream server in the package at ${streamd}. Run pnpm streamd:all before pnpm dist:dir.`);
+  const arches = fatArches(readFileSync(streamd));
+  if (process.platform === "darwin" && !(arches.includes("arm64") && arches.includes("x86_64"))) {
+    fail(`The packaged stream server is not universal (${arches.join(", ") || "thin"})`);
+  }
+  const ready = await readyLine(streamd);
+  if (ready.exit !== 0) fail(`The packaged stream server exited ${ready.exit} after stdin closed`);
+  log(`streamd: ${streamd}${arches.length ? ` (${arches.join(", ")})` : ""} ready on port ${ready.port}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +217,7 @@ function stop(child) {
 async function packagedSmoke() {
   const bin = packagedBinary();
   log(`app: ${bin}`);
+  await streamdSmoke(bin);
   const { version } = createRequire(import.meta.url)(join(root, "package.json"));
 
   const ver = await run(bin, ["--cli", ...hostSwitches, "--version"]);

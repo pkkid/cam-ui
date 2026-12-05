@@ -186,8 +186,10 @@ path, so the window behaves exactly as it does with real cameras.
 
 `pnpm streamd` runs `go build` for the host into `resources/bin/`
 (`CGO_ENABLED=0`, `-trimpath`); `pnpm streamd:test` runs `go vet` and
-`go test ./...` and is part of `pnpm check`; `pnpm streamd:all` (with the
-packaging work) builds every release target. Releases build all targets
+`go test ./...` and is part of `pnpm check`; `pnpm streamd:all` builds
+every release target into `resources/bin/<os>-<arch>/` (macOS universal),
+which electron-builder ships as `<resources>/bin/`
+([build and release](../platform/build-and-release.md#building-the-stream-server)). Releases build all targets
 in one job and the per-OS packaging jobs download them. Go is pinned in
 `streamd/go.mod` (`go 1.26`, as go2rtc requires).
 
