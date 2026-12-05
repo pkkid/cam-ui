@@ -483,7 +483,7 @@ Carried from M2:
 
 Carried from M3 (to M4 unless the review says otherwise):
 - M3.11 if the capture has not landed by the merge: M4's first story.
-- Camera ids carry the MAC (`wyze:<MAC>`) while security.md calls the MAC a camera key: opaque ids or a security.md change (review question 2).
+- Opaque camera ids: the brand derives a stable id instead of `wyze:<MAC>`, the MAC stays in secrets (review question 2, decided: an M4 story).
 - A supported camera with missing connection details shows `connecting`, not its own state.
 - `streamd` confirms a new camera list by ids only; changed sources for the same id are not confirmed (needs a protocol change).
 - A camera that keeps sending audio after its video stops stays `live`.
