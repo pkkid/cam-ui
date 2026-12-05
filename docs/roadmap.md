@@ -104,7 +104,7 @@ there for every later command test).
 - scope: The in-memory demo backend implementing `Backend` for the seven demo cameras in backends.md (six imitating Wyze models with their capabilities, settings and states, plus the video-only "Shed" RTSP camera), a few days of invented events, the account, and a demo `StreamServer` (from `streams.ts`) that reports a believable `StreamStatus` per camera (HD or SD, LAN, fps, kbps, the offline, off and connecting states). `scenes.ts` exports one illustrated placeholder scene per camera as SVG, ported from the mockups' scenes (`docs/mockups/assets/mockup.js`), with a day and night variant. `scenario.ts` holds switchable states for tests and screenshots (all live, one reconnecting, empty account, slow responses).
 - done when: fixtures are typed against `model.ts`; tests check every camera's capabilities match the methods it uses and that counts and states agree between cameras and stream status; no real names, MACs or IPs.
 
-### M1.3 Electron host: keychain, IPC, preload and window ☐
+### M1.3 Electron host: keychain, IPC, preload and window ✅ (#19)
 - after: M1.1
 - docs: architecture/security.md, architecture/overview.md (processes and hosts, config files), ux/overview.md (window layout)
 - files: src/main/index.ts, src/main/secret-store.ts, src/main/secret-store.test.ts, src/main/ipc.ts, src/main/ipc.test.ts, src/main/paths.ts, src/main/window-state.ts, src/main/window-state.test.ts, src/main/demo-switch.ts, src/main/demo-switch.test.ts, src/main/cli-host.ts, src/preload/index.ts, src/shared/types.ts, src/renderer/src/global.d.ts
