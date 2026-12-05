@@ -578,7 +578,7 @@ each add one section), `src/cli/format.ts`,
 - scope: Wyze camera ids become `wyze:<10 hex chars>`, a stable keyed hash of the MAC (the key is per install, kept in the brand's secrets), so ids in settings, results, the audit log and `streamd` logs no longer reveal the MAC; the MAC stays in the secrets section. Settings and wall order saved under `wyze:<MAC>` move to the new id once, on the first camera list after the upgrade. Demo ids are unchanged.
 - done when: tests show the id is stable across restarts, differs from the MAC and from another install's, never contains it, and that saved quality, path, name, group and order follow a camera from the old id to the new one; a scan of `camera.*` and `stream.status` results finds no MAC.
 
-### M4.4 Snapshots ✅ (#PR)
+### M4.4 Snapshots ✅ (#102)
 - issue: [#88](https://github.com/pkkid/cam-ui/issues/88)
 - after: M3.R
 - docs: architecture/stream-server.md (snapshot), architecture/security.md (images), open-questions.md (3), architecture/cli-and-mcp.md

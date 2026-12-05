@@ -103,7 +103,7 @@ async function writeOut(out: string, base: string, ext: string, data: Uint8Array
   const parent = await stat(path.dirname(target)).catch(() => null);
   if (!parent?.isDirectory()) throw new CommandError("bad_params", `The folder for ${out} does not exist.`);
   // A new private file renamed over the old one, so a replaced file never keeps wider permissions.
-  const tmp = await writeNewFile(path.dirname(target), `.${path.basename(target)}.${process.pid}`, "tmp", data);
+  const tmp = await writeNewFile(path.dirname(target), `.cam-ui-snapshot-${process.pid}`, "tmp", data);
   try {
     await rename(tmp, target);
   } catch (err) {
