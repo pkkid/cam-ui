@@ -421,7 +421,7 @@ edits by anyone).
 - scope: `login` (password hashed as the endpoints doc says, `keyid` and `apikey` headers), the second factor (`needs_verification` with TOTP or SMS, `verify` with the code, the password held in memory only between the two calls), `logout`, `status` (account label, Key ID last 4, session age) and `accountInfo` (email, name, camera count, Cam Plus state read only). Tokens, Key ID and API Key go to the brand's `SecretStore` section; the password never does. A failed sign-in is never retried. Wrong password, rejected key and rate limits come back with the plain messages from sign-in.md. Register `wyze` in `src/core/brands/index.ts`.
 - done when: tests against the fake cover sign-in with and without a code, wrong password, rejected key, rate limit with `retryAfterSec`, no retry after a failure, refresh across a restart from stored tokens, logout clearing the section, and that the stored section never holds the password; `brands.test.ts` passes with `wyze` registered.
 
-### M3.7 Wyze cameras and sources ☐
+### M3.7 Wyze cameras and sources ✅ (#76)
 - issue: [#61](https://github.com/pkkid/cam-ui/issues/61)
 - after: M3.1
 - docs: architecture/wyze-client.md (camera list and keys), architecture/data-model.md, architecture/stream-server.md (Wyze paths per camera), architecture/brands.md, architecture/commands.md (camera.import)

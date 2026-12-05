@@ -183,7 +183,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | --- | --- | --- | --- | --- | --- |
 | `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
 | `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
-| `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures | v1 |
+| `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures. Answers each camera "Ready, local" (a stream source exists) or "Not supported", never a key | v1 |
 | `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
 | `camera.rename` | write | `camera`, `name` | `rename` | Renames in the brand's account (the Wyze app shows it too). Cameras without `rename` are renamed locally with `app.cameras.set` | v1 |
 | `camera.on` | write | `camera` | `power` | Turns a camera back on | v1 |

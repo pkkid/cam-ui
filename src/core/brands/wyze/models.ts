@@ -1,0 +1,67 @@
+/**
+ * The Wyze models table: every camera model Cam UI knows, its name for
+ * people, and the stream path it plays on. `tutk` models play over LAN TUTK
+ * through streamd (go2rtc v1.10.0's `pkg/wyze`); `null` models are listed but
+ * not supported yet (WebRTC/KVS, Gwell or battery cameras). Models not in the
+ * table are not supported either. M4 adds each model's controls here.
+ * See docs/architecture/stream-server.md#wyze-paths-per-camera.
+ */
+
+import type * as M from "../../model";
+
+export type WyzeModel = {
+  name: string;
+  /** The path Cam UI plays it on, or null when no path is built for it yet. */
+  path: "tutk" | null;
+};
+
+/** By `product_model`. Names and paths from public compatibility reports, to be confirmed by M3.11. */
+export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
+  WYZEC1: { name: "Cam v1", path: null },
+  "WYZEC1-JZ": { name: "Cam v2", path: "tutk" },
+  WYZE_CAKP2JFUS: { name: "Cam v3", path: "tutk" },
+  HL_CAM3P: { name: "Cam v3 Pro", path: "tutk" },
+  HL_CAM4: { name: "Cam v4", path: "tutk" },
+  WYZECP1_JEF: { name: "Cam Pan", path: "tutk" },
+  HL_PAN2: { name: "Cam Pan v2", path: "tutk" },
+  HL_PAN3: { name: "Cam Pan v3", path: "tutk" },
+  HL_PANP: { name: "Cam Pan Pro", path: "tutk" },
+  HL_WCO2: { name: "Cam Outdoor v2", path: "tutk" },
+  HL_CFL2: { name: "Cam Floodlight v2", path: "tutk" },
+  WYZEDB3: { name: "Video Doorbell", path: "tutk" },
+  HL_DB2: { name: "Video Doorbell v2", path: "tutk" },
+  // WebRTC (KVS) or Gwell only, or battery cameras: listed, not supported yet.
+  GW_BE1: { name: "Video Doorbell Pro", path: null },
+  GW_DBD: { name: "Video Doorbell Duo", path: null },
+  GW_GC1: { name: "Cam OG", path: null },
+  GW_GC2: { name: "Cam OG Telephoto", path: null },
+  HL_PAN4: { name: "Cam Pan v4", path: null },
+  WVOD1: { name: "Cam Outdoor", path: null },
+  AN_RSCW: { name: "Battery Cam Pro", path: null },
+  LD_CFP: { name: "Cam Floodlight Pro", path: null },
+};
+
+/** What a supported camera can do in M3: only what the stream server provides. */
+const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path"];
+
+/** The model's entry; an unknown model is named by its id and not supported. */
+export function modelInfo(model: string): WyzeModel {
+  return WYZE_MODELS[model] ?? { name: model, path: null };
+}
+
+/** True when Cam UI plays this model (a stream path exists for it). */
+export function isSupportedModel(model: string): boolean {
+  return modelInfo(model).path !== null;
+}
+
+/** A device is a camera when Wyze types it so, or its model is in the table (doorbells included). */
+export function isCameraDevice(productType: unknown, model: unknown): boolean {
+  return productType === "Camera" || (typeof model === "string" && model in WYZE_MODELS);
+}
+
+/** Capabilities and paths for a model. Unsupported models get none. */
+export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
+  const info = modelInfo(model);
+  if (!info.path) return { capabilities: [], path: { preferred: null, override: null, offered: [] } };
+  return { capabilities: [...SUPPORTED_CAPABILITIES], path: { preferred: info.path, override: null, offered: [info.path] } };
+}
