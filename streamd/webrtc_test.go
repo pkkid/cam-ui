@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -377,12 +378,13 @@ func TestWebRTCNegotiatedPayloadType(t *testing.T) {
 	}
 	v.frames(16, 10*time.Second)
 	v.mu.Lock()
-	pts := v.pts
+	pts := maps.Clone(v.pts)
 	v.mu.Unlock()
 	if len(pts) != 1 || !pts[111] {
 		t.Errorf("payload types %v, want only 111", pts)
 	}
-	if !strings.Contains(body, "a=rtpmap:111 H264/90000") || strings.Contains(body, "a=rtpmap:112 ") {
+	if !strings.Contains(body, "a=rtpmap:111 H264/90000") || strings.Contains(body, "a=rtpmap:112 ") ||
+		!strings.Contains(body, "a=rtcp-fb:111 nack\r\n") || !strings.Contains(body, "a=rtcp-fb:111 nack pli") {
 		t.Errorf("answer codecs:\n%s", body)
 	}
 

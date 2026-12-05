@@ -168,7 +168,7 @@ func attachVideo(pc *pion.PeerConnection, conn *webrtc.Conn, cam *camera, recv *
 		}
 		for _, codec := range h264Candidates(media) {
 			pref := pion.RTPCodecParameters{
-				RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: codec.FmtpLine},
+				RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: codec.FmtpLine, RTCPFeedback: videoFeedback},
 				PayloadType:        pion.PayloadType(codec.PayloadType),
 			}
 			if tr.SetCodecPreferences([]pion.RTPCodecParameters{pref}) != nil {
@@ -184,6 +184,10 @@ func attachVideo(pc *pion.PeerConnection, conn *webrtc.Conn, cam *camera, recv *
 	}
 	return false
 }
+
+// videoFeedback is the RTCP feedback go2rtc registers for H.264. A pinned
+// codec must carry it, or Pion answers with none (no NACK or PLI).
+var videoFeedback = []pion.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 
 // h264Candidates lists a media's H.264 codecs with packetization-mode 1,
 // Baseline profiles first.
