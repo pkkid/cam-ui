@@ -27,7 +27,7 @@ Lessons carried over from Mesh UI's roadmap:
 | --- | --- | --- |
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | in review ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
-| M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | |
+| M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | planned ([milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
@@ -192,3 +192,125 @@ there for every later command test).
 - issue: [#14](https://github.com/pkkid/cam-ui/issues/14)
 - owner: maintainer
 - after: M1.1, M1.2, M1.3, M1.4, M1.5, M1.6, M1.7, M1.8, M1.9, M1.10, M1.11, M1.12
+
+## M2: Stream server
+
+Issue: [#29](https://github.com/pkkid/cam-ui/issues/29) (parent of every M2 story)
+
+Goal: `pnpm dev:demo` shows real moving video in every wall tile, streamed
+by `cam-ui-streamd` over WebRTC from looping demo clips, through the same
+path real cameras will use in M3; `stream.*` commands work from the app,
+the CLI and MCP; packaged builds carry the stream server for every target.
+In: the `streamd` Go module on go2rtc v1.10.0 (process contract, stdin
+protocol, HTTP API, source allowlist, demo clip source, WebRTC serving),
+the demo clips (open question 12), the TypeScript stream server client
+and its host wiring, `stream.connect`, `stream.restart`,
+`stream.quality.set`, `stream.path.set`, the wall's WebRTC player, the
+main-plus-streamd smoke test, cross-compiled binaries in packages and CI.
+Out: the `wyze://` source and anything touching real cameras (M3),
+snapshots (M4), Talk (later), the Camera view (M4).
+
+Preflight: the maintainer installs Go 1.26 or later on the worker machine
+(`sudo dnf install golang`, then `go version`); `streamd` cannot build
+without it.
+
+Done when:
+- `pnpm check` passes, and now also runs `go test ./...` in `streamd/`.
+- `pnpm dev:demo` shows moving demo video in every live tile, SD on small
+  tiles and HD on large ones, with the stream badge, mute and Reconnect
+  working; tiles out of view stop streaming and keep their last frame.
+- `cam-ui --demo run stream.status` reports what the stream server is
+  really doing (codec, resolution, fps, kbps, viewers).
+- `streamd` binds `127.0.0.1` only, refuses requests without its token,
+  takes sources only on stdin, refuses sources off its allowlist, never
+  logs a source URL, and exits when its parent dies (Go tests prove each).
+- The smoke test starts the app with the real `streamd` headless and sees
+  video frames arrive in a tile.
+- `pnpm dist:dir` includes `cam-ui-streamd` for the host, and the CI smoke
+  builds `streamd` on all three OS.
+
+Parallelism: 3 waves (3, 4, 2, R); critical path M2.1 > M2.4 > M2.8 >
+M2.R. Wave 2 is 4 wide because the stream server has few seams before it
+plays video. Hotspots: `streamd/main.go` and `streamd/api.go` (owned by
+M2.1; M2.4 adds to them), `src/core/streams.ts` (the interface, owned by
+M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
+`package.json`, `pnpm-lock.yaml`, `docs/architecture/stream-server.md`,
+`docs/testing.md` and `.gitignore` (small edits by anyone),
+`THIRD_PARTY_NOTICES.md` (M2.1).
+
+### M2.1 streamd skeleton and process contract ☐
+- issue: [#30](https://github.com/pkkid/cam-ui/issues/30)
+- after: M1.R
+- docs: architecture/stream-server.md (process contract, HTTP API, sources), architecture/security.md (process boundaries), platform/build-and-release.md (building the stream server)
+- files: streamd/go.mod, streamd/go.sum, streamd/main.go, streamd/stdin.go, streamd/api.go, streamd/auth.go, streamd/parent.go, streamd/sources.go, streamd/logging.go, streamd/main_test.go, streamd/api_test.go, streamd/sources_test.go, streamd/PATCHES.md, scripts/streamd.mjs, package.json, THIRD_PARTY_NOTICES.md, .gitignore
+- scope: The Go module `streamd/` importing go2rtc v1.10.0 as a library, Go pinned in `go.mod`. `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>`: binds loopback only (refuses any other host), prints `{"ready":true,"port":N}`, reads the stdin protocol (`hello` with the token, `cameras` with id, source URL, path and quality, `quit`), checks the bearer token on every request in constant time, exits when stdin closes or the parent pid disappears, logs one JSON line per event to stderr with camera ids but never source URLs. The source allowlist (scheme check, refuses `exec`, `ffmpeg`, `echo`, `expr`, `ngrok`, `pinggy`, `webtorrent` and anything not listed; `demo` only for now). `GET /status` from the camera list (no video yet). `pnpm streamd` builds for the host into `resources/bin/`; `pnpm check` runs `go test ./...`.
+- done when: Go tests prove loopback-only binding, 401 without the token, a refused source scheme, no source URL in logs, and exit on parent death; `pnpm streamd` produces a binary that answers `/status`.
+
+### M2.2 Demo clips ☐
+- issue: [#31](https://github.com/pkkid/cam-ui/issues/31)
+- after: M1.R
+- docs: open-questions.md (12), architecture/backends.md (demo), architecture/stream-server.md (demo mode), testing.md
+- files: scripts/demo-clips.mjs, test/fixtures/demo/README.md, test/fixtures/demo/front-door.h264, test/fixtures/demo/driveway.h264, test/fixtures/demo/backyard.h264, test/fixtures/demo/backyard-night.h264, test/fixtures/demo/nursery.h264, test/fixtures/demo/garage.h264, test/fixtures/demo/living-room.h264, test/fixtures/demo/shed.h264, docs/open-questions.md
+- scope: Answer open question 12 and make the clips: render each demo camera's scene from `src/core/demo/scenes.ts` into a short seamless loop (about 10 s) with gentle motion (a slow pan, a car or a moving branch where the scene has one), then encode to H.264 Annex B (baseline or main profile, 1280x720 HD at about 1 Mbps and a 640x360 SD variant, keyframe every second) so `streamd` can loop them without transcoding or ffmpeg at runtime. The script is dev-only (it may use ffmpeg or a headless Electron render); the clips are committed, invented, with no real footage, and the total stays under about 15 MB. Name the format and frame rate in the README so M2.4 can pace frames.
+- done when: every demo camera has an HD and SD clip that loops without a visible jump; the script regenerates them byte-for-byte or documents why not; open question 12 is answered in the doc.
+
+### M2.3 Stream server client ☐
+- issue: [#32](https://github.com/pkkid/cam-ui/issues/32)
+- after: M1.R
+- docs: architecture/stream-server.md (process contract, HTTP API), architecture/overview.md (processes and hosts), architecture/security.md
+- files: src/core/streams.ts, src/core/streams/client.ts, src/core/streams/process.ts, src/core/streams/protocol.ts, src/core/streams/client.test.ts, src/core/streams/process.test.ts, test/fake-streamd/server.ts
+- scope: The TypeScript side of the contract, written against the doc so it can run beside M2.1. `process.ts` spawns the binary with no secret in argv or env, reads the ready line, writes `hello` and `cameras` on stdin, restarts with backoff when it dies (at most 3 times a minute, then `stream_error`), stops it on close. `client.ts` implements `StreamServer` over the HTTP API with the token, maps failures to `stream_error` with `detail.path`, and resends the camera list when cameras change. `test/fake-streamd/server.ts` is a small Node stand-in that speaks the same contract for tests. Extend the `StreamServer` interface only additively.
+- done when: tests against the fake cover start, ready, token on every call, restart after a crash, give up after repeated crashes, and that no token or source URL appears in errors or logs.
+
+### M2.4 Demo source and WebRTC in streamd ☐
+- issue: [#33](https://github.com/pkkid/cam-ui/issues/33)
+- after: M2.1, M2.2
+- docs: architecture/stream-server.md (HTTP API, demo mode), architecture/security.md (media on loopback)
+- files: streamd/demo.go, streamd/demo_test.go, streamd/webrtc.go, streamd/webrtc_test.go, streamd/status.go, streamd/status_test.go, streamd/api.go, streamd/main.go
+- scope: A `demo:<clip>` source that reads an M2.2 clip and paces its frames at the clip's frame rate in a loop, as a go2rtc producer, HD or SD by the camera's quality. `POST /cameras/{id}/webrtc` (SDP offer in, answer out) with go2rtc's `pkg/webrtc`, host candidates restricted to loopback, several viewers per camera. `POST /cameras/{id}/restart` and `/quality`. `GET /status` now reports real state, codec, resolution, fps, kbps and viewers per camera, and `lastError`. No transcoding.
+- done when: a Go test negotiates WebRTC with a Pion client against a demo camera and receives H.264 frames; quality switches change the reported resolution; only loopback candidates appear in the answer.
+
+### M2.5 Host wiring for streamd ☐
+- issue: [#34](https://github.com/pkkid/cam-ui/issues/34)
+- after: M2.1, M2.3
+- docs: architecture/overview.md (processes and hosts), platform/build-and-release.md, testing.md
+- files: src/main/index.ts, src/main/streamd.ts, src/main/streamd.test.ts, src/main/cli-host.ts, src/core/demo/index.ts, src/core/demo/streams.ts, scripts/cam-ui-dev.mjs
+- scope: Main resolves the binary (`resources/bin` in dev, `<resources>/bin` when packaged), starts it on first need through M2.3's client and stops it on quit; the CLI and MCP start it only for commands that need it and stop it on exit. In demo mode the engine sends each demo camera as a `demo:` source, so demo video flows through the real stream server; when the binary is missing (a dev checkout without Go), demo falls back to M1's simulated status with a log line, never an error dialog. `pnpm dev` builds `streamd` if it is missing.
+- done when: host tests cover binary resolution, start on first need, stop on quit, the missing-binary fallback, and that streamd is a child that dies with the app; `cam-ui --demo run stream.status` shows real fps from the stream server.
+
+### M2.6 Stream commands ☐
+- issue: [#35](https://github.com/pkkid/cam-ui/issues/35)
+- after: M2.3
+- docs: architecture/commands.md (stream), ux/pages/settings.md (Cameras), ux/pages/wall.md
+- files: src/core/commands/stream.ts, src/core/commands/stream.test.ts, src/core/demo/backend.ts, src/renderer/src/features/settings/CamerasSection.tsx, docs/architecture/commands.md
+- scope: `stream.connect` (ui only, SDP through the engine to the stream server), `stream.restart`, `stream.quality.set` (needs `quality`, kept in settings per camera), `stream.path.set` (needs `stream_path`, `auto` or a path the brand offers, kept in settings), and `stream.status` reading the client. Each declares `needs`, has `bad_params` and `not_supported` tests (Shed has no `quality`), and works on the demo backend. Enable Stream path and Reconnect in Settings, Cameras.
+- done when: every stream command has tests through `engine.execute` on demo; `cam-ui --demo run stream.quality.set --params '{"camera":"Driveway","quality":"sd"}'` changes what `stream.status` reports; Settings' Stream path menu works (screenshot in the PR).
+
+### M2.7 Packaging and CI for streamd ☐
+- issue: [#36](https://github.com/pkkid/cam-ui/issues/36)
+- after: M2.1
+- docs: platform/build-and-release.md, testing.md (packaging and CI)
+- files: scripts/streamd.mjs, electron-builder.yml, scripts/dist-smoke.mjs, .github/workflows/ci.yml, package.json
+- scope: `pnpm streamd:all` cross-compiles every target with `CGO_ENABLED=0` (macOS universal via lipo of arm64 and amd64, Windows x64 and arm64, Linux x64 and arm64) into `resources/bin/<os>-<arch>/`; electron-builder picks the right one per target into `extraResources`. `dist-smoke` checks the binary is in the package and answers its ready line. CI installs the pinned Go, builds `streamd` and runs `go test` on all three OS.
+- done when: `pnpm streamd:all` builds every target locally; `pnpm dist:dir` then `pnpm dist:smoke` pass with the binary inside; the CI smoke is green on all three OS on the story PR.
+
+### M2.8 Wall video ☐
+- issue: [#37](https://github.com/pkkid/cam-ui/issues/37)
+- after: M2.4, M2.5, M2.6
+- docs: ux/pages/wall.md (tile, performance), design/design-system.md (video tiles), ux/overview.md (camera states)
+- files: src/renderer/src/features/wall/CameraVideo.tsx, src/renderer/src/features/wall/useWebRtc.ts, src/renderer/src/features/wall/useWebRtc.test.ts, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/WallView.tsx, src/renderer/src/features/wall/WallGrid.tsx, src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/useWallPrefs.ts, src/renderer/src/features/wall/PlaceholderVideo.tsx, test/ui-shots/shots.ts
+- scope: A `<video>` per live tile over an `RTCPeerConnection` whose SDP goes through `stream.connect` (the renderer never sees the port or token). SD for tiles under about 480px wide and HD above, unless the camera's quality is set. Tiles scrolled out of view, or in a window hidden for 30s, close their connection and keep the last frame. Mute and unmute (one tile unmuted at a time), Reconnect (`stream.restart`), the stream badge from `stream.status`, and the connecting and reconnecting states driven by the real connection. The placeholder stays only for cameras with no stream. Also wire the Wall options saved in Settings (default layout, show names, stream badge) into the wall, left over from M1.
+- done when: in `pnpm dev:demo` every live tile plays moving video; unit tests cover the size-to-quality rule and the visibility stop; `ui:shot` of the wall with video in light and dark, in the PR.
+
+### M2.9 App and streamd smoke test ☐
+- issue: [#38](https://github.com/pkkid/cam-ui/issues/38)
+- after: M2.4, M2.5
+- docs: testing.md (layers: main and streamd together)
+- files: test/e2e/streamd-smoke.test.ts, scripts/e2e-smoke.mjs, package.json, docs/testing.md
+- scope: The testing layer "main and streamd together": build the app and `streamd`, start the app headless in demo mode with a throwaway user data dir, open the wall offscreen, and check through the DevTools endpoint that at least one tile's `<video>` reports decoded frames, then quit and check `streamd` exited. Runs locally as `pnpm test:e2e` (not in `pnpm check`, to keep it under a minute).
+- done when: `pnpm test:e2e` passes locally on Linux headless and fails when `streamd` is missing or sends no frames.
+
+### M2.R Review ☐
+- issue: [#39](https://github.com/pkkid/cam-ui/issues/39)
+- owner: maintainer
+- after: M2.1, M2.2, M2.3, M2.4, M2.5, M2.6, M2.7, M2.8, M2.9
