@@ -120,7 +120,7 @@ describe("states", () => {
     const { camera, stream } = await load(scenario("all_live"), DEMO_IDS.nursery);
     const look = tileLook(camera, stream, NOW);
     expect(look.picture).toBe("live");
-    expect(cameraSubtitle(look, stream)).toBe("Live · LAN · 720p, 15 fps");
+    expect(cameraSubtitle(look, stream)).toMatch(/^Live · LAN · 720p, \d+ fps$/);
   });
 
   it("connecting while the window's connection comes up, whatever the server says", async () => {
@@ -229,7 +229,8 @@ describe("Details", () => {
     expect(rows["IP address"]).toMatchObject({ value: "192.0.2.24", mono: true });
     expect(rows["Wi-Fi signal"]).toMatchObject({ value: "-51 dBm", bars: 4 });
     expect(rows["Stream path"]?.value).toBe("TUTK, LAN direct");
-    expect(rows.Resolution?.value).toBe("1280 x 720, 15 fps");
+    // The demo varies its frame rate a little, as a real stream does.
+    expect(rows.Resolution?.value).toMatch(/^1280 x 720, \d+ fps$/);
     expect(rows.Bitrate?.value).toMatch(/kbps$/);
     const out = html(createElement(DetailsSection, { camera, stream }));
     for (const label of ["Model", "Firmware", "IP address", "Wi-Fi signal", "Stream path", "Resolution", "Bitrate"]) expect(out).toContain(`>${label}<`);
