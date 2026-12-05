@@ -3,11 +3,12 @@
  * people, and the stream path it plays on. `tutk` models play over LAN TUTK
  * through streamd (go2rtc v1.10.0's `pkg/wyze`); `null` models are listed but
  * not supported yet (WebRTC/KVS, Gwell or battery cameras). Models not in the
- * table are not supported either. M4 adds each model's controls here.
+ * table are not supported either. Each model's controls are in properties.ts.
  * See docs/architecture/stream-server.md#wyze-paths-per-camera.
  */
 
 import type * as M from "../../model";
+import { modelControls } from "./properties";
 
 export type WyzeModel = {
   name: string;
@@ -46,8 +47,8 @@ export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
   LD_CFP: { name: "Cam Floodlight Pro", path: null },
 };
 
-/** What a supported camera can do in M3: only what the stream server provides. */
-const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
+/** What every supported camera can do: what the stream server provides. Controls come from the property map. */
+const STREAM_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
 
 /** The model's entry; an unknown model is named by its id and not supported. */
 export function modelInfo(model: string): WyzeModel {
@@ -64,9 +65,14 @@ export function isCameraDevice(productType: unknown, model: unknown): boolean {
   return productType === "Camera" || (typeof model === "string" && model in WYZE_MODELS);
 }
 
-/** Capabilities and paths for a model. Unsupported models get only `snapshot`: the cloud thumbnail needs no stream. */
+/**
+ * Capabilities and paths for a model: the stream's, plus one per property
+ * map entry (properties.ts). Unsupported models get only `snapshot`: the
+ * cloud thumbnail needs no stream.
+ */
 export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
   const info = modelInfo(model);
   if (!info.path) return { capabilities: ["snapshot"], path: { preferred: null, override: null, offered: [] } };
-  return { capabilities: [...SUPPORTED_CAPABILITIES], path: { preferred: info.path, override: null, offered: [info.path] } };
+  const controls = Object.keys(modelControls(model)) as M.Capability[];
+  return { capabilities: [...STREAM_CAPABILITIES, ...controls], path: { preferred: info.path, override: null, offered: [info.path] } };
 }

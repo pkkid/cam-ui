@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEVICES, EXPECTATIONS } from "../../../../test/fake-wyze/fixtures";
 import { CAPABILITIES } from "../../model";
 import { WYZE_CAPABILITIES } from "./backend";
+import { WYZE_PROPERTY_MAP } from "./properties";
 import { isCameraDevice, isSupportedModel, modelCapabilities, modelInfo, WYZE_MODELS } from "./models";
 
 describe("Wyze models", () => {
@@ -26,7 +27,11 @@ describe("Wyze models", () => {
         expect(CAPABILITIES).toContain(c);
         expect(WYZE_CAPABILITIES).toContain(c);
       }
-      if (info.path) expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
+      if (info.path) {
+        expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
+        // The stream's capabilities, plus exactly the property map's controls: none without an entry.
+        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {})]);
+      }
       else {
         expect(capabilities).toEqual(["snapshot"]);
         expect(path).toEqual({ preferred: null, override: null, offered: [] });

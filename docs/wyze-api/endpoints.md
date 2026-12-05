@@ -37,8 +37,8 @@ shapes.
   the fake answers 400.
 - **Property ids** seen on `HL_CAM4` and `WYZE_CAKP2JFUS`: `P1` to `P5`,
   `P18` to `P21`, `P30`, `P1001` to `P1081`, `P1301` to `P1312`, `P1622`,
-  `P1623`, `P1901`, `P3000`. `P6`, `P7`, `P13` and `P50` (below) were not
-  among them; M4 checks the ids before building controls on them.
+  `P1623`, `P1901`, `P3000`. `P6`, `P7`, `P13` and `P50` (older tables)
+  were not among them, so nothing uses them.
 
 ## Hosts
 
@@ -65,23 +65,33 @@ shapes.
 | `POST /app/v2/home_page/get_object_list` | query | **Checked 2026-12-05.** Every device with `product_model`, `mac`, `nickname`, `enr`, `conn_state`, and `device_params` (`ip`, `p2p_id`, `dtls`, `power_switch`, thumbnails) |
 | `POST /app/v2/device/get_device_Info` | query | **Checked 2026-12-05.** One device's details: P2P keys (`p2p_id`, `enr`, `ip`, `dtls`) and `property_list`. Its own `sc`/`sv`. Cam UI's source of keys the list lacks |
 | `POST /app/v2/device/get_iotc_info` | query | **Checked 2026-12-05: answered a gateway error** (above). Tried first for keys the list lacks; on any refusal Cam UI asks `get_device_Info` |
-| `POST /app/v2/device/set_property` | write | **Not captured:** not used in M3 (M4). `pid` and `pvalue` (table below) |
-| `POST /app/v2/auto/run_action` | write or disruptive | **Not captured:** not used in M3 (M4). `action_key`: `power_on`, `power_off`, `restart`, `siren_on`, `siren_off`, `spotlight_on`, `spotlight_off`, `floodlight_on`, `floodlight_off` (to confirm per model) |
+| `POST /app/v2/device/set_property` | write | **Not captured (writes are never run by agents).** From wyzeapy: `device_mac`, `device_model`, `pid`, `pvalue` (a string), plus the common fields. Ids per model in `wyze/properties.ts` (table below). Sent as a write: one at a time, never retried |
+| `POST /app/v2/auto/run_action` | write or disruptive | **Not captured (writes are never run by agents).** From wyze-sdk and wyzeapy: `provider_key` (the product model), `instance_id` (the MAC), `action_key`, `action_params` `{}`, `custom_string` `""`. Keys Cam UI sends: `power_on`, `power_off`, `restart` (wyze-sdk, wyzeapy), `siren_on`, `siren_off` (wyzeapy). wyzeapy sends `floodlight_on`/`off` only for a model Cam UI does not list, and spotlights only through a newer device-management API for models Cam UI does not play, so neither is used. Never retried |
 
 ### Property ids
 
-From public clients; not used in M3. The capture did not show `P6`, `P7`,
-`P13` or `P50` on the two models it saw (ids it did show are listed above).
+What Cam UI reads and writes, per model in `src/core/brands/wyze/properties.ts`
+(the only place ids appear). Sources: wyze-sdk (Unlicense) and wyzeapy,
+read for facts only. A model gets a control only from an entry there:
+generic controls (power, restart, notifications, motion detection) for
+every played model the clients cover, hardware controls (siren,
+floodlight) only for models the capture or a client names.
+`properties.test.ts` holds the captured models to the captured ids.
 
-| Property | Id | Values |
-| --- | --- | --- |
-| Status light | `P1` | 1 on, 2 off |
-| Night vision | `P3` | 1 on, 2 off, 3 auto |
-| Flip horizontal | `P6` | |
-| Flip vertical | `P7` | |
-| Motion detection | `P13` | 1 on, 0 off |
-| Motion tagging | `P21` | |
-| IR LED | `P50` | |
+| Property | Id | Values | Route | Source |
+| --- | --- | --- | --- | --- |
+| Notifications | `P1` | 1 on, 0 off | `set_property` | wyzeapy; captured on both models |
+| Power | `P3` | 1 on, 0 off | read only; set with `run_action` `power_on` / `power_off` | wyze-sdk, wyzeapy; captured |
+| Online | `P5` | 1 online | read only, not used | wyze-sdk, wyzeapy; captured |
+| Motion detection | `P1047` and `P1001` | 1 on, 0 off | `set_property` both, `P1047` first; read `P1047` | wyzeapy (wyze-sdk names `P1047`); captured |
+| Siren | `P1049` | 1 on, 2 off | read only; set with `run_action` `siren_on` / `siren_off` | wyzeapy; captured on both models (value 2) |
+| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2) |
+| Outdoor cam motion | `P1029` | 1 on, 0 off | not used (`set_property_list`) | wyzeapy |
+
+Not mapped, so no camera gets them from the cloud: night vision, status
+light, flip and spotlight. Older tables (and this doc before M4) gave `P1`
+as the status light and `P3` as night vision; both public clients read
+them as notifications and power, and the capture's values fit that.
 
 ## Events
 

@@ -1,0 +1,251 @@
+/**
+ * Wyze controls against the fake Wyze server: every property and action of
+ * every model the fake has, refused writes, no retry on any write, settings
+ * read back after a write, and nothing sent for a control a model lacks.
+ * Writes run only here, against the fake; never against Wyze.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { DEVICES, type FakeAccount, PLAIN } from "../../../../test/fake-wyze/fixtures";
+import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
+import type { Backend, BrandSecrets } from "../../backend";
+import { BackendError } from "../../errors";
+import type * as M from "../../model";
+import { createWyzeBackend } from "./backend";
+import { cameraId } from "./cameras";
+import { hashPassword, WyzeClient } from "./client";
+import { RUN_ACTION_PATH, SET_PROPERTY_PATH, SETTINGS_TTL_MS } from "./controls";
+import { RateLimiter } from "./limiter";
+import { isSupportedModel } from "./models";
+import { type ControlSpec, modelControls } from "./properties";
+
+let wyze: FakeWyze;
+let now: number;
+const clock = () => now;
+
+beforeEach(async () => {
+  now = Date.UTC(2026, 11, 5, 12, 0, 0);
+  wyze = await startFakeWyze({ clock });
+});
+afterEach(async () => {
+  await wyze.close();
+});
+
+function memory(): BrandSecrets & { data: Record<string, unknown> | null } {
+  const s = {
+    data: null as Record<string, unknown> | null,
+    load: async () => s.data,
+    save: async (d: Record<string, unknown>) => {
+      s.data = structuredClone(d);
+      return "keychain" as const;
+    },
+    clear: async () => {
+      s.data = null;
+    },
+    storage: async () => "keychain" as const,
+  };
+  return s;
+}
+
+/** A signed-in secrets section on the fake, and a backend factory over it. */
+async function signedIn(account: FakeAccount = PLAIN, perWindow?: number): Promise<{ backend: () => Backend }> {
+  const c = new WyzeClient({ hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+  const r = await c.auth<{ access_token: string; refresh_token: string }>({
+    path: PATHS.login,
+    body: { email: account.email, password: hashPassword(account.password) },
+    apiKey: { keyId: account.keyId, apiKey: account.apiKey },
+  });
+  const secrets = memory();
+  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  const limiter = () => (perWindow ? { limiter: new RateLimiter({ clock, perWindow }) } : {});
+  return { backend: () => createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0], ...limiter() }) };
+}
+
+async function failure(p: Promise<unknown>): Promise<BackendError> {
+  const err = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(BackendError);
+  return err as BackendError;
+}
+
+const writes = () => wyze.count(PATHS.setProperty) + wyze.count(PATHS.runAction);
+
+/** The setting a capability reads back on a Camera, or undefined when Camera has no field for it. */
+function readBack(cam: M.Camera | undefined, capability: M.Capability): boolean | null | undefined {
+  if (capability === "power") return cam?.on;
+  if (capability === "motion_detection") return cam?.settings.motionDetection;
+  if (capability === "notifications") return cam?.settings.notifications;
+  return undefined;
+}
+
+const READABLE = new Set<M.Capability>(["power", "motion_detection", "notifications"]);
+
+/** Calls the backend method behind a capability, on or off. */
+async function apply(b: Backend, id: M.CameraId, capability: M.Capability, on: boolean): Promise<void> {
+  if (capability === "restart") return b.runAction?.(id, { kind: "restart" });
+  if (capability === "siren") return b.runAction?.(id, { kind: "siren", on });
+  return b.setProperty?.(id, capability as M.CameraProperty, on);
+}
+
+const playable = DEVICES.filter((d) => d.product_type === "Camera" && isSupportedModel(d.product_model) && d.conn_state === 1);
+
+describe("Wyze controls", () => {
+  it("writes each property and action of every model the fake has, as the map says, and reads it back", async () => {
+    // Many writes in one test: budgets above Wyze's 30 a minute (the limiter has its own tests).
+    await wyze.close();
+    wyze = await startFakeWyze({ clock, budget: 5000 });
+    const { backend } = await signedIn(PLAIN, 1000);
+    const b = backend();
+    await b.cameras();
+    let tested = 0;
+    for (const d of playable) {
+      const id = cameraId(d.mac);
+      for (const [cap, spec] of Object.entries(modelControls(d.product_model)) as [M.Capability, ControlSpec][]) {
+        for (const on of spec.via === "action" && !spec.off ? [true] : [false, true]) {
+          const sent = wyze.requests.length;
+          await apply(b, id, cap, on);
+          const reqs = wyze.requests.slice(sent);
+          if (spec.via === "property") {
+            expect(reqs.map((r) => r.path)).toEqual(spec.pids.map(() => PATHS.setProperty));
+            expect(reqs.map((r) => [r.body.pid, r.body.pvalue])).toEqual(spec.pids.map((pid) => [pid, on ? spec.on : spec.off]));
+            for (const r of reqs) expect(r.body).toMatchObject({ device_mac: d.mac, device_model: d.product_model });
+          } else {
+            expect(reqs.map((r) => r.path)).toEqual([PATHS.runAction]);
+            expect(reqs[0]?.body).toMatchObject({ provider_key: d.product_model, instance_id: d.mac, action_key: on ? spec.on : spec.off, action_params: {} });
+          }
+          // The fake applied it, and both this backend (cache) and a new one (Wyze) read it back.
+          if (spec.read) expect(wyze.propertiesOf(d.mac)[spec.read.pid], `${d.product_model} ${cap}`).toBe(on ? spec.read.on : spec.read.off);
+          if (READABLE.has(cap)) {
+            const before = wyze.count(PATHS.deviceInfo);
+            expect(readBack((await b.cameras()).find((c) => c.id === id), cap), `${d.product_model} ${cap} cached`).toBe(on);
+            expect(wyze.count(PATHS.deviceInfo)).toBe(before);
+            expect(readBack((await backend().cameras()).find((c) => c.id === id), cap), `${d.product_model} ${cap} fresh`).toBe(on);
+          }
+          tested++;
+        }
+      }
+    }
+    expect(wyze.actions[DEVICES[1]?.mac ?? ""]).toContain("siren_on");
+    expect(tested).toBeGreaterThan(40);
+  });
+
+  it("sends nothing for a control the model has no map entry for", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const cams = await b.cameras();
+    const before = writes();
+    const v2 = cameraId("02AA00000004"); // WYZEC1-JZ: no siren, no floodlight
+    const v4 = cameraId("02AA00000003"); // HL_CAM4
+    const doorbell = cameraId("02AA00000001"); // WYZEDB3: no power
+    const gate = cameraId("02AA0000000C"); // GW_BE1: not played, no controls
+    for (const [id, run] of [
+      [v2, () => b.runAction?.(v2, { kind: "siren", on: true })],
+      [v2, () => b.setProperty?.(v2, "floodlight", true)],
+      [v4, () => b.setProperty?.(v4, "night_vision", "auto")],
+      [v4, () => b.setProperty?.(v4, "status_light", true)],
+      [v4, () => b.setProperty?.(v4, "flip", true)],
+      [v4, () => b.setProperty?.(v4, "spotlight", true)],
+      [v4, () => b.setProperty?.(v4, "name", "x")],
+      [v4, () => b.runAction?.(v4, { kind: "firmware_update" })],
+      [doorbell, () => b.setProperty?.(doorbell, "power", false)],
+      [gate, () => b.runAction?.(gate, { kind: "restart" })],
+    ] as const) {
+      expect((await failure(Promise.resolve(run()))).code, id).toBe("not_supported");
+      expect(cams.find((c) => c.id === id)?.capabilities).toBeDefined();
+    }
+    expect(writes()).toBe(before);
+    // The capability lists match: none of those is granted.
+    expect(cams.find((c) => c.id === v2)?.capabilities).not.toContain("siren");
+    expect(cams.find((c) => c.id === v4)?.capabilities).not.toContain("night_vision");
+    expect(cams.find((c) => c.id === doorbell)?.capabilities).not.toContain("power");
+    expect(cams.find((c) => c.id === gate)?.capabilities).toEqual(["snapshot"]);
+  });
+
+  it("refuses a value that is not on or off without sending anything", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const id = cameraId("02AA00000003");
+    expect((await failure(b.setProperty?.(id, "motion_detection", "yes") ?? Promise.resolve())).code).toBe("bad_params");
+    expect(writes()).toBe(0);
+  });
+
+  it("maps a refused write to brand_error, never retries it, and asks for settings again after", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const id = cameraId("02AA00000003");
+    await b.cameras();
+    const infos = wyze.count(PATHS.deviceInfo);
+    const before = wyze.propertiesOf("02AA00000003");
+
+    wyze.refuseNext({ path: SET_PROPERTY_PATH, code: "1001" });
+    const refused = await failure(b.setProperty?.(id, "notifications", before.P1 !== "1") ?? Promise.resolve());
+    expect(refused.code).toBe("brand_error");
+    expect(refused.detail?.brandCode).toBe("1001");
+    expect(wyze.count(PATHS.setProperty)).toBe(1);
+    expect(wyze.propertiesOf("02AA00000003")).toEqual(before);
+
+    wyze.refuseNext({ path: RUN_ACTION_PATH, code: "3001" });
+    expect((await failure(b.runAction?.(id, { kind: "restart" }) ?? Promise.resolve())).code).toBe("brand_error");
+    expect(wyze.count(PATHS.runAction)).toBe(1);
+
+    // Server errors and dropped connections are retried for queries; never for writes.
+    wyze.failNext({ kind: "500", path: PATHS.runAction, times: 3 });
+    expect((await failure(b.setProperty?.(id, "power", false) ?? Promise.resolve())).code).toBe("brand_error");
+    expect(wyze.count(PATHS.runAction)).toBe(2);
+    wyze.failNext({ kind: "drop", path: PATHS.setProperty, times: 3 });
+    expect((await failure(b.setProperty?.(id, "motion_detection", false) ?? Promise.resolve())).code).toBe("network_error");
+    expect(wyze.count(PATHS.setProperty)).toBe(2);
+    expect(wyze.propertiesOf("02AA00000003")).toEqual(before);
+
+    // A failed write drops the cached settings, so the next list asks Wyze again.
+    await b.cameras();
+    expect(wyze.count(PATHS.deviceInfo)).toBe(infos + 1);
+  });
+
+  it("fills settings from get_device_Info once per mapped camera, cached for the TTL", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const cams = await b.cameras();
+    const mapped = cams.filter((c) => Object.keys(modelControls(c.model)).length > 0);
+    expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);
+    for (const c of cams) {
+      const d = DEVICES.find((x) => cameraId(x.mac) === c.id);
+      const props = wyze.propertiesOf(d?.mac ?? "");
+      if (mapped.includes(c)) {
+        expect(c.settings.motionDetection, c.model).toBe(props.P1047 === "1");
+        expect(c.settings.notifications, c.model).toBe(props.P1 === "1");
+        expect(c.on).toBe(props.P3 === "1");
+      } else {
+        expect(c.settings).toEqual({ motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null });
+      }
+      // Never a value Cam UI has no route for.
+      expect(c.settings.nightVision).toBeNull();
+      expect(c.settings.statusLight).toBeNull();
+      expect(c.settings.flipped).toBeNull();
+    }
+    expect(cams.find((c) => c.name === "Office")?.on).toBe(false);
+
+    await b.cameras();
+    expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);
+    now += SETTINGS_TTL_MS;
+    await b.cameras();
+    expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length * 2);
+  });
+
+  it("still lists cameras when Wyze limits or refuses the settings reads", async () => {
+    const { backend } = await signedIn();
+    wyze.refuseNext({ path: PATHS.deviceInfo, code: "3001" });
+    const first = await backend().cameras();
+    expect(first[0]?.settings.motionDetection).toBeNull();
+    expect(first[1]?.settings.motionDetection).not.toBeNull();
+
+    wyze.rateLimit({ kind: "http", resetSec: 30, path: PATHS.deviceInfo });
+    const b = backend();
+    const limited = await b.cameras();
+    expect(limited.length).toBe(first.length);
+    expect(limited.every((c) => c.settings.motionDetection === null)).toBe(true);
+  });
+});
