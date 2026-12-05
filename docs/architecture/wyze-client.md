@@ -76,9 +76,10 @@ checked against the live API by us yet.
   the cloud one as the fallback).
 - Writes go one at a time and are never retried; a refusal is
   `brand_error`. Settings (`Camera.settings`) come from each camera's
-  `get_device_Info` `property_list`, one query per camera inside the
-  limiter, cached for 10 minutes and dropped after any write, so the next
-  list reads what Wyze applied. `on` stays the list's `power_switch`. A
+  `get_device_Info` `property_list` (motion detection, notifications,
+  floodlight), one query per camera inside the limiter, cached for 10
+  minutes and dropped after any write, so the next list reads what Wyze
+  applied. `on` stays the list's `power_switch`. A
   refused or limited read leaves settings unknown; the list still answers.
 - **Pan and tilt** go through the stream server (local K-commands), not
   the cloud.

@@ -78,10 +78,11 @@ function readBack(cam: M.Camera | undefined, capability: M.Capability): boolean 
   if (capability === "power") return cam?.on;
   if (capability === "motion_detection") return cam?.settings.motionDetection;
   if (capability === "notifications") return cam?.settings.notifications;
+  if (capability === "floodlight") return cam?.settings.floodlight;
   return undefined;
 }
 
-const READABLE = new Set<M.Capability>(["power", "motion_detection", "notifications"]);
+const READABLE = new Set<M.Capability>(["power", "motion_detection", "notifications", "floodlight"]);
 
 /** Calls the backend method behind a capability, on or off. */
 async function apply(b: Backend, id: M.CameraId, capability: M.Capability, on: boolean): Promise<void> {
