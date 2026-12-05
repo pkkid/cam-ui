@@ -302,7 +302,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: A `<video>` per live tile over an `RTCPeerConnection` whose SDP goes through `stream.connect` (the renderer never sees the port or token). SD for tiles under about 480px wide and HD above, unless the camera's quality is set. Tiles scrolled out of view, or in a window hidden for 30s, close their connection and keep the last frame. Mute and unmute (one tile unmuted at a time), Reconnect (`stream.restart`), the stream badge from `stream.status`, and the connecting and reconnecting states driven by the real connection. The placeholder stays only for cameras with no stream. Also wire the Wall options saved in Settings (default layout, show names, stream badge) into the wall, left over from M1.
 - done when: in `pnpm dev:demo` every live tile plays moving video; unit tests cover the size-to-quality rule and the visibility stop; `ui:shot` of the wall with video in light and dark, in the PR.
 
-### M2.9 App and streamd smoke test ☐
+### M2.9 App and streamd smoke test ✅ (#49)
 - issue: [#38](https://github.com/pkkid/cam-ui/issues/38)
 - after: M2.4, M2.5
 - docs: testing.md (layers: main and streamd together)
