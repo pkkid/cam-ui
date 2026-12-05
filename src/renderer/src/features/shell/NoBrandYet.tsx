@@ -1,59 +1,68 @@
 /**
- * The screen started without `--demo` while no brand is signed in
- * (docs/roadmap.md, M1). Wyze sign-in (docs/ux/pages/sign-in.md) comes in a
- * later milestone, so until then this stands in for it, outside the shell as
- * sign-in will be: the app mark, one line on why there is nothing to show,
- * and **Restart in demo mode** (`app.demo.set`). Nothing here calls a brand.
+ * The wall's empty state while no camera account is signed in
+ * (docs/ux/pages/wall.md#no-camera-account). The app always opens to the
+ * shell; sign-in lives in Settings, Camera accounts, so more brands can sit
+ * beside Wyze. The wall shows the app mark, "No camera account yet",
+ * **Open Settings** (to the Camera accounts section) and "Just looking? Try
+ * demo mode". Signing out of the last account brings it back, since the wall
+ * follows `auth.status`. Nothing here calls a brand.
  */
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Settings } from "lucide-react";
 
 import { useCommand } from "~/app/useCommand";
-import { AppIcon, AppWordmark } from "~/components/cam/AppIcon";
+import { AppIcon } from "~/components/cam/AppIcon";
 import { Button } from "~/components/ui/button";
-import type { ExecuteError } from "../../../../core/errors";
+import type { SettingsSection } from "~/features/settings/logic";
 import type { AuthStatus } from "../../../../core/model";
-import { WindowControls } from "./WindowControls";
 
-/**
- * What the window shows, from `auth.status`: `demo` for the topbar's Demo
- * badge, and `noBrand` when this screen replaces the shell (not in demo, and
- * no brand signed in). When `auth.status` itself fails the shell shows with
- * its missing states, as Mesh UI does.
- */
-export function shellMode(data: AuthStatus | undefined, error: ExecuteError | null): { demo: boolean; noBrand: boolean } {
-  if (error || !data) return { demo: false, noBrand: false };
-  return { demo: data.demo, noBrand: !data.demo && !data.signedIn };
+/** True when the wall shows the no-account state: `auth.status` answered and nothing is signed in (demo's `signed_out` included). */
+export function needsAccount(auth: AuthStatus | undefined): boolean {
+  return auth !== undefined && !auth.signedIn;
 }
 
-export function NoBrandYet() {
-  const demo = useCommand<{ enabled: boolean }, { demo: boolean; restarting: boolean }>("app.demo.set");
-  // A successful answer means the app is about to restart; keep the button busy until it does.
-  const restarting = demo.running || demo.result?.restarting === true;
+/** The Settings section that holds sign-in: **Open Settings** goes to `#/settings/account` (WallView navigates, so this file stays free of the router). */
+export const ACCOUNTS_SECTION: SettingsSection = "account";
+
+export type DemoAction = { label: string; id: "app.demo.set"; params: { enabled: true } } | { label: string; id: "demo.scenario.set"; params: { scenario: "default" } };
+
+/**
+ * The "Just looking?" link. Outside demo mode it restarts in demo mode
+ * (`app.demo.set`); in demo mode (the `signed_out` scenario) it brings the
+ * demo cameras back (`demo.scenario.set default`), since a restart would
+ * change nothing.
+ */
+export function demoAction(auth: Pick<AuthStatus, "demo">): DemoAction {
+  return auth.demo
+    ? { label: "Load the demo cameras", id: "demo.scenario.set", params: { scenario: "default" } }
+    : { label: "Try demo mode", id: "app.demo.set", params: { enabled: true } };
+}
+
+export function NoAccountWall({ auth, onOpenSettings }: { auth: AuthStatus; onOpenSettings: () => void }) {
+  const action = demoAction(auth);
+  const demo = useCommand<Record<string, unknown>, unknown>(action.id);
+  // app.demo.set answering restarting: true means the window is about to reload; stay busy until it does.
+  const busy = demo.running || (action.id === "app.demo.set" && (demo.result as { restarting?: boolean } | undefined)?.restarting === true);
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="drag-region flex h-(--titlebar-height) shrink-0 items-center ps-[calc(var(--titlebar-inset-left)+0.875rem)] pe-3">
-        <div className="ms-auto" />
-        <WindowControls />
-      </div>
-      <main className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-[10vh]">
-        <div className="flex w-full max-w-[400px] flex-col items-center gap-5 text-center">
-          <div className="flex items-center gap-2.5">
-            <AppIcon className="size-9" />
-            <AppWordmark className="text-xl" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <h1 className="font-semibold text-base text-foreground">Wyze sign-in comes in a later milestone</h1>
-            <p className="text-muted-foreground text-sm">
-              No camera account is signed in, so there is nothing to show yet. Demo mode runs the whole app on invented cameras, and nothing real changes.
-            </p>
-          </div>
-          <Button disabled={restarting} onClick={() => void demo.run({ enabled: true })}>
-            <FlaskConical />
-            {restarting ? "Restarting…" : "Restart in demo mode"}
-          </Button>
-          {demo.error && <p className="text-destructive-foreground text-xs">{demo.error.message}</p>}
+    <div data-slot="no-account" className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-[10vh]">
+      <div className="flex w-full max-w-[400px] flex-col items-center gap-4 text-center">
+        <AppIcon className="size-9" />
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-semibold text-base text-foreground">No camera account yet</h1>
+          <p className="text-muted-foreground text-sm">Sign in to a camera account in Settings, Camera accounts, and every camera on it shows here.</p>
         </div>
-      </main>
+        <Button onClick={onOpenSettings}>
+          <Settings />
+          Open Settings
+        </Button>
+        <p className="flex items-center gap-1 text-muted-foreground text-xs">
+          Just looking?
+          <Button variant="link" size="xs" className="h-auto px-0 text-xs" disabled={busy} onClick={() => void demo.run(action.params)}>
+            <FlaskConical className="size-3.5" />
+            {busy && action.id === "app.demo.set" ? "Restarting…" : action.label}
+          </Button>
+        </p>
+        {demo.error && <p className="text-destructive-foreground text-xs">{demo.error.message}</p>}
+      </div>
     </div>
   );
 }

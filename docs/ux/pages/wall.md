@@ -66,6 +66,23 @@ it gets the whole window: no hero, no sections, no 1000px column.
   Spotlight, Turn on in M2) show disabled with why in their
   tooltip, never hidden, so the wall's shape does not change when they land.
 
+## Empty states
+
+- **No camera account yet.** While no camera account is signed in
+  (`auth.status` says `signedIn: false`, demo's `signed_out` scenario
+  included), the wall shows, centred and with no grid, Group or Layout:
+  the app icon, "No camera account yet", a line pointing to Settings,
+  Camera accounts, an **Open Settings** button (goes to
+  `#/settings/account`, the Camera accounts section), and the small line
+  "Just looking? **Try demo mode**" (`app.demo.set`, restarts in demo mode).
+  In demo mode the link reads **Load the demo cameras** and runs
+  `demo.scenario.set default` instead, since a restart would change
+  nothing. Signing out of the last account brings this state back; there is
+  no sign-in page outside the shell.
+- **No cameras on the account:** one centred muted sentence, "No cameras on
+  this account yet. Add one in the Wyze app, then press Refresh."
+- **Every camera hidden**, or **an empty group:** one sentence saying so.
+
 ## Full screen
 
 `F11` makes the window full screen and hides the topbar after 3s with no

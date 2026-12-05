@@ -99,8 +99,9 @@ logs an error. `--help` lists the options. The ones used most:
 - `--crop header` (a CSS selector, here the topbar) or `--crop x,y,w,h`.
 - `--set <name>`: a named list from `test/ui-shots/shots.ts` (`shell` is
   the topbar on every route in light and dark), with `--out-dir`.
-- `--live`: starts without demo, to see the no-brand screen. No brand is
-  registered in M1, so nothing is signed in and nothing calls a brand.
+- `--live`: starts without demo, to see the wall's no-account state. It
+  never signs in and never calls a brand. `--scenario signed_out` shows the
+  same state in demo mode (`--set no-account`).
 
 ## Packaging and CI
 

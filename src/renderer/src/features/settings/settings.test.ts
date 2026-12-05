@@ -62,7 +62,7 @@ describe("Settings page", () => {
     for (const f of sources) {
       const text = source(f);
       for (const m of text.matchAll(/(?:execute|useSettingsWrite|useCommand)(?:<[^>]*>)?\("([a-z_.]+)"/g)) {
-        expect(`${f}: ${m[1]}`).toMatch(/: (app\.|stream\.path\.set$|stream\.restart$)/);
+        expect(`${f}: ${m[1]}`).toMatch(/: (app\.|stream\.path\.set$|stream\.restart$|camera\.import$)/);
       }
       expect(text).not.toMatch(/brand\s*===|\.brand\s*==/);
       expect(text).not.toMatch(/window\.cam\b/);
