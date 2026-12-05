@@ -6,6 +6,7 @@
  *   POST /api/user/login                    sign-in, with or without a second factor
  *   POST /user/login/sendSmsCode            sends the SMS code (counted, never sent)
  *   POST /app/user/refresh_token            new token pair from the refresh token
+ *   POST /app/user/get_user_info            the account's email, name and Cam Plus (placeholder field)
  *   POST /app/v2/home_page/get_object_list  every device in the account
  *   POST /app/v2/device/get_device_Info     one device's properties
  *   POST /app/v2/device/get_iotc_info       one camera's P2P details
@@ -44,6 +45,7 @@ export const PATHS = {
   objectList: "/app/v2/home_page/get_object_list",
   deviceInfo: "/app/v2/device/get_device_Info",
   iotcInfo: "/app/v2/device/get_iotc_info",
+  userInfo: "/app/user/get_user_info",
 } as const;
 
 /** Codes the fake answers with; errors.ts maps the same ones. */
@@ -296,6 +298,11 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       const mac = String(body.device_mac ?? "");
       return devicesOf(account).find((d) => d.mac === mac && (!body.device_model || d.product_model === body.device_model)) ?? null;
     };
+
+    if (path === PATHS.userInfo) {
+      // `cam_plus` is a placeholder until the capture (M3.11) shows where Wyze reports the plan.
+      return ok({ user_id: account.userId, email: account.email, nickname: account.nickname, cam_plus: account.camPlus });
+    }
 
     if (path === PATHS.objectList) {
       return ok({ device_list: devicesOf(account), device_group_list: [], device_sort_list: [] });

@@ -516,11 +516,9 @@ describe("backend skeleton", () => {
     expect(missingMethods(backend)).toEqual([]);
   });
 
-  it("stubs answer not_supported or signed out, and touch no network", async () => {
+  it("signed out: status says so, cameras and sources need a session, and nothing touches the network", async () => {
     const backend = createWyzeBackend({ secrets: memory(), hosts: wyze.hosts });
     await expect(backend.status()).resolves.toMatchObject({ brand: "wyze", signedIn: false, storage: "keychain" });
-    seenErrors.push(await backend.login({}).catch((e: unknown) => e));
-    expect(seenErrors.at(-1)).toMatchObject({ code: "not_supported" });
     // Cameras and sources (M3.7) need a session.
     for (const call of [() => backend.cameras(), () => backend.sources()]) {
       seenErrors.push(await call().catch((e: unknown) => e));
