@@ -269,6 +269,9 @@ describe("wyze-capture redaction", () => {
     };
     const blocked = [...cap.leaves(raw)];
     expect(cap.redact(raw, "", blocked).sort).toEqual({ "<key>": "integer" });
+    // A short name blocks a whole key part, not a substring of a field name.
+    const den = { device_list: [{ nickname: "Den" }], sort: { room_den: 1, roomDen: 2, golden_hour: 3 } };
+    expect(cap.redact(den, "", [...cap.leaves(den)]).sort).toEqual({ "<key>": "integer", golden_hour: "integer" });
   });
 
   it("does not keep a name as an enum, key or file name", () => {

@@ -104,7 +104,10 @@ export class CaptureError extends Error {}
  */
 export function safeKey(key, blocked = []) {
   const lower = key.toLowerCase();
-  for (const b of blocked) if (b.length >= 4 ? lower.includes(b) : lower === b) return "<key>";
+  // Short values match a whole key part (den in room_den or roomDen); longer ones any substring.
+  const parts = new Set(key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_-]+/));
+  parts.add(lower);
+  for (const b of blocked) if (b.length >= 4 ? lower.includes(b) : parts.has(b)) return "<key>";
   if (isPropertyId(key)) return key;
   if (!/^[a-z][A-Za-z0-9_]{0,47}$/.test(key) || idLike(key) || /\d\d/.test(key)) return "<key>";
   return key;
