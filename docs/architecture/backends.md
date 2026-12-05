@@ -96,7 +96,7 @@ The code is in `src/core/demo/`:
 
 - `fixtures.ts`: the account, the seven cameras, their stream facts
   (path, route, codec, HD and SD sizes), the extras the model has no field
-  for (spotlight, floodlight, siren, pan and tilt position and presets,
+  for (siren, pan and tilt position and presets,
   motion tracking, SD card, latest firmware) and three days of invented
   events. Ids use locally administered MACs (`wyze:02DE...`) and addresses
   come from the documentation range `192.0.2.0/24`. Between them the

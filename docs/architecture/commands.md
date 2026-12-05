@@ -209,8 +209,9 @@ setting, value, message }`, where `setting` is the `Camera.settings` field
 (or `name`, `on`, `restart`, `siren`), `value` what was set (null for a
 restart) and `message` one line for people ("Night vision on for
 Driveway."), which the CLI's table output prints alone. An offline camera
-answers `camera_offline`; in the demo one that is off also does, except
-for `camera.on` and `camera.rename`. Messages and confirms use the local name when there is one.
+answers `camera_offline`, except to `camera.rename`, which changes only the
+brand's account; in the demo one that is off also does, except to
+`camera.on` and `camera.rename`. Messages and confirms use the local name when there is one.
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 
