@@ -136,26 +136,31 @@ export function readyLine(bin, timeoutMs = 15_000) {
     const child = spawn(bin, ["--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    let ready = null;
+    // One timer covers both the ready line and the exit after stdin closes.
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error(`no ready line after ${timeoutMs / 1000}s\n${stderr}`));
+      reject(new Error(`${ready ? "did not exit after stdin closed" : "no ready line"} within ${timeoutMs / 1000}s\n${stderr}`));
     }, timeoutMs);
     child.stderr.on("data", (d) => (stderr += d));
     child.stdout.on("data", (d) => {
+      if (ready) return;
       stdout += d;
       const nl = stdout.indexOf("\n");
       if (nl === -1) return;
-      clearTimeout(timer);
-      let ready;
       try {
         ready = JSON.parse(stdout.slice(0, nl));
       } catch {
-        child.kill();
-        return reject(new Error(`ready line is not JSON: ${stdout.slice(0, nl)}`));
+        ready = { line: stdout.slice(0, nl) };
       }
       // Closing stdin is the documented way to stop it.
-      child.on("exit", (code) => (ready.ready === true && ready.port > 0 ? done({ ...ready, exit: code }) : reject(new Error(`bad ready line: ${JSON.stringify(ready)}`))));
       child.stdin.end();
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      if (!ready) reject(new Error(`exited ${code} before its ready line\n${stderr}`));
+      else if (ready.ready === true && ready.port > 0) done({ ...ready, exit: code });
+      else reject(new Error(`bad ready line: ${JSON.stringify(ready)}`));
     });
     child.on("error", (err) => {
       clearTimeout(timer);

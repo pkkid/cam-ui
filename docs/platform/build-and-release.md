@@ -8,9 +8,9 @@ the stream server adds.
 ## Local builds
 
 ```sh
+pnpm streamd:all        # stream server for every target into resources/bin/<os>-<arch>/
 pnpm dist               # packages for this OS (unsigned), --publish never
 pnpm dist:dir           # only the unpacked app in dist/<os>-unpacked
-pnpm streamd:all        # stream server for every target into resources/bin/<os>-<arch>/
 pnpm dist:smoke         # check the packaged streamd, then the dist:dir app's CLI and window
 pnpm test:keychainless  # Linux: built app with --password-store=basic writes no session.json
 ```
