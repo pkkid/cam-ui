@@ -125,7 +125,11 @@ export function CameraView({ params }: PageProps) {
     : !has("camera.on")
       ? { title: `Turn on ${LATER}` }
       : { run: () => void write("camera.on", { camera: camera.id }, `Could not turn on ${camera.displayName}`), title: `Turn on ${camera.displayName}` };
-  const setQuality = (q: Quality) => void write("stream.quality.set", { camera: camera.id, quality: q }, `Could not change the quality of ${camera.displayName}`);
+  const setQuality = async (q: Quality) => {
+    await write("stream.quality.set", { camera: camera.id, quality: q }, `Could not change the quality of ${camera.displayName}`);
+    // The saved quality lives in app.settings.get, which a stream write's own areas do not cover.
+    invalidate(["app.settings.get"]);
+  };
   const snapshot = camera.capabilities.includes("snapshot") ? { title: `Snapshot ${LATER}` } : null;
 
   return (
@@ -154,7 +158,7 @@ export function CameraView({ params }: PageProps) {
             stream={stream}
             look={look}
             savedQuality={savedQuality}
-            onQuality={setQuality}
+            onQuality={(q) => void setQuality(q)}
             onRetry={() => void retry()}
             retrying={retrying}
             onTurnOn={turnOn.run}

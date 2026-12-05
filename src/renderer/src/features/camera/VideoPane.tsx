@@ -14,7 +14,7 @@
  * Mute starts on (as every wall tile); M or the button flips it. Full screen
  * puts the video box alone on the screen.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { execute } from "~/app/useCommand";
 import { cn } from "~/lib/utils";
@@ -40,6 +40,12 @@ export function needsHdSwitch(camera: Pick<CameraView, "capabilities">, stream: 
   return playingQuality(stream.height) === "sd";
 }
 
+/** Mute or unmute (the button and M): silent becomes audible, at full volume when the slider sat at zero. */
+export function toggledSound({ muted, volume }: { muted: boolean; volume: number }): { muted: boolean; volume: number } {
+  if (muted || volume === 0) return { muted: false, volume: volume === 0 ? 1 : volume };
+  return { muted: true, volume };
+}
+
 type Props = {
   camera: CameraView;
   stream: StreamStatus | undefined;
@@ -55,11 +61,9 @@ type Props = {
   snapshot: { run?: () => void; title: string } | null;
   /** The look once the connection is known, for the subtitle. */
   onLook?: (look: TileLook) => void;
-  /** Under the control bar, at the video's width (the Today strip, later). */
-  children?: ReactNode;
 };
 
-export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, retrying, onTurnOn, turnOnTitle, snapshot, onLook, children, ...props }: Props) {
+export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, retrying, onTurnOn, turnOnTitle, snapshot, onLook, ...props }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const keepFrame = useRef<(() => void) | null>(null);
   const hidden = useHiddenTooLong(false);
@@ -83,21 +87,23 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
     if (switchHd) void execute("stream.quality.set", { camera: camera.id, quality: "hd", save: false });
   }, [switchHd, camera.id]);
 
+  // One toggle for the button and M: unmuting at zero volume brings the sound back.
+  const toggleMute = useCallback(() => {
+    const next = toggledSound({ muted, volume });
+    setMuted(next.muted);
+    setVolume(next.volume);
+  }, [muted, volume]);
+
   // M mutes or unmutes, outside fields and with no modifier.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (e.key !== "m" && e.key !== "M") || inField(e.target) || !playing) return;
       e.preventDefault();
-      setMuted((m) => !m);
+      toggleMute();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [playing]);
-
-  const toggleMute = () => {
-    if (muted && volume === 0) setVolume(1);
-    setMuted((m) => !m);
-  };
+  }, [playing, toggleMute]);
   const changeVolume = (v: number) => {
     setVolume(v);
     setMuted(v === 0);
@@ -139,7 +145,6 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
         fullscreen={fullscreen}
         onFullscreen={toggleFullscreen}
       />
-      {children}
     </div>
   );
 }

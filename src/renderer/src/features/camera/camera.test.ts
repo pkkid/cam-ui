@@ -4,6 +4,8 @@
  * Details section. Components render to static markup in node; data comes
  * from `engine.execute` on demo.
  */
+import { readFileSync } from "node:fs";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -19,7 +21,7 @@ import { ROUTES, PAGES } from "~/app/routes";
 import { CameraSwitcher, stepCamera, stepList, SWITCHER_FILTER_THRESHOLD, switcherHits } from "./CameraSwitcher";
 import { ControlBar, cameraSubtitle } from "./ControlBar";
 import { DetailsSection, detailRows, signalBars, streamPathText } from "./DetailsSection";
-import { needsHdSwitch, viewQuality } from "./VideoPane";
+import { needsHdSwitch, toggledSound, viewQuality } from "./VideoPane";
 
 // CameraView pulls in the router and the topbar, which need a window; the view's own logic is all it is imported for.
 vi.mock("~/app/router", () => ({ navigate: () => {}, pathFor: () => "", Link: () => null }));
@@ -184,6 +186,23 @@ describe("the control bar", () => {
     expect(out).not.toContain('aria-label="Quality"');
     expect(out).not.toContain("Snapshot");
     expect(out).toMatch(/<button[^>]*aria-label="Unmute"[^>]*disabled=""/);
+  });
+
+  it("Mute and M share one toggle: unmuting at zero volume brings the sound back", () => {
+    expect(toggledSound({ muted: true, volume: 0.5 })).toEqual({ muted: false, volume: 0.5 });
+    expect(toggledSound({ muted: false, volume: 0.5 })).toEqual({ muted: true, volume: 0.5 });
+    // The slider dragged to zero: unmuting (button or M) restores audible volume.
+    expect(toggledSound({ muted: true, volume: 0 })).toEqual({ muted: false, volume: 1 });
+    expect(toggledSound({ muted: false, volume: 0 })).toEqual({ muted: false, volume: 1 });
+  });
+
+  it("shows a saved quality: the dropdown reads app.settings.get, which the view refetches after the write", async () => {
+    const engine = scenario("all_live");
+    await runOk("stream.quality.set", { camera: DEMO_IDS.nursery, quality: "sd" }, engine);
+    const settings = await runOk<{ cameras: Record<string, { quality?: "hd" | "sd" }> }>("app.settings.get", {}, engine);
+    expect(viewQuality(settings.cameras[DEMO_IDS.nursery]?.quality)).toBe("sd");
+    const view = readFileSync(new URL("./CameraView.tsx", import.meta.url), "utf8");
+    expect(view).toContain('invalidate(["app.settings.get"])');
   });
 
   it("asks for HD unless a quality is saved, and switches a stream the wall left at SD", async () => {
