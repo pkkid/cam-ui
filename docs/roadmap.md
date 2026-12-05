@@ -453,7 +453,7 @@ edits by anyone).
 - scope: In live mode the host starts `streamd` on first need with every signed-in backend's `sources()` (only `session.ts` and the stream client touch them) and resends on import, sign-in and sign-out. A TUTK timeout refreshes the camera from Wyze once and reports a DHCP-reservation hint if the IP is unchanged; an auth failure re-imports once per camera per hour. No WebRTC fallback yet: those cameras show unsupported. `pnpm dev:fake` starts the fake Wyze and runs the app against it, with fake sources rewritten to `demo:` clips (dev and tests only).
 - done when: host tests cover live sources reaching `streamd` on stdin only, resend after import and sign-out, the stale-IP refresh, the hourly re-import; `pnpm dev:fake` plays the fake's cameras headless (`ui:shot` in the PR).
 
-### M3.11 Captures reconciled ☐
+### M3.11 Captures reconciled ✅ (#82)
 - issue: [#65](https://github.com/pkkid/cam-ui/issues/65)
 - after: M3.5, M3.6, M3.7
 - blocked: waits for the maintainer to run `pnpm wyze:capture` and commit its output
