@@ -381,7 +381,7 @@ edits by anyone).
 - scope: The one Wyze HTTP client: hosts from endpoints.md, app-like headers (configurable), JSON requests with the access token, Wyze's response envelope unwrapped, refresh once on code 2001 and replay (single-flight), the limiter (about 30 a minute in total; on 429 or Wyze's rate-limit code honour the reset and answer `rate_limited` with `retryAfterSec`), retries for `query` calls only, every failure mapped to `brand_error`, `rate_limited`, `not_signed_in` or `network_error` with a plain message and no secret. `fetch` is injected (`BrandDeps`). `test/fake-wyze/` is a stateful Node fake for every endpoint M3 uses (login with and without a second factor, refresh, expired tokens, rate limits, `get_object_list`, `get_device_Info`, `get_iotc_info`) with invented cameras covering each supported model and one unsupported. `backend.ts` is the `wyze` backend skeleton: `setup` (account, four fields, second factor), capabilities, and stubs that M3.6 and M3.7 fill; not registered yet.
 - done when: client tests against the fake cover refresh and replay, single-flight refresh, rate-limit reset, query-only retry, each error mapping, and a scan of every error and log line for tokens, keys and passwords; `test/setup.ts`'s Wyze-host guard still passes.
 
-### M3.2 Sign-in commands and CLI login ☐
+### M3.2 Sign-in commands and CLI login ✅ (#68)
 - issue: [#56](https://github.com/pkkid/cam-ui/issues/56)
 - after: M2.R
 - docs: architecture/commands.md (auth), architecture/cli-and-mcp.md, architecture/security.md (audit), ux/pages/sign-in.md
