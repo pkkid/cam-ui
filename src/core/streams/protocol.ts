@@ -86,6 +86,7 @@ export function parseStatus(body: unknown): StreamStatus[] {
       height: num(c.height),
       fps: num(c.fps),
       kbps: num(c.kbps),
+      viewers: num(c.viewers),
       since: str(c.since),
       lastError,
     });
