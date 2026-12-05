@@ -1,8 +1,7 @@
 /**
  * The palette's pure logic (search.ts), ported from Mesh UI's tests and run
  * against the demo engine through `engine.execute`. Test-only specs stand in
- * for the disruptive, destructive and `confirmWhen` commands M1 does not
- * have yet.
+ * for the destructive and preset commands the app does not have yet.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -35,17 +34,8 @@ import {
   validateParams,
 } from "./search";
 
-/** Commands M1 does not have yet, one per effect that asks first, plus a confirmWhen write. */
+/** Commands the app does not have yet: a destructive one, a simple confirmWhen write and a preset. camera.restart is the real one. */
 const EXTRA: AnyCommand[] = [
-  defineCommand({
-    id: "camera.restart",
-    label: "Restart camera",
-    params: z.object({ camera: cameraParam }),
-    effect: "disruptive",
-    needs: "restart",
-    confirmMessage: (ctx) => `Restarts ${ctx.camera?.name}. It stops watching for about a minute.`,
-    run: async (ctx) => ({ restarted: ctx.camera?.name }),
-  }),
   defineCommand({
     id: "camera.sd.format",
     label: "Format SD card",
@@ -209,12 +199,14 @@ describe("search", () => {
     expect(r.mode).toBe("id");
     expect(r.groups.map((g) => g.kind)).toEqual(["command"]);
     expect(r.counts.camera + r.counts.page).toBe(0);
-    expect(ids(r).sort()).toEqual(["camera.get", "camera.import", "camera.list"]);
+    const cameraIds = s.commandsInfo.map((c) => c.id).filter((id) => id.startsWith("camera."));
+    expect(ids(r).sort()).toEqual(cameraIds.sort());
+    expect(ids(r)).toEqual(expect.arrayContaining(["camera.get", "camera.import", "camera.list", "camera.restart"]));
     expect(r.flat[0]?.idRanges[0]).toEqual([0, 7]);
     // No fuzzy matches in id mode.
     expect(ids(search(">cmra", s))).toEqual([]);
     // A camera or place scope falls back to All.
-    expect(search(">camera.", s, "camera").flat).toHaveLength(3);
+    expect(search(">camera.", s, "camera").flat).toHaveLength(cameraIds.length);
   });
 
   it("shows recent commands first and views on an empty query, no cameras", async () => {
@@ -369,9 +361,16 @@ describe("running from the palette", () => {
     const req = runRequest(restart, { camera: "Driveway" });
     expect(req.progress).toBe("Restart camera: Driveway");
     const res = await performRun(req, t.deps);
-    expect(res).toMatchObject({ ok: true, result: { restarted: "Driveway" } });
+    expect(res).toMatchObject({ ok: true, result: { name: "Driveway", setting: "restart" } });
     expect(t.asks).toEqual([
-      { effect: "disruptive", title: "Restart camera: Driveway?", message: "Restarts Driveway. It stops watching for about a minute.", confirmLabel: "Restart camera", typeToConfirm: undefined, offline: undefined },
+      {
+        effect: "disruptive",
+        title: "Restart camera: Driveway?",
+        message: "Restarts Driveway. It stops streaming and recording for about a minute, then comes back on its own.",
+        confirmLabel: "Restart camera",
+        typeToConfirm: undefined,
+        offline: undefined,
+      },
     ]);
     expect(t.executed.map((e) => e.params)).toEqual([{ camera: "Driveway" }, { camera: "Driveway", confirm: true }]);
     expect(toast.list()).toMatchObject([{ kind: "success", title: "Done: Restart camera, Driveway" }]);

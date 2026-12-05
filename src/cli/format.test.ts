@@ -39,6 +39,18 @@ describe("renderTable", () => {
     expect(renderTable({}, plain, NOW)).toBe("No fields.\n");
   });
 
+  it("prints a camera control's answer as its message", () => {
+    const change = { camera: "wyze:02DE00000002", name: "Driveway", setting: "nightVision", value: "on", message: "Night vision on for Driveway." };
+    expect(renderTable(change, plain, NOW)).toBe("Night vision on for Driveway.\n");
+    // Another object with a message keeps its fields.
+    expect(renderTable({ message: "Hi.", demo: true }, plain, NOW)).toBe("message  Hi.\ndemo     true\n");
+  });
+
+  it("keeps a camera's seven settings inline", () => {
+    const settings = { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false, spotlight: false, floodlight: null };
+    expect(cell("settings", settings, NOW)).toBe("motionDetection true, notifications true, nightVision auto, statusLight true, flipped false, spotlight false, floodlight -");
+  });
+
   it("right-aligns numeric columns", () => {
     const out = renderGrid(["NAME", "N"], [["a", "1"], ["bb", "10"]], plain, [false, true]);
     expect(out).toBe("NAME   N\na      1\nbb    10\n");

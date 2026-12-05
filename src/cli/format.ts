@@ -48,7 +48,7 @@ export function cell(key: string, value: unknown, now: number): string {
   }
   if (typeof value === "object") {
     const entries = Object.entries(value);
-    if (entries.length > 0 && entries.length <= 6 && entries.every(([, v]) => isScalar(v))) {
+    if (entries.length > 0 && entries.length <= 8 && entries.every(([, v]) => isScalar(v))) {
       return entries.map(([k, v]) => `${k} ${cell(k, v, now)}`).join(", ");
     }
     const n = entries.length;
@@ -110,10 +110,15 @@ function keyValues(entries: [string, unknown][], style: Style, now: number): str
   return `${entries.map(([k, v]) => `${dim(k.padEnd(width), style)}  ${cell(k, v, now)}`).join("\n")}\n`;
 }
 
+/** A camera control's answer (`CameraChange`): its message is the whole story for people. */
+const CHANGE_KEYS = ["camera", "message", "name", "setting", "value"];
+const isCameraChange = (v: unknown): v is { message: string } =>
+  isRow(v) && Object.keys(v as object).sort().join() === CHANGE_KEYS.join() && typeof (v as { message?: unknown }).message === "string";
+
 /**
  * A command result as a table: arrays of objects as columns, objects as key
- * value rows. An object holding arrays of objects (`{ cameras, summary }`)
- * prints each array as its own grid, its other object fields as key value
+ * value rows, and a camera control's answer as its message. An object
+ * holding arrays of objects (`{ cameras, summary }`) prints each array as its own grid, its other object fields as key value
  * blocks and its scalars first, each section under a heading.
  */
 export function renderTable(result: unknown, style: Style, now: number): string {
@@ -122,6 +127,8 @@ export function renderTable(result: unknown, style: Style, now: number): string 
     if (result.every(isRow)) return grid(result as Record<string, unknown>[], style, now);
     return `${result.map((v) => cell("", v, now)).join("\n")}\n`;
   }
+  // A camera control prints its one line ("Night vision on for Driveway."); --format json has the fields.
+  if (isCameraChange(result)) return `${result.message}\n`;
   if (result && typeof result === "object") {
     const entries = Object.entries(result as Record<string, unknown>);
     if (!entries.some(([, v]) => isRows(v))) return keyValues(entries, style, now);

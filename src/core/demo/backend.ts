@@ -90,7 +90,7 @@ export interface DemoBackend extends Backend {
   /** Resets to pristine fixtures, then applies the scenario. */
   setScenario(name: ScenarioName): void;
   account(): DemoAccount;
-  /** Spotlight, siren, pan and tilt and SD card state for one camera. */
+  /** Siren, pan and tilt and SD card state for one camera. */
   extras(id: M.CameraId): DemoExtrasView;
 }
 
@@ -242,6 +242,8 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
         const on = bool(value, "Power");
         if (on !== c.on) {
           c.on = on;
+          // A camera that turns off stops its siren too.
+          if (!on) dc.extras.sirenUntil = null;
           dc.stream.since = now();
           dc.stream.state = "live";
           dc.stream.lastError = null;
@@ -265,10 +267,10 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
         c.settings.flipped = bool(value, "Flip");
         return;
       case "spotlight":
-        dc.extras.spotlight = bool(value, "Spotlight");
+        c.settings.spotlight = bool(value, "Spotlight");
         return;
       case "floodlight":
-        dc.extras.floodlight = bool(value, "Floodlight");
+        c.settings.floodlight = bool(value, "Floodlight");
         return;
       case "ptz_tracking":
         dc.extras.tracking = bool(value, "Motion tracking");

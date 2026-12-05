@@ -48,6 +48,8 @@ type Camera = {
     nightVision: "auto" | "on" | "off" | null;
     statusLight: boolean | null;
     flipped: boolean | null;
+    spotlight?: boolean | null;  // absent or null when the brand does not report it
+    floodlight?: boolean | null;
   };
   // offered: the paths stream.path.set can pin it to (none without stream_path)
   path: { preferred: StreamPath | null; override: StreamPath | null; offered?: StreamPath[] };

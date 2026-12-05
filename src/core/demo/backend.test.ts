@@ -114,6 +114,8 @@ describe("demo fixtures", () => {
       ["nightVision", "night_vision"],
       ["statusLight", "status_light"],
       ["flipped", "flip"],
+      ["spotlight", "spotlight"],
+      ["floodlight", "floodlight"],
     ];
     for (const c of await backend.cameras()) {
       expect(c.capabilities.filter((cap) => !backend.capabilities.includes(cap)), c.name).toEqual([]);
@@ -121,14 +123,25 @@ describe("demo fixtures", () => {
       for (const [field, cap] of pairs) expect(c.settings[field] === null, `${c.name} ${field}`).toBe(!c.capabilities.includes(cap));
       const ex = backend.extras(c.id);
       const has = (cap: M.Capability) => c.capabilities.includes(cap);
-      expect(ex.spotlight === null, `${c.name} spotlight`).toBe(!has("spotlight"));
-      expect(ex.floodlight === null, `${c.name} floodlight`).toBe(!has("floodlight"));
       expect(ex.ptz === null, `${c.name} ptz`).toBe(!has("ptz"));
       expect(ex.tracking === null, `${c.name} tracking`).toBe(!has("ptz_tracking"));
       expect(ex.presets.length > 0, `${c.name} presets`).toBe(has("ptz_presets"));
       expect(ex.sd === null, `${c.name} sd`).toBe(!has("sd_card"));
       expect(ex.latestFirmware === null, `${c.name} firmware`).toBe(!has("firmware"));
       expect(c.firmware === null, `${c.name} firmware`).toBe(!has("firmware"));
+    }
+  });
+
+  it("keeps a camera without each capability in every scenario that has cameras", async () => {
+    for (const name of SCENARIO_NAMES) {
+      const backend = createDemoBackend({ scenario: name, slowMs: 0 });
+      if (name === "signed_out") await backend.login({ email: "demo@example.com" });
+      const cams = await backend.cameras();
+      if (name === "empty") {
+        expect(cams).toEqual([]);
+        continue;
+      }
+      for (const cap of CAPABILITIES) expect(cams.some((c) => !c.capabilities.includes(cap)), `${name} ${cap}`).toBe(true);
     }
   });
 
