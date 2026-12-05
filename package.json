@@ -20,7 +20,8 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "cam-ui": "node scripts/cam-ui-dev.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

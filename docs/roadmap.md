@@ -111,7 +111,7 @@ there for every later command test).
 - scope: Port Mesh UI's host. `SecretStore` over `safeStorage` (real keychain only, never plaintext, atomic 0600 writes, one section per brand). One IPC channel for `execute`, plus `commands` and host events (`session.changed`, `demo.changed`). Preload exposes `window.cam.execute/commands/on`. Backend selection: `CAM_UI_DEMO=1` or `--demo` uses demo, otherwise the brand registry (empty in M1). Config paths per OS and `CAM_UI_USER_DATA_DIR`. Window state, minimum size 800 x 520, the custom titlebar insets, and Mesh UI's `web-contents-created` lockdown with only the microphone permission path stubbed (denied in M1). `--cli` argv hands off to `runCli`.
 - done when: host tests cover keychain, `basic_text` and unavailable stores, plaintext and undecryptable files, and per-brand sections; a test proves no IPC payload can carry a `StreamSource` or token field; `pnpm dev:demo` opens the window.
 
-### M1.4 CLI surface ☐
+### M1.4 CLI surface ✅ (#17)
 - after: M1.1
 - docs: architecture/cli-and-mcp.md
 - files: src/cli/index.ts, src/cli/args.ts, src/cli/run.ts, src/cli/format.ts, src/cli/script.ts, src/cli/format.test.ts, test/cli/cli.test.ts, scripts/cam-ui-dev.mjs
