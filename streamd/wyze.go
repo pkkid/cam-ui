@@ -58,7 +58,7 @@ func errorCode(err error) string {
 
 var (
 	wyzeUID   = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
-	wyzeMAC   = regexp.MustCompile(`^([0-9A-Fa-f]{12}|([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2})$`)
+	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`) // as Wyze reports it; go2rtc hashes it as given
 	wyzeModel = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 	wyzeENR   = regexp.MustCompile(`^[!-~]{1,256}$`) // printable ASCII, no spaces
 )
@@ -225,9 +225,9 @@ func (s *Server) startWyze(cam *camera) {
 	cam.bytesPerSec.Store(-1)
 	cam.framesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
-	prev := cam.dialing
-	cam.dialing = make(chan struct{})
-	go s.playWyze(cam, cam.wyze.url(cam.cfg.Quality), cam.cfg.Quality, cam.gen, prev, cam.dialing, cam.stop, cam.done)
+	prev, dialing := s.dialing[cam.cfg.ID], make(chan struct{})
+	s.dialing[cam.cfg.ID] = dialing
+	go s.playWyze(cam, cam.wyze.url(cam.cfg.Quality), cam.cfg.Quality, cam.gen, prev, dialing, cam.stop, cam.done)
 }
 
 // reporter applies a player's status changes in order, each only if the
@@ -263,20 +263,26 @@ func (s *Server) wyzeFailed(cam *camera, report chan<- func(), err error) {
 // playWyze connects to the camera, then feeds its H.264 into the camera's
 // receiver until stop closes or the camera stops sending. The dial cannot
 // be cancelled, so a stop during it returns at once and the dial is closed
-// when it ends. Dials to one camera never overlap: each waits for the one
-// before (prev) and closes dialing once its connection is handed over or
-// closed.
+// when it ends. Connections to one camera never overlap: each dial waits
+// for the one before (prev), and dialing closes once this connection is
+// closed or failed.
 func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-chan struct{}, dialing chan<- struct{}, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	report := s.reporter(cam, gen)
 	defer close(report)
+	dial := *dialWyze.Load()
 	type dialed struct {
 		prod wyzeProducer
 		err  error
 	}
 	ch := make(chan dialed) // unbuffered: the player or the dial owns the producer, never both
 	go func() {
-		defer close(dialing)
+		handed := false // once handed to the player, the player closes dialing
+		defer func() {
+			if !handed {
+				close(dialing)
+			}
+		}()
 		if prev != nil {
 			<-prev // even when stopped, so the next dial waits for the one before
 		}
@@ -285,9 +291,10 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 			return
 		default:
 		}
-		p, err := (*dialWyze.Load())(src)
+		p, err := dial(src)
 		select {
 		case ch <- dialed{p, err}:
+			handed = true
 		case <-stop:
 			if p != nil {
 				_ = p.Stop()
@@ -300,6 +307,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		return
 	case d = <-ch:
 	}
+	defer close(dialing) // runs after every prod.Stop below
 	if d.err != nil {
 		s.wyzeFailed(cam, report, classifyWyze(d.err))
 		return

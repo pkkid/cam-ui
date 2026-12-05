@@ -30,9 +30,6 @@ type camera struct {
 	stop chan struct{} // closes the running player
 	done chan struct{} // closed when that player has returned
 	gen  uint64        // bumped on every halt, so a stale player's report is dropped
-	// dialing is closed when the camera's last Wyze dial has ended, so
-	// dials never overlap. Touched under s.mu.
-	dialing chan struct{}
 
 	// Touched only by the running player; players never overlap.
 	ts           uint32
@@ -48,10 +45,14 @@ type Server struct {
 	mu      sync.RWMutex
 	cameras map[string]*camera
 	order   []string
+	// dialing holds, per camera id, a channel closed once that id's last
+	// Wyze connection is closed or failed, so connections to one camera
+	// never overlap, across restarts and replaced sources alike.
+	dialing map[string]chan struct{}
 }
 
 func NewServer(log *Logger, demoDir string) *Server {
-	return &Server{log: log, demoDir: demoDir, cameras: map[string]*camera{}}
+	return &Server{log: log, demoDir: demoDir, cameras: map[string]*camera{}, dialing: map[string]chan struct{}{}}
 }
 
 var errBadCamera = errors.New("camera needs an id")

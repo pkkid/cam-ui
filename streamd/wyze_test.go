@@ -52,7 +52,7 @@ func TestParseWyzeSource(t *testing.T) {
 	good := []string{
 		wyzeURL("192.168.1.20"),
 		wyzeURL("10.0.0.5:32761"),
-		"WYZE://192.168.1.20/?uid=" + testUID + "&enr=" + url.QueryEscape(testENR) + "&mac=D0:3F:27:A1:B2:C3&dtls=true",
+		"WYZE://192.168.1.20/?uid=" + testUID + "&enr=" + url.QueryEscape(testENR) + "&mac=d03f27a1b2c3&dtls=true",
 		wyzeURL("192.168.1.20", "verbose", "true", "subtype", "sd"), // extras are dropped
 	}
 	for _, src := range good {
@@ -96,6 +96,7 @@ func TestParseWyzeSource(t *testing.T) {
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=nothex&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=A..........B&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=D0:3F:27:A1:B2&dtls=true",
+		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=D0:3F:27:A1:B2:C3&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=" + testMAC + "&model=a/b&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=" + testMAC + "&dtls=true&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=%zz&mac=" + testMAC + "&dtls=true",
@@ -547,6 +548,11 @@ func TestWyzeDialsDoNotOverlap(t *testing.T) {
 		}
 	}
 	h.post("/cameras/w/restart", "application/json", "")
+	// A new source for the same id, then the camera dropped and added back.
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.8"), Quality: "hd"}}})
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{}})
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.9"), Quality: "hd"}}})
+	h.eventually(func() bool { return strings.Count(h.stderr.String(), `"event":"cameras"`) == 4 })
 	h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "offline" })
 	mu.Lock()
 	defer mu.Unlock()
@@ -572,3 +578,4 @@ func TestRefusedCameraQualityChange(t *testing.T) {
 		t.Errorf("bad: %+v %+v", c, c.LastError)
 	}
 }
+
