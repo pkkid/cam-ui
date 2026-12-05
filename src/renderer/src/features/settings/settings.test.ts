@@ -58,10 +58,12 @@ describe("Settings page", () => {
     expect(titles).toEqual(expect.arrayContaining(["Appearance", "Wall", "Cameras", "Camera account", "Command line and agents", "Keyboard shortcuts", "About"]));
   });
 
-  it("writes app settings only through app.* commands, and never with a brand check", () => {
+  it("writes app settings only through app.* and the stream choices, and never with a brand check", () => {
     for (const f of sources) {
       const text = source(f);
-      for (const m of text.matchAll(/(?:execute|useSettingsWrite|useCommand)(?:<[^>]*>)?\("([a-z_.]+)"/g)) expect(`${f}: ${m[1]}`).toMatch(/: app\./);
+      for (const m of text.matchAll(/(?:execute|useSettingsWrite|useCommand)(?:<[^>]*>)?\("([a-z_.]+)"/g)) {
+        expect(`${f}: ${m[1]}`).toMatch(/: (app\.|stream\.path\.set$|stream\.restart$)/);
+      }
       expect(text).not.toMatch(/brand\s*===|\.brand\s*==/);
       expect(text).not.toMatch(/window\.cam\b/);
     }

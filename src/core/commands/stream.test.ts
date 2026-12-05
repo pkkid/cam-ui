@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createDemoBackend, DEMO_IDS } from "../demo";
-import { CAMERA_STATES, type StreamStatus } from "../model";
+import { RECONNECT_MS } from "../demo/streams";
+import { memorySettings } from "../engine";
+import { CAMERA_STATES, type CameraView, type StreamStatus } from "../model";
 import { noStreams } from "../streams";
+import { MAX_OFFER } from "./stream";
 import { demoEngine, runErr, runOk } from "./testkit";
 
 describe("stream.status", () => {
@@ -37,5 +40,128 @@ describe("stream.status", () => {
     expect((await runErr("stream.status", { camera: "Attic" })).code).toBe("bad_params");
     expect((await runErr("stream.status", { camera: 7 })).code).toBe("bad_params");
     expect((await runErr("stream.status", { path: "tutk" })).code).toBe("bad_params");
+  });
+});
+
+describe("stream.connect", () => {
+  it("is for the window only", async () => {
+    const ids = demoEngine({ surface: "cli" })
+      .commands()
+      .map((c) => c.id);
+    expect(ids).not.toContain("stream.connect");
+  });
+
+  it("hands the offer to the stream server and returns its answer", async () => {
+    const seen: [string, string][] = [];
+    const streams = { ...noStreams, connect: async (camera: string, offer: string) => (seen.push([camera, offer]), "v=0 answer") };
+    expect(await runOk("stream.connect", { camera: "Driveway", offer: "v=0 offer" }, demoEngine({ streams }))).toEqual({ answer: "v=0 answer" });
+    expect(seen).toEqual([[DEMO_IDS.driveway, "v=0 offer"]]);
+  });
+
+  it("passes the stream server's error through", async () => {
+    // The demo has no video until the demo clips land: stream_error, never a throw.
+    expect((await runErr("stream.connect", { camera: "Driveway", offer: "v=0" })).code).toBe("stream_error");
+    expect((await runErr("stream.connect", { camera: "Garage", offer: "v=0" })).code).toBe("camera_offline");
+  });
+
+  it("answers bad_params for a missing, empty or huge offer", async () => {
+    expect((await runErr("stream.connect", { camera: "Driveway" })).code).toBe("bad_params");
+    expect((await runErr("stream.connect", { camera: "Driveway", offer: " " })).code).toBe("bad_params");
+    expect((await runErr("stream.connect", { camera: "Driveway", offer: "x".repeat(MAX_OFFER + 1) })).code).toBe("bad_params");
+    expect((await runErr("stream.connect", { camera: "Attic", offer: "v=0" })).code).toBe("bad_params");
+  });
+});
+
+describe("stream.restart", () => {
+  it("reconnects one camera's stream: connecting, then live again", async () => {
+    let t = Date.parse("2026-12-04T12:00:00Z");
+    const backend = createDemoBackend({ clock: () => t });
+    const engine = demoEngine({ backend });
+    expect(await runOk("stream.restart", { camera: "Driveway" }, engine)).toEqual({ camera: DEMO_IDS.driveway });
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.state).toBe("connecting");
+    t += RECONNECT_MS + 1;
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.state).toBe("live");
+  });
+
+  it("works on the video-only camera and fails on an offline one", async () => {
+    expect(await runOk("stream.restart", { camera: "Shed" })).toEqual({ camera: DEMO_IDS.shed });
+    expect((await runErr("stream.restart", { camera: "Garage" })).code).toBe("camera_offline");
+  });
+
+  it("answers bad_params without a known camera", async () => {
+    expect((await runErr("stream.restart", {})).code).toBe("bad_params");
+    expect((await runErr("stream.restart", { camera: "Attic" })).code).toBe("bad_params");
+  });
+});
+
+describe("stream.quality.set", () => {
+  it("switches the stream to SD, which stream.status reports, and keeps it in settings", async () => {
+    const settings = memorySettings();
+    const engine = demoEngine({ settings });
+    const hd = (await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0];
+    expect(await runOk("stream.quality.set", { camera: "Driveway", quality: "sd" }, engine)).toEqual({ camera: DEMO_IDS.driveway, quality: "sd" });
+    const sd = (await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0];
+    expect(sd?.height).toBeLessThan(hd?.height ?? 0);
+    expect((await settings.get()).cameras[DEMO_IDS.driveway]).toEqual({ quality: "sd" });
+    await runOk("stream.quality.set", { camera: "Driveway", quality: "hd" }, engine);
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height).toBe(hd?.height);
+  });
+
+  it("keeps the camera's other prefs", async () => {
+    const settings = memorySettings({ groups: ["Outside"], cameras: { [DEMO_IDS.driveway]: { group: "Outside", path: "webrtc" } } });
+    await runOk("stream.quality.set", { camera: "Driveway", quality: "sd" }, demoEngine({ settings }));
+    expect((await settings.get()).cameras[DEMO_IDS.driveway]).toEqual({ group: "Outside", path: "webrtc", quality: "sd" });
+  });
+
+  it("answers not_supported on the video-only camera, saving nothing", async () => {
+    const settings = memorySettings();
+    const err = await runErr("stream.quality.set", { camera: "Shed", quality: "sd" }, demoEngine({ settings }));
+    expect(err).toMatchObject({ code: "not_supported", detail: { capability: "quality" } });
+    expect((await settings.get()).cameras).toEqual({});
+  });
+
+  it("saves nothing when the stream server refuses", async () => {
+    const settings = memorySettings();
+    expect((await runErr("stream.quality.set", { camera: "Garage", quality: "sd" }, demoEngine({ settings }))).code).toBe("camera_offline");
+    expect((await settings.get()).cameras).toEqual({});
+  });
+
+  it("answers bad_params for a bad quality or camera", async () => {
+    expect((await runErr("stream.quality.set", { camera: "Driveway", quality: "4k" })).code).toBe("bad_params");
+    expect((await runErr("stream.quality.set", { camera: "Driveway" })).code).toBe("bad_params");
+    expect((await runErr("stream.quality.set", { camera: "Attic", quality: "sd" })).code).toBe("bad_params");
+  });
+});
+
+describe("stream.path.set", () => {
+  it("pins a path the brand offers, which camera.get shows, and auto clears it", async () => {
+    const settings = memorySettings();
+    const engine = demoEngine({ settings });
+    expect(await runOk("stream.path.set", { camera: "Driveway", path: "WebRTC" }, engine)).toEqual({ camera: DEMO_IDS.driveway, path: "webrtc" });
+    expect((await settings.get()).cameras[DEMO_IDS.driveway]?.path).toBe("webrtc");
+    expect((await runOk<CameraView>("camera.get", { camera: "Driveway" }, engine)).path.override).toBe("webrtc");
+    expect(await runOk("stream.path.set", { camera: "Driveway", path: "auto" }, engine)).toEqual({ camera: DEMO_IDS.driveway, path: null });
+    expect((await runOk<CameraView>("camera.get", { camera: "Driveway" }, engine)).path.override).toBeNull();
+  });
+
+  it("answers bad_params for a path the brand does not offer, saving nothing", async () => {
+    const settings = memorySettings();
+    const err = await runErr("stream.path.set", { camera: "Driveway", path: "rtsp" }, demoEngine({ settings }));
+    expect(err.code).toBe("bad_params");
+    expect(err.message).toContain("auto, tutk, webrtc");
+    expect((await settings.get()).cameras).toEqual({});
+    expect((await runErr("stream.path.set", { camera: "Driveway", path: "" })).code).toBe("bad_params");
+    expect((await runErr("stream.path.set", { camera: "Driveway" })).code).toBe("bad_params");
+    expect((await runErr("stream.path.set", { camera: "Attic", path: "auto" })).code).toBe("bad_params");
+  });
+
+  it("lists the paths a camera offers in camera.list", async () => {
+    const list = await runOk<CameraView[]>("camera.list");
+    expect(list.find((c) => c.id === DEMO_IDS.driveway)?.path.offered).toEqual(["tutk", "webrtc"]);
+    expect(list.find((c) => c.id === DEMO_IDS.shed)?.path.offered).toEqual([]);
+  });
+
+  it("answers not_supported on the video-only camera", async () => {
+    expect(await runErr("stream.path.set", { camera: "Shed", path: "auto" })).toMatchObject({ code: "not_supported", detail: { capability: "stream_path" } });
   });
 });

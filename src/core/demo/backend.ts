@@ -21,6 +21,14 @@ import { sceneSvg } from "./scenes";
 
 export const DEMO_BRAND = "demo";
 
+/** The stream paths a demo camera with `stream_path` offers: Wyze's, as the demo imitates Wyze. */
+export const DEMO_PATHS: readonly M.StreamPath[] = ["tutk", "webrtc"];
+
+const withOfferedPaths = (c: M.Camera): M.Camera => ({
+  ...c,
+  path: { ...c.path, offered: c.capabilities.includes("stream_path") ? [...DEMO_PATHS] : [] },
+});
+
 /** The `slow` scenario's delay per read and write. */
 export const SLOW_MS = 1_500;
 /** How long the siren sounds before it stops by itself, as Wyze's does. */
@@ -341,7 +349,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       await gate();
       requireSignedIn();
       catchUp();
-      return clone(fx.cameras.map((dc) => dc.camera));
+      return clone(fx.cameras.map((dc) => withOfferedPaths(dc.camera)));
     },
     sources: async () => {
       requireSignedIn();

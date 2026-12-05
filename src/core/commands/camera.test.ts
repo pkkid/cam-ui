@@ -88,10 +88,10 @@ describe("camera.get", () => {
 
 describe("needs", () => {
   it("answers not_supported on the video-only camera for a command that needs a capability it lacks", async () => {
-    // A test-only stand-in for stream.quality.set (needs quality) until it lands in M2.
+    // A test-only command that needs quality, so the check is the engine's, not stream.quality.set's.
     let ran = false;
     const quality = defineCommand({
-      id: "stream.quality.set",
+      id: "test.quality.set",
       label: "Stream quality",
       params: z.object({ camera: cameraParam, quality: z.enum(["hd", "sd"]) }),
       effect: "write",
@@ -102,9 +102,9 @@ describe("needs", () => {
       },
     });
     const engine = demoEngine({ commands: [...allCommands(), quality] });
-    const res = await run("stream.quality.set", { camera: "Shed", quality: "sd" }, engine);
+    const res = await run("test.quality.set", { camera: "Shed", quality: "sd" }, engine);
     expect(res).toMatchObject({ ok: false, error: { code: "not_supported", detail: { capability: "quality" } } });
     expect(ran).toBe(false);
-    expect(await run("stream.quality.set", { camera: "Front door", quality: "sd" }, engine)).toEqual({ ok: true, result: null });
+    expect(await run("test.quality.set", { camera: "Front door", quality: "sd" }, engine)).toEqual({ ok: true, result: null });
   });
 });
