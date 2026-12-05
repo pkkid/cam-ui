@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DEVICES, type FakeAccount, PLAIN } from "../../../../test/fake-wyze/fixtures";
+import { DEVICES, type FakeAccount, type FakeDevice, PLAIN } from "../../../../test/fake-wyze/fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { Backend, BrandSecrets } from "../../backend";
 import { BackendError } from "../../errors";
@@ -18,7 +18,7 @@ import { hashPassword, WyzeClient } from "./client";
 import { RUN_ACTION_PATH, SET_PROPERTY_PATH, SETTINGS_TTL_MS } from "./controls";
 import { RateLimiter } from "./limiter";
 import { isSupportedModel } from "./models";
-import { type ControlSpec, modelControls } from "./properties";
+import { type ControlSpec, modelControls, WYZE_PROPERTY_MAP } from "./properties";
 
 let wyze: FakeWyze;
 let now: number;
@@ -90,17 +90,26 @@ async function apply(b: Backend, id: M.CameraId, capability: M.Capability, on: b
   return b.setProperty?.(id, capability as M.CameraProperty, on);
 }
 
-const playable = DEVICES.filter((d) => d.product_type === "Camera" && isSupportedModel(d.product_model) && d.conn_state === 1);
+/** The fake's devices plus the two mapped models it lacks (Pan Pro, Outdoor v2), cloned from the Hallway camera. */
+const hallway = DEVICES.find((d) => d.mac === "02AA00000003") as FakeDevice;
+const EXTRA: FakeDevice[] = [
+  { ...structuredClone(hallway), mac: "02AA000000F1", nickname: "Pan Pro", product_model: "HL_PANP" },
+  { ...structuredClone(hallway), mac: "02AA000000F2", nickname: "Yard", product_model: "HL_WCO2" },
+];
+const ALL_DEVICES = [...DEVICES, ...EXTRA];
+const playable = ALL_DEVICES.filter((d) => d.product_type === "Camera" && isSupportedModel(d.product_model) && d.conn_state === 1);
 
 describe("Wyze controls", () => {
   it("writes each property and action of every model the fake has, as the map says, and reads it back", async () => {
     // Many writes in one test: budgets above Wyze's 30 a minute (the limiter has its own tests).
     await wyze.close();
-    wyze = await startFakeWyze({ clock, budget: 5000 });
+    const account = { ...PLAIN, devices: ALL_DEVICES.map((d) => d.mac) };
+    wyze = await startFakeWyze({ clock, budget: 5000, devices: ALL_DEVICES, accounts: [account] });
     const { backend } = await signedIn(PLAIN, 1000);
     const b = backend();
     await b.cameras();
     let tested = 0;
+    const models = new Set<string>();
     for (const d of playable) {
       const id = cameraId(d.mac);
       for (const [cap, spec] of Object.entries(modelControls(d.product_model)) as [M.Capability, ControlSpec][]) {
@@ -119,17 +128,22 @@ describe("Wyze controls", () => {
           // The fake applied it, and both this backend (cache) and a new one (Wyze) read it back.
           if (spec.read) expect(wyze.propertiesOf(d.mac)[spec.read.pid], `${d.product_model} ${cap}`).toBe(on ? spec.read.on : spec.read.off);
           if (READABLE.has(cap)) {
-            const before = wyze.count(PATHS.deviceInfo);
-            expect(readBack((await b.cameras()).find((c) => c.id === id), cap), `${d.product_model} ${cap} cached`).toBe(on);
-            expect(wyze.count(PATHS.deviceInfo)).toBe(before);
+            // The write dropped this camera's cached settings: the same backend asks Wyze again.
+            const asked = () => wyze.requests.filter((r) => r.path === PATHS.deviceInfo && r.body.device_mac === d.mac).length;
+            const before = asked();
+            expect(readBack((await b.cameras()).find((c) => c.id === id), cap), `${d.product_model} ${cap} same backend`).toBe(on);
+            expect(asked()).toBe(before + 1);
             expect(readBack((await backend().cameras()).find((c) => c.id === id), cap), `${d.product_model} ${cap} fresh`).toBe(on);
           }
           tested++;
+          models.add(d.product_model);
         }
       }
     }
     expect(wyze.actions[DEVICES[1]?.mac ?? ""]).toContain("siren_on");
     expect(tested).toBeGreaterThan(40);
+    // Every model in the property map was exercised.
+    expect([...models].sort()).toEqual(Object.keys(WYZE_PROPERTY_MAP).sort());
   });
 
   it("sends nothing for a control the model has no map entry for", async () => {
@@ -227,6 +241,12 @@ describe("Wyze controls", () => {
       expect(c.settings.flipped).toBeNull();
     }
     expect(cams.find((c) => c.name === "Office")?.on).toBe(false);
+
+    // Power comes from the list's power_switch, read fresh every time, not the cached P3.
+    const hall = wyze.devicesOf(PLAIN.email).find((d) => d.mac === "02AA00000003") as FakeDevice;
+    hall.device_params.power_switch = 2;
+    expect((await b.cameras()).find((c) => c.name === "Hallway")?.on).toBe(false);
+    hall.device_params.power_switch = 1;
 
     await b.cameras();
     expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);

@@ -66,16 +66,17 @@ shapes.
 | `POST /app/v2/device/get_device_Info` | query | **Checked 2026-12-05.** One device's details: P2P keys (`p2p_id`, `enr`, `ip`, `dtls`) and `property_list`. Its own `sc`/`sv`. Cam UI's source of keys the list lacks |
 | `POST /app/v2/device/get_iotc_info` | query | **Checked 2026-12-05: answered a gateway error** (above). Tried first for keys the list lacks; on any refusal Cam UI asks `get_device_Info` |
 | `POST /app/v2/device/set_property` | write | **Not captured (writes are never run by agents).** From wyzeapy: `device_mac`, `device_model`, `pid`, `pvalue` (a string), plus the common fields. Ids per model in `wyze/properties.ts` (table below). Sent as a write: one at a time, never retried |
-| `POST /app/v2/auto/run_action` | write or disruptive | **Not captured (writes are never run by agents).** From wyze-sdk and wyzeapy: `provider_key` (the product model), `instance_id` (the MAC), `action_key`, `action_params` `{}`, `custom_string` `""`. Keys Cam UI sends: `power_on`, `power_off`, `restart` (wyze-sdk, wyzeapy), `siren_on`, `siren_off` (wyzeapy). wyzeapy sends `floodlight_on`/`off` only for a model Cam UI does not list, and spotlights only through a newer device-management API for models Cam UI does not play, so neither is used. Never retried |
+| `POST /app/v2/auto/run_action` | write or disruptive | **Not captured (writes are never run by agents).** From wyze-sdk and wyzeapy: `provider_key` (the product model), `instance_id` (the MAC), `action_key`, `action_params` `{}`, `custom_string` `""`. Keys Cam UI sends: `power_on`, `power_off` (wyze-sdk, wyzeapy), `restart` (wyze-sdk's camera models), `siren_on`, `siren_off` (wyzeapy). wyzeapy sends `floodlight_on`/`off` only for a model Cam UI does not list, and spotlights only through a newer device-management API for models Cam UI does not play, so neither is used. Never retried |
 
 ### Property ids
 
 What Cam UI reads and writes, per model in `src/core/brands/wyze/properties.ts`
 (the only place ids appear). Sources: wyze-sdk (Unlicense) and wyzeapy,
 read for facts only. A model gets a control only from an entry there:
-generic controls (power, restart, notifications, motion detection) for
-every played model the clients cover, hardware controls (siren,
-floodlight) only for models the capture or a client names.
+power, notifications and motion detection for every played model
+(wyzeapy sends them for any camera on its legacy path; doorbells get no
+power), restart only for wyze-sdk's camera models, hardware controls
+(siren, floodlight) only for models the capture or a client names.
 `properties.test.ts` holds the captured models to the captured ids.
 
 | Property | Id | Values | Route | Source |

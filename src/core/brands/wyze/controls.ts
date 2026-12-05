@@ -4,8 +4,9 @@
  * `pvalue`) or `run_action` (`action_key`) as properties.ts maps them, as
  * `write` requests: one at a time and never retried (client.ts). Settings
  * come from `get_device_Info`'s `property_list`, one query per camera inside
- * the client's limiter, cached for `SETTINGS_TTL_MS` and updated in place
- * after a write Wyze accepted. Neither endpoint was captured: writes are
+ * the client's limiter, cached for `SETTINGS_TTL_MS` and dropped after any
+ * write, so the next list reads what Wyze applied. `on` stays the list's
+ * `power_switch`, which every list reads fresh. Neither endpoint was captured: writes are
  * never run by agents. See docs/wyze-api/endpoints.md#devices.
  */
 
@@ -36,7 +37,7 @@ const PROPERTY_CAPABILITY: Partial<Record<M.CameraProperty, M.Capability>> = {
 export type WyzeControls = {
   setProperty(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction(id: M.CameraId, action: M.CameraAction): Promise<void>;
-  /** Fills `settings` (and `on`) of the listed cameras from their properties. */
+  /** Fills `settings` of the listed cameras from their properties. */
   withSettings(cameras: M.Camera[]): Promise<M.Camera[]>;
 };
 
@@ -64,7 +65,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
     return s;
   };
 
-  /** Runs the write; on success records the new state in the cache, on failure drops the cached state. */
+  /** Runs the write, then drops the cached settings whatever the outcome: the next list asks Wyze. */
   const write = async (id: M.CameraId, c: WyzeConnection, s: ControlSpec, on: boolean): Promise<void> => {
     const client = await ctx.client();
     try {
@@ -81,12 +82,9 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
           body: { provider_key: c.model, instance_id: c.mac, action_key: key, action_params: {}, custom_string: "" },
         });
       }
-    } catch (err) {
+    } finally {
       cache.delete(id);
-      throw err;
     }
-    const cached = cache.get(id);
-    if (cached && s.read) cached.props[s.read.pid] = on ? s.read.on : s.read.off;
   };
 
   const bool = (value: unknown, label: string): boolean => {
@@ -151,10 +149,8 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
         out.push(camera);
         continue;
       }
-      const power = readBool(props, controls.power?.read);
       out.push({
         ...camera,
-        on: power ?? camera.on,
         settings: {
           ...camera.settings,
           motionDetection: readBool(props, controls.motion_detection?.read),

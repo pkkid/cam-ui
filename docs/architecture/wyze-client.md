@@ -63,9 +63,10 @@ checked against the live API by us yet.
 - **The property map** (`wyze/properties.ts`): per model, each control
   Cam UI offers, its route and where it reads back, with its source. A
   model gets a capability only from an entry there, so nothing is guessed;
-  commands never use raw ids. Today: power, restart, notifications and
-  motion detection on played models, the siren on `HL_CAM4` and
-  `WYZE_CAKP2JFUS`, the floodlight on `HL_CFL2`.
+  commands never use raw ids. Today: power, notifications and motion
+  detection on played models (doorbells: no power), restart on wyze-sdk's
+  camera models, the siren on `HL_CAM4` and `WYZE_CAKP2JFUS`, the
+  floodlight on `HL_CFL2`.
 - **Properties** (`set_property`, `pid` and `pvalue`): notifications,
   motion detection, floodlight.
 - **Actions** (`run_action`): power on and off, restart, siren on and off.
@@ -74,11 +75,11 @@ checked against the live API by us yet.
   over the camera session (when both exist, prefer the local path and keep
   the cloud one as the fallback).
 - Writes go one at a time and are never retried; a refusal is
-  `brand_error`. Settings (`Camera.settings`, `on`) come from each
-  camera's `get_device_Info` `property_list`, one query per camera inside
-  the limiter, cached for 10 minutes and updated in place after a write
-  Wyze accepted (dropped after one it refused). A refused or limited read
-  leaves settings unknown; the list still answers.
+  `brand_error`. Settings (`Camera.settings`) come from each camera's
+  `get_device_Info` `property_list`, one query per camera inside the
+  limiter, cached for 10 minutes and dropped after any write, so the next
+  list reads what Wyze applied. `on` stays the list's `power_switch`. A
+  refused or limited read leaves settings unknown; the list still answers.
 - **Pan and tilt** go through the stream server (local K-commands), not
   the cloud.
 

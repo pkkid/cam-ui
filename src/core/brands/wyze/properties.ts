@@ -9,17 +9,20 @@
  * for facts only, no code taken) and the read-only capture of 2026-12-05
  * (`test/fixtures/wyze/`, `HL_CAM4` and `WYZE_CAKP2JFUS`):
  *
- * - wyze-sdk (Unlicense): `run_action` `power_on`, `power_off`, `restart`;
- *   `P3` power, `P1047` motion recording.
+ * - wyze-sdk (Unlicense): `run_action` `power_on`, `power_off`, `restart`
+ *   for its camera models (`WYZEC1-JZ`, `WYZE_CAKP2JFUS`, `WYZECP1_JEF`,
+ *   `WYZEDB3`, `HL_CAM4` among those Cam UI plays); `P3` power, `P1047`
+ *   motion recording.
  * - wyzeapy: `P1` notifications, `P3` power, `P1047` and `P1001` motion
  *   detection (set together), `P1049` siren, `P1056` floodlight (`1` on,
  *   `2` off); `run_action` `power_on`/`power_off`, `siren_on`/`siren_off`.
  *   Its "legacy" path (every model Cam UI plays) uses these for all models
  *   except the outdoor cam's motion (`P1029`, not mapped).
  *
- * Generic controls (power, restart, notifications, motion detection) go to
- * every played model the clients cover. Hardware controls (siren,
- * floodlight) go only to models the capture or a client names. Night
+ * Power, notifications and motion detection go to every played model:
+ * wyzeapy sends them for any camera on its legacy path. Restart goes only
+ * to wyze-sdk's camera models. Hardware controls (siren, floodlight) go
+ * only to models the capture or a client names. Night
  * vision, status light, flip and spotlight have no cloud route in either
  * client for these models, so no model gets them here (M4 may add local
  * K-commands). See docs/wyze-api/endpoints.md#property-ids.
@@ -45,7 +48,7 @@ const POWER: ControlSpec = {
   read: { pid: "P3", on: "1", off: "0" },
   source: "wyze-sdk, wyzeapy; P3 captured on HL_CAM4 and WYZE_CAKP2JFUS",
 };
-const RESTART: ControlSpec = { via: "action", on: "restart", source: "wyze-sdk" };
+const RESTART: ControlSpec = { via: "action", on: "restart", source: "wyze-sdk (its camera models)" };
 const NOTIFICATIONS: ControlSpec = {
   via: "property",
   pids: ["P1"],
@@ -78,24 +81,26 @@ const FLOODLIGHT: ControlSpec = {
   source: "wyzeapy (floodlight cameras on its legacy path)",
 };
 
-const CAMERA: ModelControls = { power: POWER, restart: RESTART, notifications: NOTIFICATIONS, motion_detection: MOTION };
+const CAMERA: ModelControls = { power: POWER, notifications: NOTIFICATIONS, motion_detection: MOTION };
+/** wyze-sdk's camera models also restart. */
+const SDK_CAMERA: ModelControls = { ...CAMERA, restart: RESTART };
 /** Doorbells: no power control until a doorbell capture shows `P3` (turning off a doorbell stops it ringing). */
-const DOORBELL: ModelControls = { restart: RESTART, notifications: NOTIFICATIONS, motion_detection: MOTION };
+const DOORBELL: ModelControls = { notifications: NOTIFICATIONS, motion_detection: MOTION };
 
 /** By `product_model`; only models Cam UI plays (models.ts `path` set). A model missing here gets no controls. */
 export const WYZE_PROPERTY_MAP: Readonly<Record<string, ModelControls>> = {
-  "WYZEC1-JZ": CAMERA,
-  WYZE_CAKP2JFUS: { ...CAMERA, siren: SIREN },
+  "WYZEC1-JZ": SDK_CAMERA,
+  WYZE_CAKP2JFUS: { ...SDK_CAMERA, siren: SIREN },
   HL_CAM3P: CAMERA,
-  HL_CAM4: { ...CAMERA, siren: SIREN },
-  WYZECP1_JEF: CAMERA,
+  HL_CAM4: { ...SDK_CAMERA, siren: SIREN },
+  WYZECP1_JEF: SDK_CAMERA,
   HL_PAN2: CAMERA,
   HL_PAN3: CAMERA,
   HL_PANP: CAMERA,
   // Its motion detection is P1029 through set_property_list (wyzeapy): not mapped.
-  HL_WCO2: { power: POWER, restart: RESTART, notifications: NOTIFICATIONS },
+  HL_WCO2: { power: POWER, notifications: NOTIFICATIONS },
   HL_CFL2: { ...CAMERA, floodlight: FLOODLIGHT },
-  WYZEDB3: DOORBELL,
+  WYZEDB3: { ...DOORBELL, restart: RESTART },
   HL_DB2: DOORBELL,
 };
 
