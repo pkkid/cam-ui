@@ -1,0 +1,62 @@
+# Wall
+
+Mockup: [01-wall](../../mockups/01-wall.html). Route `#/`, the home view.
+
+Every camera live on one screen. This view is the reason the app exists, so
+it gets the whole window: no hero, no sections, no 1000px column.
+
+## Topbar
+
+- Crumb "Cameras", subtitle from live data: "6 cameras · 4 live, 1
+  offline, 1 off", "4 of 6 cameras · Outside".
+- **Group** dropdown (`tool` size): All cameras, then the user's groups
+  ("Outside", "Inside"), each with its count, then "Edit groups…" (opens
+  Settings at Cameras). View state.
+- **Layout** dropdown: Auto, 1 x 1, 2 x 2, 3 x 3, 4 x 4, 1 + 5 (one large
+  tile and five small), 1 + 7. View state, remembered per group.
+
+## Grid
+
+- Tiles are 16:9 and the grid fits the window: Auto picks the column count
+  that shows every camera in the group at the largest size without
+  scrolling. Fixed layouts that hold fewer tiles than the group scroll
+  vertically, a row at a time.
+- 12px gutter around the grid, 8px between tiles. Tiles have the card
+  radius (12px) and a 1px `border-border/60` edge; the video fills them
+  edge to edge (`object-fit: cover`, letterboxed in "1 x 1").
+- Order comes from Settings, Cameras (`app.cameras.set {order}`). Drag a
+  tile onto another to swap them (runs the same command).
+- Hidden cameras (`hidden: true`) never appear on the wall but stay in the
+  palette and on Camera.
+
+## Tile
+
+- **Name label**, bottom left: a small chip on `bg-background/72` with a
+  backdrop blur, status dot then the name ("Front door"), plus the word "Motion" in
+  the warning colour (the dot turns warning too) for 30s after a motion event. No gradient scrim.
+- **Hover tools**, top right, appear on hover and focus (opacity only), as
+  chips on the same translucent surface: Mute or unmute, Snapshot,
+  Spotlight (when the camera has one, shows on or off), Open. Nothing
+  disruptive lives on a tile; the siren and power are on Camera.
+- **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
+  `text-2xs` mono, so a slow tile explains itself.
+- Audio is muted on every tile by default. Unmuting one tile mutes the rest.
+- Double-click or `Enter` opens Camera. Right-click opens the tile menu:
+  Open, Snapshot, Reconnect, Mute, Hide from wall, Move to group.
+- States (Connecting, Reconnecting, Offline, Camera off, Not supported) as
+  in [../overview.md#camera-states](../overview.md#camera-states).
+
+## Full screen
+
+`F11` makes the window full screen and hides the topbar after 3s with no
+pointer movement; moving the pointer brings it back. The grid uses the
+freed height. A wall left running this way is the "kiosk" use.
+
+## Performance
+
+- Tiles under about 480px wide ask for SD by default, larger ones HD
+  (`stream.quality.set` overrides per camera).
+- A tile scrolled out of view, or in a hidden window for 30s, stops its
+  stream and keeps its last frame.
+- Decoding is the browser's (hardware where available). The stream server
+  never transcodes.

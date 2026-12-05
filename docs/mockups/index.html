@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cam UI mockups</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  body { overflow-y: auto; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 40px 32px 64px; }
+  .masthead { border-radius: 22px; border: 1px solid var(--border); padding: 34px 36px; background: var(--card); }
+  .masthead h1 { margin: 14px 0 6px; font-size: 34px; letter-spacing: -0.03em; }
+  .groups { display: flex; flex-direction: column; gap: 34px; margin-top: 34px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+  .shot { display: block; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--card); transition: background-color .15s; }
+  .shot:hover { background: var(--card-2); }
+  .frame { position: relative; height: 200px; overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .frame iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 960px; border: 0; transform: scale(var(--s, 0.24)); transform-origin: 0 0; pointer-events: none; }
+  .meta { padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 5px; background: var(--card-2); color: var(--muted); }
+</style>
+</head>
+<body data-bare>
+<div id="page" class="wrap">
+  <div class="masthead">
+    <div class="row-12"><span id="logo"></span><span class="tag">Mockups · Dec 2026</span></div>
+    <h1>Cam UI</h1>
+    <div class="muted" style="max-width:720px">A desktop wall for every Wyze camera on your account. Static mockups of every view, built on the T3 Code look
+      that Mesh UI uses: quiet surfaces, one topbar and no sidebar, video first. Every action shown here is a command the CLI and agents can run too.
+      Scenes and data are invented.</div>
+    <div class="row gap-8 mt-16">
+      <a class="btn primary" href="01-wall.html"><i data-lucide="layout-grid"></i>Open the wall</a>
+      <a class="btn" href="?theme=light"><i data-lucide="sun"></i>Light theme</a>
+      <a class="btn" href="?theme=dark"><i data-lucide="moon"></i>Dark theme</a>
+    </div>
+  </div>
+  <div class="groups" id="groups"></div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+const PAGES = [
+  { group: "Views", items: [
+    ["01-wall.html", "Wall", "Every camera live on one screen, Auto layout, tile states and hover tools", "layout-grid"],
+    ["02-camera.html", "Camera", "One camera large: control bar, today strip, controls, pan and tilt, details, actions", "cctv"],
+    ["03-events.html", "Events", "Events per hour, filters, list by day and the clip player", "bell"],
+    ["04-settings.html", "Settings", "Appearance, wall, cameras, Wyze account, CLI and agents, shortcuts, about", "settings"],
+  ]},
+  { group: "Flows and overlays", items: [
+    ["05-sign-in.html", "Sign in", "Wyze account, API key, verification code, cameras found", "log-in"],
+    ["06-command-palette.html", "Command palette", "Everything is a command: UI, CLI, MCP", "command"],
+    ["07-confirms.html", "Confirms", "Disruptive and destructive confirm dialogs", "triangle-alert"],
+  ]},
+];
+CU.ready(() => {
+  document.getElementById("logo").innerHTML = CU.appIcon(30);
+  const theme = document.documentElement.dataset.theme;
+  document.getElementById("groups").innerHTML = PAGES.map((grp) => `
+    <section class="section"><div class="section-h"><div><h2>${grp.group}</h2><div class="sub">${grp.items.length} views</div></div></div>
+      <div class="cards">${grp.items.map(([f, t, d, ic]) => `
+        <a class="shot" href="${f}">
+          <div class="frame"><iframe loading="lazy" src="${f}?theme=${theme}" tabindex="-1"></iframe></div>
+          <div class="meta"><div class="ico sm"><i data-lucide="${ic}"></i></div>
+            <div class="grow"><div class="sm m">${t}</div><div class="xs muted">${d}</div></div>
+            <span class="xxs muted-2 mono">${f.slice(0, 2)}</span></div>
+        </a>`).join("")}</div></section>`).join("");
+  const fit = () => document.querySelectorAll(".frame").forEach((fr) => fr.style.setProperty("--s", fr.clientWidth / 1440));
+  fit(); addEventListener("resize", fit);
+});
+</script>
+</body>
+</html>

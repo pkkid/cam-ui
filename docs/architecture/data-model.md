@@ -1,0 +1,89 @@
+# Data model
+
+Cam UI's own types, in `src/core/model.ts`. Commands return these, never raw
+responses from a brand's API. They are the same for every brand
+([brands.md](brands.md)); what differs is which capabilities a camera has
+and which values are `null`. Field mappings from Wyze are filled in as the
+client is built and checked against redacted captures.
+
+```ts
+type BrandId = string; // "wyze", "demo", later "rtsp", ...
+
+// "<brand>:<the brand's own id>", e.g. "wyze:2CAA8E000000" (Wyze's MAC,
+// uppercase, no separators). Stable across restarts and renames.
+type CameraId = string;
+
+// What a camera can do beyond live video, which every camera has.
+// Every camera-scoped command names the one it needs (commands.md).
+type Capability =
+  | "quality" | "talk" | "snapshot" | "stream_path"
+  | "rename" | "power" | "restart" | "firmware"
+  | "motion_detection" | "notifications" | "night_vision" | "status_light" | "flip"
+  | "spotlight" | "floodlight" | "siren"
+  | "ptz" | "ptz_presets" | "ptz_tracking"
+  | "sd_card" | "events" | "event_clips" | "event_delete";
+
+type CameraState =
+  | "live" | "connecting" | "reconnecting"
+  | "off" | "offline" | "needs_cloud" | "unsupported";
+
+// Brand-defined stream path names; Wyze uses "tutk" and "webrtc".
+type StreamPath = string;
+
+type Camera = {
+  id: CameraId;
+  brand: BrandId;
+  name: string;
+  model: string;            // product model, e.g. "HL_CAM4"
+  modelName: string;        // "Cam v4"
+  firmware: string | null;
+  online: boolean;          // the brand's view; true for cameras added by hand
+  on: boolean;              // power (privacy mode off); true without "power"
+  lanIp: string | null;     // as the brand last saw it
+  signalDbm: number | null;
+  capabilities: Capability[];
+  settings: {
+    motionDetection: boolean | null;
+    notifications: boolean | null;
+    nightVision: "auto" | "on" | "off" | null;
+    statusLight: boolean | null;
+    flipped: boolean | null;
+  };
+  path: { preferred: StreamPath | null; override: StreamPath | null };
+  thumbnailAt: string | null; // ISO time of the brand's latest thumbnail
+};
+
+type StreamStatus = {
+  camera: CameraId;
+  state: CameraState;
+  path: StreamPath | null;
+  reason?: "model" | "override" | "fallback";
+  route: "lan" | "relay" | null;
+  codec: "h264" | "h265" | null;
+  width: number | null; height: number | null;
+  fps: number | null; kbps: number | null;
+  since: string | null;
+  lastError: { code: string; message: string; at: string } | null;
+};
+
+type CameraEvent = {
+  id: string;
+  camera: CameraId;
+  at: string;
+  type: "motion" | "sound" | "person" | "vehicle" | "pet" | "package" | "other";
+  durationSec: number | null;
+  hasClip: boolean;
+};
+
+// Secret. Only session.ts and the stream server client use it. The URL
+// carries the credentials (for Wyze: IP, p2pId, enr, MAC, model).
+type StreamSource = {
+  camera: CameraId;
+  url: string;              // a go2rtc source URL: "wyze://...", "rtsp://..."
+  path: StreamPath | null;
+};
+```
+
+`null` means the brand did not report the value; the UI shows `-` and a
+dashed, disabled switch, as Mesh UI does. A setting whose capability the
+camera lacks is not shown at all.

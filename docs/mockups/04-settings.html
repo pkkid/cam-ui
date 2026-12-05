@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 16px; }
+  .mode { border: 1px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; }
+  .mode.on { border-color: var(--muted-2); }
+  .wire { height: 74px; border-radius: 8px; overflow: hidden; display: grid; grid-template-rows: 12px 1fr; gap: 4px; padding: 6px; }
+  .wire i { display: block; border-radius: 3px; }
+  .wire .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  .themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px 16px; }
+  .theme { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .theme.on { border-color: var(--muted-2); }
+  .circ { width: 22px; height: 22px; border-radius: 99px; position: relative; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 15%); }
+  .circ.use { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--fg-2); }
+  .handle { color: var(--muted-2); width: 16px; height: 16px; }
+  .rows > .r.cam { gap: 14px; min-height: 52px; }
+  pre.code { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--card-2); font: 12px/1.6 var(--font-mono); color: var(--fg-2); overflow: hidden; }
+  .audit td, .audit th { padding: 8px 14px; font-size: 13px; text-align: left; }
+  .audit th { font-weight: 400; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  .audit tr + tr td { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+  table.audit { width: 100%; border-collapse: collapse; }
+  .kbd2 { display: inline-flex; gap: 4px; }
+</style>
+</head>
+<body data-crumbs="Settings" data-subtitle="alex@example.com">
+<div id="page" class="page">
+  <div class="hero" style="padding-bottom:32px">
+    <div>
+      <h1>Settings</h1>
+      <div class="status"><span class="pill ok">Signed in</span>alex@example.com · 6 cameras · Cam UI 0.1.0</div>
+    </div>
+  </div>
+
+  <div class="stack">
+    <section class="section">
+      <div class="section-h"><div><h2>Appearance</h2><div class="sub">Gruvbox Hard in dark, Classic in light · follows the system</div></div><div class="tools"><button class="btn tool"><i data-lucide="plus"></i>Add theme…</button></div></div>
+      <div class="card">
+        <div class="modes">
+          <div class="mode on"><div class="wire" style="background:linear-gradient(90deg,#f4f4f5 50%,#1d2021 50%)"><i style="background:#d4d4d8"></i><div class="tiles"><i style="background:#a1a1aa"></i><i style="background:#a1a1aa"></i><i style="background:#45433f"></i></div></div><div class="sm m" style="margin-top:8px">System</div></div>
+          <div class="mode"><div class="wire" style="background:#f4f4f5"><i style="background:#d4d4d8"></i><div class="tiles"><i style="background:#a1a1aa"></i><i style="background:#a1a1aa"></i><i style="background:#a1a1aa"></i></div></div><div class="sm m" style="margin-top:8px">Light</div></div>
+          <div class="mode"><div class="wire" style="background:#1d2021"><i style="background:#353637"></i><div class="tiles"><i style="background:#45433f"></i><i style="background:#45433f"></i><i style="background:#45433f"></i></div></div><div class="sm m" style="margin-top:8px">Dark</div></div>
+        </div>
+        <div class="themes">
+          <div class="theme"><span class="sm m grow">Classic</span><span class="circ use" style="background:#f4f4f5"></span><span class="circ" style="background:#0a0a0a"></span></div>
+          <div class="theme"><span class="sm m grow">Rose</span><span class="circ" style="background:#fbeff2"></span><span class="circ" style="background:#241b20"></span></div>
+          <div class="theme"><span class="sm m grow">Grove</span><span class="circ" style="background:#eef2ea"></span><span class="circ" style="background:#1a211b"></span></div>
+          <div class="theme"><span class="sm m grow">Ocean</span><span class="circ" style="background:#eaf1f6"></span><span class="circ" style="background:#16202a"></span></div>
+          <div class="theme"><span class="sm m grow">Ember</span><span class="circ" style="background:#f7efe8"></span><span class="circ" style="background:#231a16"></span></div>
+          <div class="theme"><span class="sm m grow">Iris</span><span class="circ" style="background:#efedf8"></span><span class="circ" style="background:#1b1a26"></span></div>
+          <div class="theme on"><span class="sm m grow">Gruvbox <span class="xs muted">Added</span></span><span class="circ" style="background:#f2e5bc"></span><span class="circ use" style="background:#1d2021"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>Wall</h2><div class="sub">Auto layout, names shown, SD on small tiles</div></div></div>
+      <div class="card rows">
+        <div class="r"><div class="grow"><div class="t">Default layout</div><div class="d">Each group remembers the layout you pick on the wall</div></div><div class="input select" style="width:140px">Auto</div></div>
+        <div class="r"><div class="grow"><div class="t">Show camera names</div></div><span class="switch on"></span></div>
+        <div class="r"><div class="grow"><div class="t">Show stream badge on hover</div><div class="d">Quality, stream path and route, such as "HD · LAN"</div></div><span class="switch on"></span></div>
+        <div class="r"><div class="grow"><div class="t">Quality for small tiles</div><div class="d">Tiles under about 480px wide</div></div><div class="input select" style="width:140px">SD</div></div>
+        <div class="r"><div class="grow"><div class="t">Keep streams running in the background</div><div class="d">Off: streams stop 30s after the window is hidden</div></div><span class="switch"></span></div>
+        <div class="r"><div class="grow"><div class="t">Snapshot folder</div><div class="d mono">~/Pictures/Cam UI</div></div><button class="btn sm">Change…</button></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>Cameras</h2><div class="sub">6 cameras, 1 hidden from the wall · 2 groups</div></div>
+        <div class="tools"><button class="btn tool"><i data-lucide="layers"></i>Edit groups…</button><button class="btn tool"><i data-lucide="download"></i>Re-import from Wyze</button></div></div>
+      <div class="card rows" id="cams"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>Wyze account</h2><div class="sub">Signed in 12 days ago</div></div></div>
+      <div class="card rows">
+        <div class="r"><div class="grow"><div class="t">Email</div></div><div class="val">alex@example.com</div></div>
+        <div class="r"><div class="grow"><div class="t">API key ID</div><div class="d">From Wyze's developer console</div></div><div class="val mono">••••••••-3f9a</div></div>
+        <div class="r"><div class="grow"><div class="t">Sign out</div><div class="d">Forgets your session and camera keys on this computer</div></div><button class="btn sm"><i data-lucide="log-out"></i>Sign out…</button></div>
+      </div>
+      <div class="footnote">Stored in your system keychain. Cam UI never sends them anywhere but Wyze and your cameras.</div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>Command line and agents</h2><div class="sub">14 calls this week, 1 blocked</div></div></div>
+      <div class="card rows">
+        <div class="r"><div class="grow"><div class="t">Command line access</div><div class="d">What <span class="mono">cam-ui run</span> may do</div></div><div class="input select" style="width:150px">Full access</div></div>
+        <div class="r"><div class="grow"><div class="t">MCP access</div><div class="d">What AI agents may do through <span class="mono">cam-ui mcp</span></div></div><div class="input select" style="width:150px">Changes</div></div>
+        <div class="r"><div class="grow"><div class="t">Reveal secrets</div><div class="d">Lets the command line and agents read keys and passwords</div></div><span class="switch"></span></div>
+        <div class="r"><div class="grow"><div class="t">Allow camera images</div><div class="d">Lets the command line and agents take snapshots and save clips</div></div><span class="switch"></span></div>
+        <div class="r"><div class="grow"><div class="t">Install command line</div><div class="d">Puts <span class="mono">cam-ui</span> on your PATH</div></div><button class="btn sm"><i data-lucide="terminal"></i>Install CLI</button></div>
+        <div class="r" style="display:block"><div class="t">Add to an agent</div><div class="d" style="margin-bottom:10px">Claude Code</div><pre class="code">claude mcp add cam-ui -- cam-ui mcp</pre></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <table class="audit">
+          <tr><th>When</th><th>Surface</th><th>Command</th><th>Result</th></tr>
+          <tr><td class="muted">Today, 3:02 PM</td><td>mcp</td><td class="mono" style="font-size:12px">camera.list</td><td><span class="pill ok">ok</span></td></tr>
+          <tr><td class="muted">Today, 3:02 PM</td><td>mcp</td><td class="mono" style="font-size:12px">camera.snapshot</td><td><span class="pill bad">blocked</span></td></tr>
+          <tr><td class="muted">Yesterday, 9:14 PM</td><td>cli</td><td class="mono" style="font-size:12px">camera.night_vision.set</td><td><span class="pill ok">ok</span></td></tr>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>Keyboard shortcuts</h2><div class="sub">6 rebindable, all at their defaults</div></div></div>
+      <div class="card rows">
+        <div class="r"><div class="grow t">Open command palette</div><span class="kbd">F1</span></div>
+        <div class="r"><div class="grow t">Open settings</div><span class="kbd2"><span class="kbd">Ctrl</span><span class="kbd">,</span></span></div>
+        <div class="r"><div class="grow t">Go back</div><span class="kbd2"><span class="kbd">Alt</span><span class="kbd">←</span></span></div>
+        <div class="r"><div class="grow t">Go forward</div><span class="kbd2"><span class="kbd">Alt</span><span class="kbd">→</span></span></div>
+        <div class="r"><div class="grow t">Refresh</div><span class="kbd">F5</span></div>
+        <div class="r"><div class="grow t">Full screen wall</div><span class="kbd">F11</span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><div><h2>About</h2><div class="sub">Cam UI 0.1.0, up to date</div></div></div>
+      <div class="card rows">
+        <div class="r"><div class="grow"><div class="t">Version</div><div class="d">Checked for updates 2h ago</div></div><button class="btn sm">Check for updates</button></div>
+        <div class="r"><div class="grow"><div class="t">Links</div></div><div class="val"><a class="row-6">GitHub<i data-lucide="external-link" style="width:14px;height:14px"></i></a><a class="row-6">MIT License<i data-lucide="external-link" style="width:14px;height:14px"></i></a></div></div>
+        <div class="r"><div class="grow"><div class="t">Third-party notices</div><div class="d">Streams use go2rtc (MIT, Alexey Khit)</div></div><button class="btn sm">View notices</button></div>
+      </div>
+      <div class="footnote">Cam UI is an independent app, not made or endorsed by Wyze.</div>
+    </section>
+  </div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  const cams = [
+    ["Front door", "Video Doorbell v2", "Outside", true, "--success"],
+    ["Driveway", "Cam v4", "Outside", true, "--success"],
+    ["Backyard", "Cam v3", "Outside", true, "--success"],
+    ["Nursery", "Cam Pan v3", "Inside", true, "--success"],
+    ["Garage", "Cam v3 Pro", "Outside", true, "--danger"],
+    ["Living room", "Cam OG", "Inside", false, "--muted-2"],
+  ];
+  document.getElementById("cams").innerHTML = cams.map(([n, m, g, on, c]) => `
+    <div class="r cam"><i data-lucide="grip-vertical" class="handle"></i><span class="dot" style="--c:var(${c})"></span>
+      <div class="grow"><div class="t">${n}</div><div class="d">${m}</div></div>
+      <div class="input select tool" style="width:110px">${g}</div>
+      <span class="xs muted">Show on wall</span><span class="switch ${on ? "on" : ""}"></span>
+      <button class="btn ghost icon sm" title="More"><i data-lucide="ellipsis"></i></button></div>`).join("");
+});
+</script>
+</body>
+</html>

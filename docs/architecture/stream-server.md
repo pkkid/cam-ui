@@ -1,0 +1,136 @@
+# Stream server (`streamd`)
+
+A small Go program that connects to the cameras and serves their video to
+the window as WebRTC. It is the only part of Cam UI that is not TypeScript,
+because the camera protocols already exist as MIT Go code in go2rtc and
+porting them would mean writing our own DTLS (see
+[Why Go](#why-go)).
+
+## What it is built from
+
+`streamd/` is its own Go module that imports go2rtc as a library:
+
+| go2rtc package | Used for |
+| --- | --- |
+| `pkg/wyze` | Wyze camera client: K-command auth, video and audio start, resolution, intercom |
+| other source packages | Only those a brand in [brands.md](brands.md) uses, added with that brand |
+| `pkg/tutk`, `pkg/tutk/dtls` | TUTK/IOTC peer-to-peer and its DTLS (PSK, ChaCha20-Poly1305) |
+| `pkg/webrtc` | Serving each camera to the renderer, and the WebRTC (KVS) client for cameras on that path |
+| `pkg/core`, `pkg/h264`, `pkg/h265`, `pkg/aac` | Codecs and the producer/consumer plumbing |
+
+Our code is the glue: about a few hundred lines that read camera config,
+run producers, serve WebRTC, and answer the control API below. No go2rtc
+web UI, RTSP, HomeKit, or anything else is compiled in.
+
+Pinning: go2rtc is pinned to a tagged release in `go.mod`. A fix that is not
+upstream yet (the Pan v3 PTZ fix, for example) is carried as a `replace` to
+a fork under `pkkid/`, recorded in `streamd/PATCHES.md` with the upstream
+PR, and dropped when upstream merges it.
+
+## Why Go
+
+- go2rtc's Wyze and TUTK code is pure Go, no cgo, so all six targets build
+  on one machine with `GOOS`/`GOARCH`.
+- The TUTK path needs DTLS with a pre-shared key and ChaCha20-Poly1305.
+  Node has no DTLS client, and the JavaScript ones do not support that
+  cipher.
+- Fixes for Wyze firmware changes land in go2rtc first; depending on it as
+  a library keeps us one `go get -u` behind them.
+
+Rejected: a Node native addon built from Go (`c-shared`, cgo, a rebuild per
+Electron version, a crash takes the app down); WebAssembly (no UDP
+sockets); a full TypeScript port (our own DTLS, and we own every protocol
+fix).
+
+## Sources
+
+The stream server is brand-neutral: each camera arrives as a go2rtc source
+URL built by its brand's backend (`StreamSource` in
+[data-model.md](data-model.md)). It plays any source whose scheme is on its
+allowlist, compiled in, and refuses the rest with `stream_error`. The
+allowlist starts as `wyze` and the demo clip source, and grows only when a
+brand is added ([brands.md](brands.md)). `exec`, `ffmpeg`, `echo`, `expr`,
+`ngrok`, `pinggy` and `webtorrent` are never on it.
+
+## Wyze paths per camera
+
+The Wyze backend picks the path from the model; `stream.path.set`
+overrides it. Other brands may define their own paths or none.
+
+| Path | Models (from public compatibility reports, to be confirmed) | Needs the internet while streaming |
+| --- | --- | --- |
+| TUTK, LAN direct | Cam v3, v3 Pro, Pan v2, Pan v3, Pan Pro, Outdoor v2, Floodlight v2, Doorbell v2, v4 on older firmware | No |
+| TUTK, relay | Same models when not reachable on the LAN | Yes |
+| WebRTC (Wyze KVS signaling) | Video Doorbell Pro, Doorbell Duo, Cam OG, OG Telephoto, v4 on firmware that blocks TUTK | Yes, for signaling; media usually direct |
+| Not supported | Battery Cam Pro, Floodlight Pro | |
+
+**Checked against go2rtc v1.10.0:** its Wyze source is LAN TUTK only, with
+no relay and no Wyze KVS signaling, and Gwell models (Pan v4, Cam OG, OG
+Telephoto) are unsupported. The relay and WebRTC rows above are not
+provided by go2rtc today; whether to build them waits on
+[M0](../m0-proof-of-concept.md).
+
+**Fallback.** After 5 consecutive TUTK failures (timeout or DTLS) in one
+run, the engine moves that camera to WebRTC until the app restarts, and
+`stream.status` reports `path: "webrtc", reason: "fallback"`. A camera
+pinned with `stream.path.set` never falls back.
+
+**Stale IPs.** Wyze reports each camera's LAN IP as of its last check-in.
+When a TUTK connect times out, the engine refreshes the camera from Wyze
+once; if the IP is unchanged, it reports `stream_error` with a hint to give
+the camera a DHCP reservation. Finding cameras on the LAN by MAC (ARP) is a
+later improvement ([open questions](../open-questions.md)).
+
+## Process contract
+
+- **Binary:** `cam-ui-streamd` (`.exe` on Windows), shipped in
+  `resources/bin/` via electron-builder `extraResources`, one per target.
+  Signed with the app on macOS and Windows.
+- **Start:** main spawns it with no arguments that carry secrets:
+  `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>`. It binds a
+  random port on loopback only and prints one JSON line to stdout:
+  `{"ready":true,"port":53817}`.
+- **Config on stdin**, never argv, env or files: the engine writes one JSON
+  message per line, starting with `{"type":"hello","token":"<random 32
+  bytes>"}`, then `{"type":"cameras","cameras":[...]}` with each camera's
+  id, source URL (for Wyze it carries IP, `p2pId`, `enr`, MAC and model),
+  path and quality. Updates resend the list. The token guards the HTTP API.
+- **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
+  line). The server also exits when its parent pid disappears, so a crashed
+  app never leaves it running.
+- **Logs** go to stderr, one JSON line each, with camera ids, never source
+  URLs, keys or `enr`. Main keeps the last 500 lines for the dev tools panel.
+
+## HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
+
+| Method and path | Does |
+| --- | --- |
+| `GET /status` | Every camera: state, path, route (`lan`, `relay`), codec, resolution, fps, kbps, viewers, last error |
+| `POST /cameras/{id}/webrtc` | SDP offer in, SDP answer out (WHEP-style). Used by `stream.connect` |
+| `POST /cameras/{id}/restart` | Reconnects that camera |
+| `POST /cameras/{id}/quality` | `{"quality":"hd"\|"sd"}` |
+| `POST /cameras/{id}/ptz` | `{"direction":"left"}`, `{"pan":90,"tilt":10}` or `{"home":true}`. Wyze only for now (K-commands over the camera session); other sources answer 501 |
+| `GET /cameras/{id}/snapshot` | A JPEG from the latest keyframe (needs ffmpeg or a Go JPEG path, see open questions) |
+
+Only the engine calls this API. The renderer never gets the port or token.
+
+## Demo mode
+
+In demo mode the engine sends cameras whose source is a bundled clip
+(`test/fixtures/demo/<name>.mp4`, invented scenes we render ourselves),
+and the stream server loops it as if it were live. Same API, same WebRTC
+path, so the window behaves exactly as it does with real cameras.
+
+## Building
+
+`pnpm streamd` runs `go build` for the host into `resources/bin/`;
+`pnpm streamd:all` builds every release target. Releases build all targets
+in one job and the per-OS packaging jobs download them. Go is pinned in
+`streamd/go.mod` (`go 1.26`, as go2rtc requires).
+
+## Licensing
+
+go2rtc is MIT: we import it, keep its copyright notice in
+`THIRD_PARTY_NOTICES.md`, and show it in About. `docker-wyze-bridge` is
+AGPL-3.0: we do not copy, translate or vendor its code. Reading it to learn
+how Wyze behaves is fine; the implementation here is our own.

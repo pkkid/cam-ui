@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  .wall { height: 100%; padding: 4px 12px 12px; display: grid; place-items: center; }
+  .grid { display: grid; gap: 8px; }
+  .grid .tile-video { width: var(--tw); aspect-ratio: 16 / 9; }
+  .tile-state .sub { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body data-crumbs="Cameras" data-subtitle="6 cameras · 4 live, 1 offline, 1 off" data-fill>
+<div id="tools">
+  <div class="input select tool"><i data-lucide="layers"></i>All cameras <span class="muted">6</span></div>
+  <div class="input select tool"><i data-lucide="layout-grid"></i>Auto</div>
+</div>
+<div id="page" class="wall">
+  <div class="grid" id="grid">
+    <div class="tile-video">
+      <div class="scene" id="v-front"></div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--warning)"></span>Front door<span class="warning" style="font-weight:500">Motion</span></div>
+    </div>
+    <div class="tile-video hover">
+      <div class="scene" id="v-drive"></div>
+      <div class="tile-badge ov-chip">HD · WebRTC · LAN</div>
+      <div class="tile-tools">
+        <span class="ov-chip icon" title="Unmute (M)"><i data-lucide="volume-x"></i></span>
+        <span class="ov-chip icon" title="Snapshot (S)"><i data-lucide="camera"></i></span>
+        <span class="ov-chip icon" title="Spotlight off"><i data-lucide="lightbulb"></i></span>
+        <span class="ov-chip icon" title="Open"><i data-lucide="maximize-2"></i></span>
+      </div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--success)"></span>Driveway</div>
+    </div>
+    <div class="tile-video">
+      <div class="scene" id="v-back"></div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--success)"></span>Backyard</div>
+    </div>
+    <div class="tile-video">
+      <div class="scene" id="v-nursery"></div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--success)"></span>Nursery</div>
+    </div>
+    <div class="tile-video">
+      <div class="tile-state">
+        <div class="watermark"><i data-lucide="cloud-off"></i><span>Offline</span></div>
+        <div class="sub">Last seen 2h ago</div>
+        <button class="btn tool" style="margin-top:6px"><i data-lucide="rotate-cw"></i>Retry</button>
+      </div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--danger)"></span>Garage</div>
+    </div>
+    <div class="tile-video">
+      <div class="tile-state">
+        <div class="watermark"><i data-lucide="video-off"></i><span>Camera off</span></div>
+        <div class="sub">Turned off 40m ago in the Wyze app</div>
+        <button class="btn tool" style="margin-top:6px"><i data-lucide="power"></i>Turn on</button>
+      </div>
+      <div class="tile-name ov-chip"><span class="dot" style="--c:var(--muted-2)"></span>Living room</div>
+    </div>
+  </div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  CU.scene("#v-front", "porch", { time: "2026-12-04 16:42:07" });
+  CU.scene("#v-drive", "driveway", { time: "2026-12-04 16:42:07" });
+  CU.scene("#v-back", "backyard", { night: true, time: "2026-12-04 16:42:06" });
+  CU.scene("#v-nursery", "nursery", { time: "2026-12-04 16:42:07" });
+  // Auto layout: the column count that shows every tile at the largest size.
+  const fit = () => {
+    const wall = document.querySelector(".wall"), grid = document.getElementById("grid");
+    const n = grid.children.length, W = wall.clientWidth - 24, H = wall.clientHeight - 16, gap = 8;
+    if (W <= 0 || H <= 0) return;
+    let best = { w: 0, c: 1 };
+    for (let c = 1; c <= n; c++) {
+      const rows = Math.ceil(n / c);
+      const w = Math.min((W - gap * (c - 1)) / c, ((H - gap * (rows - 1)) / rows) * 16 / 9);
+      if (w > best.w) best = { w, c };
+    }
+    grid.style.gridTemplateColumns = `repeat(${best.c}, auto)`;
+    grid.style.setProperty("--tw", Math.floor(best.w) + "px");
+  };
+  new ResizeObserver(fit).observe(document.querySelector(".wall"));
+});
+</script>
+</body>
+</html>

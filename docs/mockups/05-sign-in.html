@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  body { min-height: 100%; height: auto; }
+  .canvas { min-height: 100vh; padding: 34px 40px 56px; background: var(--bg); }
+  .head { display: flex; align-items: center; gap: 12px; max-width: 1000px; margin: 0 auto 26px; }
+  .frames { display: grid; grid-template-columns: repeat(2, 460px); justify-content: center; gap: 40px 44px; }
+  .step { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; font-size: 12.5px; color: var(--fg-2); }
+  .step .num { width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--card-2); }
+  .step .arrow { margin-left: auto; color: var(--muted-2); display: flex; align-items: center; gap: 4px; font-size: 11px; font-family: var(--font-mono); }
+  .step .arrow svg { width: 14px; height: 14px; }
+  .win { width: 460px; height: 640px; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border-2); box-shadow: 0 12px 32px -16px rgb(0 0 0 / 35%); }
+  .wt { height: var(--titlebar); flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .wt .ctl { margin-left: auto; display: flex; gap: 14px; color: var(--muted); }
+  .wt .ctl svg { width: 13px; height: 13px; }
+  .wb { flex: 1; padding: 22px 38px 22px; display: flex; flex-direction: column; min-height: 0; }
+  .wb h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
+  .wb .lead { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .lbl { font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+  .bigfield { height: 42px; font-size: 14px; border-radius: 10px; padding: 0 12px; }
+  .bigbtn { flex-shrink: 0; height: 42px; border-radius: 10px; justify-content: center; font-size: 14px; width: 100%; margin-top: 18px; }
+  .caret { display: inline-block; width: 1.5px; height: 17px; background: var(--fg); }
+  .code { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .code span { height: 54px; border-radius: 11px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 22px; font-weight: 600; border: 1px solid var(--border-2); background: var(--card); }
+  .foot-note { flex-shrink: 0; margin-top: auto; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); padding-top: 14px; }
+  .foot-note svg { width: 13px; height: 13px; }
+  .tlink { color: var(--fg); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fg) 40%, transparent); text-underline-offset: 2px; display: inline-flex; align-items: center; gap: 4px; }
+  .tlink svg { width: 13px; height: 13px; color: var(--muted); }
+  .found { display: flex; flex-direction: column; margin-top: 18px; }
+  .found .r { display: flex; align-items: center; gap: 12px; padding: 9px 12px; }
+  .found .r + .r { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+</style>
+</head>
+<body data-bare>
+<div id="page" class="canvas">
+  <div class="head">
+    <span id="icon"></span>
+    <div><div class="b" style="font-size:15px">Cam UI · Sign in</div><div class="xs muted">Wyze account, then your Wyze API key, a code if Wyze asks for one, then your cameras</div></div>
+    <div class="ml-auto row-6 xs muted"><i data-lucide="lock" style="width:13px;height:13px"></i>Tokens and camera keys kept in the system keychain</div>
+  </div>
+
+  <div class="frames">
+    <!-- 1 -->
+    <div>
+      <div class="step"><span class="num">1</span><b class="m">Wyze account</b><span class="arrow">no request yet<i data-lucide="arrow-right"></i></span></div>
+      <div class="win">
+        <div class="wt" data-icon></div>
+        <div class="wb">
+          <div data-hero></div>
+          <h2 style="margin-top:22px">Sign in to Wyze</h2>
+          <div class="lead">See every camera on your Wyze account on one screen. Use the email and password you use in the Wyze app.</div>
+          <div class="lbl">Email</div>
+          <div class="input bigfield">alex@example.com</div>
+          <div class="lbl">Password</div>
+          <div class="input bigfield focus">••••••••••••<span class="caret"></span><i data-lucide="eye" style="margin-left:auto"></i></div>
+          <button class="btn primary bigbtn">Continue<i data-lucide="arrow-right"></i></button>
+          <div class="foot-note"><i data-lucide="flask-conical"></i>Just looking? <a class="tlink">Try demo mode</a><span class="ml-auto">v0.1.0</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div>
+      <div class="step"><span class="num">2</span><b class="m">API key</b><span class="arrow">auth.login.start<i data-lucide="arrow-right"></i></span></div>
+      <div class="win">
+        <div class="wt" data-icon></div>
+        <div class="wb">
+          <a class="row-6 xs muted"><i data-lucide="arrow-left" style="width:14px;height:14px"></i>Back</a>
+          <h2 style="margin-top:18px">Add your Wyze API key</h2>
+          <div class="lead">Wyze requires a personal API key for apps other than its own. It takes a minute and is free.</div>
+          <div style="margin-top:12px;font-size:13px"><a class="tlink">Get a key from Wyze<i data-lucide="external-link"></i></a></div>
+          <div class="lbl" style="margin-top:20px">Key ID</div>
+          <div class="input bigfield mono">0c7d3b52-9e41-4f8a-b6d2-1a8e55c03f9a</div>
+          <div class="lbl">API Key</div>
+          <div class="input bigfield mono focus">••••••••••••••••••••••••<span class="caret"></span><i data-lucide="eye" style="margin-left:auto"></i></div>
+          <button class="btn primary bigbtn">Sign in</button>
+          <div class="foot-note"><i data-lucide="shield-check"></i>Your password is used once to sign in and never stored.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div>
+      <div class="step"><span class="num">3</span><b class="m">Verification code</b><span class="arrow">auth.login.verify<i data-lucide="arrow-right"></i></span></div>
+      <div class="win">
+        <div class="wt" data-icon></div>
+        <div class="wb">
+          <a class="row-6 xs muted"><i data-lucide="arrow-left" style="width:14px;height:14px"></i>Back</a>
+          <h2 style="margin-top:18px">Enter your code</h2>
+          <div class="lead">Your Wyze account has two-step verification. Enter the 6-digit code from your authenticator app.</div>
+          <div class="lbl" style="margin-top:22px">Code</div>
+          <div class="code"><span>3</span><span>0</span><span>8</span><span>1</span><span>5</span><span style="border-color:var(--primary)"><span class="caret"></span></span></div>
+          <div class="lbl" style="margin-top:16px">After a wrong code</div><div class="row-6 xs danger"><i data-lucide="circle-alert" style="width:14px;height:14px"></i>That code didn't work. Try the newest one.</div>
+          <button class="btn primary bigbtn">Verify</button>
+          <div class="foot-note"><i data-lucide="info"></i>Only asked when your Wyze account uses two-step verification.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 -->
+    <div>
+      <div class="step"><span class="num">4</span><b class="m">Cameras found</b><span class="arrow">camera.import<i data-lucide="arrow-right"></i>Wall</span></div>
+      <div class="win">
+        <div class="wt" data-icon></div>
+        <div class="wb">
+          <h2>7 cameras found</h2>
+          <div class="lead">6 are ready. Connection keys are saved on this computer, so local cameras keep streaming without the Wyze cloud.</div>
+          <div class="card found">
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Front door</div><div class="xs muted">Video Doorbell v2</div></div><span class="xs muted">Ready, local</span></div>
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Driveway</div><div class="xs muted">Cam v4</div></div><span class="xs muted">Ready, through Wyze</span></div>
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Backyard</div><div class="xs muted">Cam v3</div></div><span class="xs muted">Ready, local</span></div>
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Nursery</div><div class="xs muted">Cam Pan v3</div></div><span class="xs muted">Ready, local</span></div>
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Garage</div><div class="xs muted">Cam v3 Pro</div></div><span class="xs muted">Ready, local</span></div>
+            <div class="r"><span class="dot"></span><div class="grow"><div class="sm m">Living room</div><div class="xs muted">Cam OG</div></div><span class="xs muted">Ready, through Wyze</span></div>
+            <div class="r"><span class="dot" style="--c:var(--muted-2)"></span><div class="grow"><div class="sm m muted">Side gate</div><div class="xs muted">Battery Cam Pro</div></div><span class="xs muted">Not supported</span></div>
+          </div>
+          <button class="btn primary bigbtn">Open the wall</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="xs muted" style="text-align:center;margin-top:24px">Step 3 appears only when Wyze answers needs_verification. Without a system keychain, step 4 adds: "No keychain found. You will sign in again next time Cam UI starts."</div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  document.getElementById("icon").innerHTML = CU.appIcon(30);
+  document.querySelectorAll("[data-icon]").forEach((el) => el.innerHTML = `${CU.appIcon(18)}<span class="wordmark" style="font-size:13px"><b>Cam</b> <span>UI</span></span><div class="ctl"><i data-lucide="minus"></i><i data-lucide="square"></i><i data-lucide="x"></i></div>`);
+  document.querySelectorAll("[data-hero]").forEach((el) => el.innerHTML = CU.appIcon(64));
+});
+</script>
+</body>
+</html>

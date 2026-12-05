@@ -1,0 +1,112 @@
+# Security
+
+What Cam UI protects and how. It follows Mesh UI's `security.md`; cameras
+add two things eero did not have: keys that open a live view into someone's
+home, and the pictures themselves.
+
+## Assets
+
+| Asset | Why it matters |
+| --- | --- |
+| Wyze access and refresh tokens | Full control of the Wyze account and every device on it |
+| Key ID and API Key | Lets anyone with the password sign in as a third-party client |
+| Camera connection keys (`p2pId`, `enr`, MAC) | Open a live video and audio stream from the camera, without the account |
+| Video, snapshots, clips | Pictures of the inside and outside of a home |
+| The password | Only in memory during sign-in, never stored |
+
+## Threat model
+
+In scope: other users and processes on the LAN, other local apps reaching
+the stream server's port, a compromised or malicious web page in the window,
+an AI agent with MCP access doing more than the user meant (including text
+in event or camera names written to mislead it), logs and crash reports
+leaking secrets, and accidental commits of real data.
+
+Out of scope: malware running as the same OS user (it can read the keychain
+the same way we do), a compromised Wyze cloud, and physical access to an
+unlocked machine.
+
+## Secret storage
+
+As Mesh UI: one `SecretStore`, Electron `safeStorage`, writing
+`session.json` only when a real OS keychain is available (Keychain, DPAPI,
+libsecret or KWallet; Linux `basic_text` does not count). Without one, the
+session and camera keys stay in memory until quit, and sign-in says so.
+Never a plaintext fallback.
+
+## Process boundaries
+
+| Process | Holds |
+| --- | --- |
+| Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs |
+| Stream server | Source URLs for the cameras it serves, with their keys (from stdin, in memory only), a random API token |
+| Renderer | Nothing secret. No tokens, keys, source URLs, brand URLs, or the stream server's port or token |
+
+These rules are the same for every brand ([brands.md](brands.md)). A
+password in an RTSP URL is a secret exactly as a Wyze token is.
+
+- Camera keys and source URLs reach the stream server only on its stdin. Never argv (other
+  users can read process arguments), never the environment, never a file.
+- The stream server listens on `127.0.0.1` only, on a random port, and
+  refuses any request without its bearer token. It never binds `0.0.0.0`
+  and has no CORS headers, so a web page cannot use it.
+- WebRTC signaling for the renderer goes through IPC (`stream.connect`),
+  so the renderer's CSP never needs `connect-src` for localhost. Media
+  candidates are restricted to loopback.
+
+## Window lockdown
+
+Mesh UI's `web-contents-created` lockdown, unchanged: no off-app
+navigation, no popups, no webviews. Permissions are denied except
+`media` for the microphone, granted only while Talk is held on a camera
+that supports it (later), and only for the app's own origin.
+
+## Confirmation
+
+`disruptive` and `destructive` commands need `confirm: true` on every
+surface, enforced by the engine ([commands.md](commands.md#confirmation)).
+
+## Access levels
+
+As Mesh UI: CLI access and MCP access (Off, Read only, Changes, Full
+access), set only in the window (`app.access.set`), read fresh on every
+call, enforced by the engine. Defaults: CLI Full access, MCP Changes.
+
+Two switches apply at every level, both off by default:
+
+- **Reveal secrets**: `sensitive: "secret"` commands. None in v1; reserved
+  for anything that would return a key.
+- **Allow camera images**: `sensitive: "image"` commands
+  (`camera.snapshot`, `event.clip.save`, `event.get` thumbnails). Off means
+  an agent can list cameras and change settings but cannot see through
+  them. The MCP tool list leaves these tools out while it is off.
+
+## Images
+
+- The window shows video and pictures; nothing is written to disk unless
+  the user takes a snapshot or saves a clip, into the folder they chose.
+- No image is cached on disk. Snapshots used for tile placeholders and the
+  palette preview are kept in memory only.
+- The audit log records that `camera.snapshot` ran, never the image.
+- Screenshots, mockups, fixtures and docs never show a real camera's
+  picture. Demo scenes are rendered by us.
+
+## Audit log
+
+`audit.jsonl` as in Mesh UI: one line per CLI or MCP call (time, surface,
+command id, params with secrets removed, outcome), never results, capped
+and rotated. Shown in Settings, Command line and agents.
+
+## Logging
+
+Logs carry camera ids and model names, never tokens, keys, `enr`, IPs from
+the real network in shared output, or URLs with signatures. The stream
+server's stderr is filtered the same way before it reaches the dev tools
+panel.
+
+## Development rules
+
+- Never print a token, key or `enr`. Pipe real output through `jq` so only
+  shapes, counts and booleans reach the terminal.
+- Real camera names, MACs, IPs, serials and pictures never go into files,
+  commits, PRs, screenshots or logs. Fixtures are invented.

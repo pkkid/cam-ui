@@ -1,0 +1,49 @@
+# Open questions
+
+Answered by the proof of concept (M0) or by read-only captures, then folded
+into the docs they affect.
+
+## Cameras and protocols
+
+1. **Which cameras does the maintainer own,** and which path does each
+   take today (TUTK on the LAN, TUTK relay, WebRTC)? This sets demo
+   fixtures and the first manual checks.
+2. **The WebRTC (KVS) path.** go2rtc v1.10.0 has no Wyze KVS signaling of
+   its own (only LAN TUTK; Gwell models like Pan v4 and OG are unsupported),
+   so this path would be ours to write. Which of the maintainer's cameras
+   need it, and does it work for a v4 on current firmware without Cam Plus?
+   See [M0](m0-proof-of-concept.md), part B.
+3. **Snapshots:** take a JPEG from a keyframe in Go (decoding H.264 needs
+   a decoder, so likely bundling ffmpeg or using Wyze's cloud thumbnail),
+   or grab a frame in the renderer from the `<video>` element when the app
+   is open? The CLI and MCP need a path that works without a window.
+4. **Pan and tilt:** which K-commands does go2rtc support today, and is the
+   Pan v3 fix upstream yet? Presets and motion tracking: local or cloud?
+5. **Local controls:** which of spotlight, siren, night vision and status
+   light work as local K-commands (faster, no cloud) versus only through
+   `run_action` and `set_property`?
+6. **Two-way audio:** go2rtc supports the Wyze backchannel; how does the
+   renderer's microphone track reach it over our WebRTC session?
+7. **Stale camera IPs:** add ARP-by-MAC discovery (as the bridge does) or
+   rely on DHCP reservations plus a cloud refresh?
+
+## Wyze account
+
+8. **Second factor:** which forms does the login endpoint offer today
+   (TOTP, SMS, email) and what does the response look like?
+9. **Rate limits:** the real budget for login, the device list and events.
+10. **Events:** what a free account gets from `get_event_list` (count,
+    window, clip length), what Cam Plus adds, and whether deleting events
+    is available to third-party clients.
+11. **Key stability:** does `enr` change after a firmware update, or only on
+    reset and re-setup?
+
+## App
+
+12. **Demo video:** render demo scenes ourselves (a small Three.js or
+    canvas scene recorded to MP4 by a script) or use ffmpeg's synthetic
+    sources styled to look like cameras?
+13. **Many cameras:** at what count does the wall need SD-only small tiles
+    by default? Measure CPU and GPU with 9 and 16 streams.
+14. **Background:** should the app offer a tray mode that keeps watching
+    for motion and notifies, or leave alerts to the Wyze app?

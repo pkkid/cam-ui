@@ -1,0 +1,73 @@
+# Wyze client
+
+The single Wyze HTTP client lives in `src/core/brands/wyze/`, with the
+Wyze backend. Nothing else calls
+Wyze. It mirrors Mesh UI's eero client rules: one client, a rate limiter,
+token refresh in one place, errors mapped to the engine's codes, and no
+secret ever in a result, log or error message.
+
+Endpoint details are in [../wyze-api/endpoints.md](../wyze-api/endpoints.md).
+Everything there comes from public open source clients and has not been
+checked against the live API by us yet.
+
+## Sign-in
+
+- `POST https://auth-prod.api.wyze.com/api/user/login` with the email, the
+  password hashed the way Wyze's apps do (MD5 applied three times), and the
+  user's `keyid` and `apikey` headers.
+- If Wyze answers that the account needs a second factor, the client returns
+  `needs_verification` with what Wyze offers (TOTP or SMS), and
+  `auth.login.verify` finishes it with the code. The password is held in
+  memory only between the two calls, then dropped.
+- The result is an access token and a refresh token. They go to the
+  `SecretStore` with the Key ID and API Key. The password never does.
+- The login endpoint is tightly rate limited. A failed sign-in is never
+  retried automatically.
+
+## Tokens
+
+- Every request sends the access token. On Wyze's "access token expired"
+  code (2001) the client refreshes once with the refresh token and replays
+  the request. A failed refresh is `not_signed_in`.
+- Refreshes are single-flight: concurrent requests wait for one refresh.
+
+## Camera list and keys
+
+- `get_object_list` returns every device; the client keeps cameras (by
+  product type and model) and maps them to `Camera` in `model.ts`.
+- Each camera's connection details (`p2pId`, `enr`, MAC, model, LAN IP,
+  DTLS flag) come from the same list plus `get_iotc_info` where needed.
+  They are stored in the `SecretStore`, never in `settings.json`, never
+  returned by a command.
+- `camera.import` re-reads them. The engine also runs it when a TUTK
+  connect fails with an auth error, once per camera per hour.
+
+## Controls
+
+- **Properties** (`set_property` / `get_device_Info`): night vision, status
+  light, motion detection, notifications, flip, power. Property ids
+  (`P1`, `P3`, `P13`, ...) are listed in the endpoints doc and wrapped in
+  `wyze/properties.ts`, so commands never use raw ids.
+- **Actions** (`run_action`): power on and off, restart, siren on and off,
+  spotlight and floodlight. Some of these may also work as local
+  K-commands over the camera session; when both exist, prefer the local
+  path for latency and keep the cloud one as the fallback.
+- **Pan and tilt** go through the stream server (local K-commands), not
+  the cloud.
+
+## Events
+
+- `get_event_list` (newer cloud host, signed request) returns events with
+  thumbnail and clip URLs. URLs are signed and short-lived: core fetches the
+  bytes and hands the renderer a local `cam-media://` URL, so Wyze URLs never
+  reach the renderer.
+
+## Requests
+
+- An app-like `User-Agent` and the app's version headers, configurable, as
+  Mesh UI does for eero.
+- Rate limiter: stay under about 30 requests a minute in total. On 429 or
+  Wyze's rate-limit code, honour the reset time and answer `rate_limited`.
+  Retry only `query` requests, never writes.
+- Every error maps to `brand_error`, `rate_limited`, `not_signed_in` or
+  `network_error` with a plain message.

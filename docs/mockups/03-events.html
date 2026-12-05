@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Events · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  .hero-chart { width: 420px; flex-shrink: 0; margin-left: auto; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend b { color: var(--fg); font-weight: 500; }
+  .fbar { display: flex; align-items: center; gap: 8px; }
+  .fbar .input { height: 32px; }
+  .chips { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .chips a { font-size: 12px; color: var(--muted); margin-left: 4px; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; margin-top: 20px; align-items: start; }
+  .day { padding: 10px 14px 6px; }
+  .ev { display: flex; align-items: center; gap: 14px; padding: 8px 14px; }
+  .ev + .ev { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+  .ev.sel { background: var(--selected); }
+  .ev .th { width: 112px; height: 63px; border-radius: 6px; overflow: hidden; flex-shrink: 0; box-shadow: 0 0 0 1px var(--border); }
+  .ev .when { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .unseen { width: 6px; height: 6px; border-radius: 99px; background: var(--info); }
+  .player { position: sticky; top: 0; }
+  .pv { aspect-ratio: 16 / 9; }
+  .scrub { height: 4px; border-radius: 99px; background: var(--card-2); position: relative; margin: 12px 0 6px; }
+  .scrub i { position: absolute; left: 0; top: 0; bottom: 0; width: 38%; background: var(--fg-2); border-radius: 99px; }
+  .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 48px; height: 48px; border-radius: 99px; }
+</style>
+</head>
+<body data-crumbs="Cameras / Events" data-subtitle="Updated 12s ago">
+<div id="page" class="page">
+  <div class="hero">
+    <div>
+      <h1>Events</h1>
+      <div class="status">38 events today, most on Driveway</div>
+      <div class="row-12" style="margin-top:22px">
+        <div><div class="xs muted">Today</div><div class="m tnum" style="font-size:16px">38</div></div>
+        <div style="margin-left:28px"><div class="xs muted">Last 14 days</div><div class="m tnum" style="font-size:16px">412</div></div>
+        <div style="margin-left:28px"><div class="xs muted">Busiest camera</div><div class="m" style="font-size:16px">Driveway</div></div>
+      </div>
+    </div>
+    <div class="hero-chart">
+      <div class="legend"><span><i class="sw" style="--c:var(--c-motion)"></i>Motion <b>24</b></span><span><i class="sw" style="--c:var(--c-person)"></i>Person <b>8</b></span><span><i class="sw" style="--c:var(--c-sound)"></i>Sound <b>4</b></span><span><i class="sw" style="--c:var(--c-vehicle)"></i>Vehicle <b>2</b></span></div>
+      <div id="chart"></div>
+    </div>
+  </div>
+
+  <div class="fbar">
+    <div class="input" style="width:260px"><i data-lucide="search"></i><span class="ph">Search events</span><span class="kbd" style="margin-left:auto">/</span></div>
+    <div class="input select" style="width:160px"><i data-lucide="cctv"></i>All cameras</div>
+    <div class="input select" style="width:180px"><i data-lucide="tag"></i>Person, Motion</div>
+    <div class="input select ml-auto" style="width:150px"><i data-lucide="calendar"></i>Last 3 days</div>
+  </div>
+  <div class="chips"><span class="chip">Type: Person, Motion<i data-lucide="x"></i></span><a href="#">Clear all</a></div>
+
+  <div class="split">
+    <div>
+      <div class="card" id="list"></div>
+      <div class="footnote">Clips come from Wyze. How many and how long depends on your Wyze plan.</div>
+    </div>
+    <div class="player">
+      <div class="tile-video pv"><div class="scene" id="pv"></div><button class="ov-chip icon play"><i data-lucide="pause"></i></button></div>
+      <div class="scrub"><i></i></div>
+      <div class="row between xxs muted mono"><span>0:05</span><span>0:12</span></div>
+      <div style="margin-top:16px">
+        <div class="row-6"><span class="sw" style="--c:var(--c-person)"></span><span class="m">Person</span><span class="muted">at Front door</span></div>
+        <dl class="kv" style="margin:14px 0 0">
+          <dt>Time</dt><dd>Today, 4:31:12 PM</dd>
+          <dt>Length</dt><dd>12s</dd>
+          <dt>Camera</dt><dd>Front door · Video Doorbell v2</dd>
+        </dl>
+        <div class="row" style="margin-top:18px"><button class="btn sm"><i data-lucide="download"></i>Save clip</button><button class="btn sm"><i data-lucide="cctv"></i>Open camera</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  const r = CU.rng(9), H = 24;
+  const mk = (k, peak) => Array.from({ length: H }, (_, i) => (i < 6 ? (r() < 0.15 ? 1 : 0) : Math.round(r() * k * (1 + (i > 13 && i < 18 ? peak : 0)))));
+  CU.bars("#chart", { height: 92, labels: ["5 PM yesterday", "5 AM", "Now"], series: [
+    { color: "var(--c-motion)", values: mk(2, 1) }, { color: "var(--c-person)", values: mk(1, 0.6) },
+    { color: "var(--c-sound)", values: mk(0.6, 0) }, { color: "var(--c-vehicle)", values: mk(0.4, 0) }] });
+
+  const rows = [
+    ["Today"],
+    ["Front door", "porch", "Person", "--c-person", "4:31 PM", true, true],
+    ["Driveway", "driveway", "Motion", "--c-motion", "4:18 PM", true],
+    ["Driveway", "driveway", "Motion", "--c-motion", "3:56 PM"],
+    ["Front door", "porch", "Person", "--c-person", "2:12 PM"],
+    ["Backyard", "backyard", "Motion", "--c-motion", "1:47 PM"],
+    ["Yesterday"],
+    ["Front door", "porch", "Person", "--c-person", "Thu 6:05 PM"],
+    ["Nursery", "nursery", "Motion", "--c-motion", "Thu 2:40 AM", false, false, true],
+  ];
+  const list = document.getElementById("list");
+  list.innerHTML = rows.map((row, i) => row.length === 1
+    ? `<div class="day group-label" ${i ? 'style="border-top:1px solid color-mix(in srgb, var(--border) 50%, transparent)"' : ""}>${row[0]}</div>`
+    : `<div class="ev ${row[6] ? "sel" : ""}"><div class="th" id="t${i}"></div>
+        <div class="grow"><div class="m sm">${row[0]}</div><div class="row-6 xs muted" style="margin-top:2px"><span class="sw" style="--c:var(${row[3]})"></span>${row[2]}</div></div>
+        <div class="when">${row[5] ? '<span class="unseen" title="New"></span>' : ""}${row[4]}</div></div>`).join("");
+  rows.forEach((row, i) => row.length > 1 && CU.scene("#t" + i, row[1], { stamp: false, night: !!row[7] || row[1] === "backyard", seed: i }));
+  CU.scene("#pv", "porch", { time: "2026-12-04 16:31:17" });
+});
+</script>
+</body>
+</html>

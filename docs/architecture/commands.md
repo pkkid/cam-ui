@@ -1,0 +1,237 @@
+# Commands
+
+Everything a person can do in Cam UI is a command. The window, the `cam-ui`
+CLI and the MCP server list the same registry and call the same
+`engine.execute`. This page is the source of truth for command ids: the
+spec, the effects, confirmation, error codes and the catalogue. It follows
+Mesh UI's `docs/architecture/commands.md`; where this page is silent, that
+one's rules apply.
+
+## The spec
+
+```ts
+type Effect = "query" | "write" | "disruptive" | "destructive";
+
+type CommandSpec<P extends z.ZodTypeAny, R> = {
+  id: string;                 // "camera.restart"
+  label: string;              // "Restart camera", English UI label
+  description?: string;       // one or two sentences; becomes the MCP tool description
+  icon?: string;              // lucide icon name for the palette and menus
+  params: P;                  // zod schema, also the JSON Schema for CLI and MCP
+  effect: Effect;
+  scope?: "camera" | "account" | "app"; // default "camera"
+  surfaces?: ("ui" | "cli" | "mcp")[];  // default all three
+  topic?: Topic;              // query: cache topic it reads
+  invalidates?: Topic[];      // write: topics to refresh after success
+  needs?: Capability | null;  // camera scope: the capability it needs; null when every camera can
+  sensitive?: "secret" | "image"; // result holds a credential, or a picture from a camera
+  access?: "full";            // the CLI and MCP need Full access whatever the effect
+  poll?: number;              // query: poll interval in seconds, from src/core/poll.ts
+  confirmMessage?(ctx, params): Promise<string>;     // disruptive and destructive
+  confirmWhen?(ctx, params): Promise<string | null>; // write: the message when this run reduces monitoring
+  run(ctx: CommandContext, params: z.infer<P>): Promise<R>;
+};
+```
+
+- `run` returns plain JSON from the model (`src/core/model.ts`), never a raw
+  brand response, and never a key, token, `enr` or source URL.
+- `ctx` gives `ctx.backend`, `ctx.streams` (the stream server client),
+  `ctx.session`, `ctx.resolve` (names to ids), `ctx.settings`, `ctx.now()`.
+  Commands never call `fetch`.
+- `needs` names a camera capability from the model (`ptz`, `spotlight`,
+  `siren`, `events`, ...). The engine answers `not_supported` when the
+  camera lacks it, before any confirm or backend call, and the UI hides the
+  control. This is how commands stay brand-neutral: they never check the
+  brand, only the capability ([brands.md](brands.md)).
+- `surfaces` limits where a command is offered. `stream.connect` is `ui`
+  only (it carries WebRTC signaling for the window). Sign-in commands are
+  `ui` and `cli`, never `mcp`.
+- One file per area in `src/core/commands/<area>.ts`. `registry.ts` fails at
+  startup on a duplicate id, and `spec.test.ts` fails on a camera-scoped
+  command without `needs` (`null` when every camera can run it).
+
+## Naming
+
+- Dotted lowercase: `area.verb` or `area.object.verb` (`camera.list`,
+  `camera.restart`, `camera.night_vision.set`). Multi-word parts use
+  `snake_case`.
+- Verbs: `list`, `get`, `set`, `add`, `remove`, `create`, `delete`, plus
+  plain verbs for actions (`restart`, `on`, `off`, `move`, `start`, `stop`).
+- MCP tool names replace dots with underscores: `camera.ptz.move` becomes
+  `camera_ptz_move`.
+- Labels are short sentence case ("Restart camera", "Sound siren").
+
+## Params conventions
+
+- `camera: Ref` on every camera-scoped command: an id (`wyze:2CAA8E000000`)
+  or an exact, case-insensitive name. An ambiguous name
+  fails with `bad_params` and lists the matches.
+- Bulk actions take `cameras: Ref[]` (1 to 50) and return one entry per
+  camera, so a partial failure is visible.
+- `confirm?: boolean` is added by the registry to every `disruptive` and
+  `destructive` schema (required in the MCP input schema). Commands never
+  declare it.
+- Times are ISO 8601 UTC strings; durations are whole seconds; bitrates
+  kbps; sizes bytes.
+
+## Effects
+
+Mesh UI's four effects, with the test rewritten for cameras. The question is
+"does this stop the cameras watching, or disturb the people around them?",
+where Mesh UI asked "does a device go offline?".
+
+| Effect | Meaning | Confirm | MCP hints |
+| --- | --- | --- | --- |
+| `query` | Reads only. Safe to repeat. Snapshots and clips are queries. | no | `readOnlyHint: true`, `idempotentHint: true` |
+| `write` | Changes something reversible, and every camera keeps watching and nobody nearby is disturbed: rename, night vision, spotlight, status light, pan and tilt, quality, app settings, turn a camera on, stop a siren. | no | `readOnlyHint: false`, `destructiveHint: false` |
+| `disruptive` | Stops a camera watching or alerting, or disturbs people near it, but can be reversed: it comes back on its own (restart, firmware update) or one action in the app puts it back (turn on, motion detection on). Sounding the siren is disruptive. | `confirm: true` | `destructiveHint: true` |
+| `destructive` | Cannot be undone from the app: recordings are deleted, the SD card is formatted, a camera is removed from the account. Getting back means a person sets it up again by hand, or the footage is gone. | `confirm: true` | `destructiveHint: true` |
+
+**Picking an effect, in order:** every camera keeps watching, nobody is
+disturbed and it is reversible, `write`. It cannot be undone from the app,
+`destructive`. Otherwise `disruptive`. A command that stops watching on
+purpose (turn off, motion detection off) is `disruptive` or a
+`confirmWhen` write; the command that brings it back stays a `write`.
+
+## Confirmation
+
+- The engine checks before `run`: a `disruptive` or `destructive` command
+  without `confirm: true` returns `needs_confirm` with a message for people:
+  "Turns off Nursery. It stops streaming, recording and detecting motion
+  until you turn it back on."
+- **`confirmWhen` writes** ask only when this run reduces monitoring:
+  `camera.motion_detection.set` and `camera.notifications.set` with
+  `enabled: false`, `camera.ptz.tracking.set` never.
+- The UI confirms in its dialog, the CLI needs `--confirm`, MCP agents pass
+  `confirm: true` themselves. Never remembered between calls.
+
+## Results and error codes
+
+```ts
+type ExecuteResult<R> =
+  | { ok: true; result: R }
+  | { ok: false; error: { code: ErrorCode; message: string; detail?: ErrorDetail } };
+```
+
+| Code | When |
+| --- | --- |
+| `unknown_command` | No spec with that id, or not offered on this surface. |
+| `bad_params` | zod validation failed, a `Ref` matched nothing or several cameras, a value is out of range. |
+| `needs_confirm` | `disruptive` or `destructive` without `confirm: true`, or a `confirmWhen` write that would reduce monitoring. |
+| `access_denied` | The CLI or MCP access level does not allow it, or a `sensitive` command while its switch is off. |
+| `not_signed_in` | No session for the brand the command needs, or it is dead after a refresh attempt. `detail.brand` says which. |
+| `needs_verification` | Sign-in needs a verification code (`auth.login.verify`). |
+| `not_supported` | The camera lacks the capability (no siren, not a Pan model, a brand without events). |
+| `camera_offline` | Wyze or the stream server reports the camera offline. |
+| `rate_limited` | The local budget or Wyze's limit was hit. `detail.retryAfterSec` set. |
+| `brand_error` | The brand's API answered with an error. `detail` holds the brand, its code and message. |
+| `stream_error` | The stream server failed to connect (timeout, DTLS failure, signaling failure, a refused source). `detail.path` says which. |
+| `network_error` | Timeout, DNS or TLS failure, no connectivity. |
+
+Messages are short, plain English, and never include tokens, keys, `enr`,
+request headers or raw bodies.
+
+## Catalogue
+
+Status column: **v1** is planned for the first releases, **later** is
+designed but waits on research ([../open-questions.md](../open-questions.md)).
+The Needs column is the capability the camera must have (`needs`); `-`
+means every camera can. Today only Wyze cameras have the extras.
+
+### auth (`commands/auth.ts`, scope account, surfaces ui and cli)
+
+Params are a union on `brand`: each brand's fields come from its
+`SetupSpec` ([backends.md](backends.md)).
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age | v1 |
+| `auth.login.start` | write | `brand`, then the brand's fields (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer `needs_verification` | v1 |
+| `auth.login.verify` | write | `brand`, `code` | Finishes a sign-in that asked for a code | v1 |
+| `auth.logout` | write | `brand` | Signs out of that brand and forgets its tokens and camera keys on this computer | v1 |
+
+### account (`commands/account.ts`, scope account)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `account.get` | query | `brand?` | Per brand: email, name, camera count; for Wyze, Cam Plus state (read only, never upsold) | v1 |
+
+### camera (`commands/camera.ts`)
+
+| Id | Effect | Params | Needs | Notes | Status |
+| --- | --- | --- | --- | --- | --- |
+| `camera.list` | query | `group?` | - | Every camera from every signed-in brand, with brand, state, model, capabilities, stream path. Poll 60s | v1 |
+| `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
+| `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures | v1 |
+| `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
+| `camera.rename` | write | `camera`, `name` | `rename` | Renames in the brand's account (the Wyze app shows it too). Cameras without `rename` are renamed locally with `app.cameras.set` | v1 |
+| `camera.on` | write | `camera` | `power` | Turns a camera back on | v1 |
+| `camera.off` | disruptive | `camera` | `power` | Privacy mode: stops streaming, recording and detection | v1 |
+| `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
+| `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled` | `motion_detection` | | v1 |
+| `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled` | `notifications` | Wyze push notifications for this camera | v1 |
+| `camera.night_vision.set` | write | `camera`, `mode: auto\| `night_vision` |on\|off` | | v1 |
+| `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | | v1 |
+| `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees | v1 |
+| `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight; which models, to be confirmed from the device list) | v1 |
+| `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | | v1 |
+| `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze stops it after about 30s | v1 |
+| `camera.siren.stop` | write | `camera` | `siren` | | v1 |
+| `camera.firmware.update` | disruptive | `camera` | `firmware` | Restarts the camera | later |
+| `camera.sd.get` | query | `camera` | `sd_card` | Card size and free space | later |
+| `camera.sd.format` | destructive | `camera` | `sd_card` | Erases local recordings. Type-to-confirm the camera name | later |
+
+### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `camera.ptz.move` | write | `camera`, `direction: up\|down\|left\|right`, `steps?` | One step per call; the UI repeats while held | v1 |
+| `camera.ptz.goto` | write | `camera`, `pan`, `tilt` | Absolute position in degrees | v1 |
+| `camera.ptz.home` | write | `camera` | | v1 |
+| `camera.ptz.presets.list` | query | `camera` | Needs `ptz_presets` | later |
+| `camera.ptz.preset.go` | write | `camera`, `preset` | Needs `ptz_presets` | later |
+| `camera.ptz.tracking.set` | write | `camera`, `enabled` | Motion tracking. Needs `ptz_tracking` | later |
+
+### stream (`commands/stream.ts`, the local stream server)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`), route (`lan`, `relay`), resolution, fps, kbps, uptime, last error. Local only, poll 2s | v1 |
+| `stream.connect` | query | `camera`, `offer` (SDP) | WebRTC signaling for the window's player, answered by the stream server. `surfaces: ["ui"]` | v1 |
+| `stream.restart` | write | `camera` | Reconnects one camera's stream | v1 |
+| `stream.quality.set` | write | `camera`, `quality: hd\|sd` | Needs `quality` | v1 |
+| `stream.path.set` | write | `camera`, `path` (`auto` or one the brand offers) | Overrides the automatic choice (scope app). Needs `stream_path` | v1 |
+| `stream.talk.start` / `.stop` | write | `camera` | Two-way audio; the window sends the microphone track over the same WebRTC session. `surfaces: ["ui"]`. Needs `talk` | later |
+
+### event (`commands/event.ts`)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `event.list` | query | `cameras?`, `types?`, `since?`, `limit?` | Motion, sound, person and other events the brand stored, from every camera with `events`. Poll 30s on Events | v1 |
+| `event.get` | query | `event` | One event with its thumbnail and clip (core fetches and serves the bytes; the renderer never gets a brand's URLs). Needs `events` | v1 |
+| `event.clip.save` | write | `event`, `path?` | Saves the clip as MP4. `sensitive: "image"` on the CLI and MCP. Needs `event_clips` | v1 |
+| `event.delete` | destructive | `events: Ref[]` | Deletes recordings from the brand's cloud. Needs `event_delete` | later |
+
+### app (`commands/app.ts`, scope app, no brand calls)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `app.settings.get` | query | | Settings the CLI also needs | v1 |
+| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand) | v1 |
+| `app.groups.set` | write | `groups: string[]` | Group names, in order | v1 |
+| `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |
+| `app.access.set` | write | `cli?`, `mcp?`, `secrets?`, `images?` | Window only: hidden from MCP, `bad_params` from the CLI | v1 |
+| `app.audit.list` | query | `since?` | CLI and MCP calls, never their results | v1 |
+| `app.cli.install` | write | | Puts `cam-ui` on PATH. Not an MCP tool | v1 |
+
+Not commands: the wall layout, the group being viewed, mute, volume, full
+screen, theme and panel sizes. They are view state in the renderer, as
+Mesh UI keeps navigation and filters.
+
+## Testing every command
+
+Every command has a test that runs it through `engine.execute` against the
+demo backend, including its `bad_params`, `needs_confirm` and
+`not_supported` cases (the video-only demo camera covers the last). Each
+brand's client is tested against its fake (`test/fake-<brand>/`); the stream server against recorded TUTK and WebRTC fixtures. See
+[../testing.md](../testing.md).

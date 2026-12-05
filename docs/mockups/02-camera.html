@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  .cam { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 4px 12px 12px; }
+  .left { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .video { width: 100%; aspect-ratio: 16 / 9; max-height: calc(100% - 140px); margin: 0 auto; }
+  .crosshair { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); opacity: .5; }
+  .crosshair::before, .crosshair::after { content: ""; position: absolute; background: #fff; }
+  .crosshair::before { left: 13px; top: 0; width: 2px; height: 28px; }
+  .crosshair::after { top: 13px; left: 0; height: 2px; width: 28px; }
+  .cbar { display: flex; align-items: center; gap: 6px; height: 32px; }
+  .vol { width: 90px; height: 4px; border-radius: 99px; background: var(--card-2); position: relative; }
+  .vol i { position: absolute; left: 0; top: 0; bottom: 0; width: 55%; border-radius: 99px; background: var(--fg-2); }
+  .vol b { position: absolute; left: 55%; top: 50%; width: 12px; height: 12px; border-radius: 99px; background: var(--fg); transform: translate(-50%, -50%); }
+  .sep-v { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+  .today { position: relative; height: 96px; }
+  .track { position: absolute; left: 0; right: 0; top: 58px; height: 2px; background: var(--border-2); border-radius: 99px; }
+  .tick { position: absolute; top: 52px; width: 2px; height: 14px; border-radius: 1px; background: var(--c); }
+  .thumb { position: absolute; top: 0; width: 80px; height: 45px; border-radius: 6px; overflow: hidden; transform: translateX(-50%); box-shadow: 0 0 0 1px var(--border-2); }
+  .hours { position: absolute; left: 0; right: 0; top: 72px; display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+  .now { position: absolute; top: 46px; width: 2px; height: 26px; background: var(--fg); border-radius: 1px; }
+  .panel { overflow-y: auto; display: flex; flex-direction: column; gap: 24px; padding-bottom: 24px; padding-right: 2px; }
+  .panel .rows > .r { gap: 16px; min-height: 52px; padding: 10px 14px; }
+  .dpad { position: relative; width: 148px; height: 148px; border-radius: 99px; background: var(--card-2); margin: 4px auto 0; }
+  .dpad .k { position: absolute; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 99px; color: var(--muted); }
+  .dpad .k svg { width: 20px; height: 20px; }
+  .dpad .k.on { background: var(--hover); color: var(--fg); }
+  .dpad .home { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; transform: translate(-50%, -50%); border-radius: 99px; background: var(--card); display: grid; place-items: center; color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--border); }
+  .dpad .home svg { width: 18px; height: 18px; }
+  .act { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+  .act + .act { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+</style>
+</head>
+<body data-crumbs="Cameras / Nursery" data-subtitle="Live · LAN · 1080p, 20 fps" data-switcher data-fill>
+<div id="tools">
+  <button class="btn tool" title="Previous camera ([)"><i data-lucide="chevron-left"></i>Prev</button>
+  <button class="btn tool" title="Next camera (])">Next<i data-lucide="chevron-right"></i></button>
+</div>
+<div id="page" class="cam">
+  <div class="left">
+    <div class="tile-video video">
+      <div class="scene" id="v-main"></div>
+      <div class="crosshair"></div>
+    </div>
+    <div class="cbar">
+      <span class="pill ok" style="color:var(--fg)">Live</span><span class="xs muted mono">0.4s</span>
+      <div class="sep-v"></div>
+      <button class="btn ghost icon sm" title="Mute (M)"><i data-lucide="volume-2"></i></button>
+      <div class="vol"><i></i><b></b></div>
+      <div class="sep-v"></div>
+      <button class="btn sm" title="Hold to talk (Space)"><i data-lucide="mic"></i>Talk</button>
+      <div class="ml-auto row-6">
+        <div class="input select tool" style="height:28px">HD</div>
+        <button class="btn sm"><i data-lucide="camera"></i>Snapshot</button>
+        <button class="btn sm icon" title="Full screen (F11)"><i data-lucide="maximize"></i></button>
+      </div>
+    </div>
+    <div class="section" style="gap:8px">
+      <div class="row between"><span class="sm m">Today</span><span class="xs muted">7 events · most around 2 PM</span></div>
+      <div class="today" id="today">
+        <div class="track"></div>
+        <div class="hours"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <section class="section">
+      <div class="section-h"><h2>Controls</h2></div>
+      <div class="card rows">
+        <div class="r"><div class="grow"><div class="t">Motion detection</div><div class="d">Records a clip and tags motion events</div></div><span class="switch on"></span></div>
+        <div class="r"><div class="grow"><div class="t">Notifications</div><div class="d">Wyze sends alerts to your phone</div></div><span class="switch on"></span></div>
+        <div class="r"><div class="grow"><div class="t">Night vision</div></div><div class="input select tool" style="width:96px">Auto</div></div>
+        <div class="r"><div class="grow"><div class="t">Status light</div></div><span class="switch"></span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><h2>Pan and tilt</h2><div class="tools"><span class="xs muted">Arrow keys or drag the video</span></div></div>
+      <div class="card pad">
+        <div class="dpad">
+          <span class="k on" style="left:54px;top:6px"><i data-lucide="chevron-up"></i></span>
+          <span class="k" style="left:54px;bottom:6px"><i data-lucide="chevron-down"></i></span>
+          <span class="k" style="left:6px;top:54px"><i data-lucide="chevron-left"></i></span>
+          <span class="k" style="right:6px;top:54px"><i data-lucide="chevron-right"></i></span>
+          <span class="home" title="Home position"><i data-lucide="house"></i></span>
+        </div>
+        <div class="row between xs muted" style="margin-top:14px"><span>Pan 112°</span><span>Tilt 18°</span><span>Tracking off</span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><h2>Details</h2></div>
+      <div class="card pad">
+        <dl class="kv" style="margin:0">
+          <dt>Model</dt><dd>Wyze Cam Pan v3</dd>
+          <dt>Firmware</dt><dd>4.50.4.9222</dd>
+          <dt>IP address</dt><dd class="mono" style="font-size:12.5px">192.168.4.38<i data-lucide="copy" class="copy"></i></dd>
+          <dt>MAC</dt><dd class="mono" style="font-size:12.5px">7C:78:B2:4E:10:9A<i data-lucide="copy" class="copy"></i></dd>
+          <dt>Wi-Fi signal</dt><dd><span class="bars" data-n="3"><i></i><i></i><i></i><i></i></span>-58 dBm</dd>
+          <dt>Stream path</dt><dd>TUTK, LAN direct</dd>
+          <dt>Resolution</dt><dd>1920 x 1080, 20 fps</dd>
+          <dt>Bitrate</dt><dd>1.4 Mbps</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-h"><h2>Actions</h2></div>
+      <div class="card">
+        <div class="act"><button class="btn sm"><i data-lucide="siren"></i>Sound siren…</button><span class="risk d ml-auto">Disruptive</span></div>
+        <div class="act"><button class="btn sm"><i data-lucide="rotate-cw"></i>Restart camera…</button><span class="risk d ml-auto">Disruptive</span></div>
+        <div class="act"><button class="btn sm"><i data-lucide="power"></i>Turn off camera…</button><span class="risk d ml-auto">Disruptive</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  CU.scene("#v-main", "nursery", { time: "2026-12-04 16:42:07" });
+  const today = document.getElementById("today");
+  const evts = [[2.5, "--c-sound"], [7.1, "--c-motion"], [9.8, "--c-motion"], [13.6, "--c-person"], [14.2, "--c-motion"], [14.9, "--c-sound"], [16.1, "--c-motion"]];
+  const thumbs = [7.1, 13.6, 16.1];
+  evts.forEach(([h, c]) => {
+    const t = document.createElement("span"); t.className = "tick"; t.style.left = `calc(${(h / 24) * 100}% - 1px)`; t.style.setProperty("--c", `var(${c})`); today.appendChild(t);
+  });
+  thumbs.forEach((h, i) => {
+    const d = document.createElement("div"); d.className = "thumb"; d.id = "th" + i; d.style.left = (h / 24) * 100 + "%"; today.appendChild(d);
+    CU.scene(d, "nursery", { stamp: false, night: h < 8, seed: 3 + i });
+  });
+  const now = document.createElement("span"); now.className = "now"; now.style.left = (16.7 / 24) * 100 + "%"; today.appendChild(now);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command palette · Cam UI mockup</title>
+<link rel="stylesheet" href="assets/mockup.css">
+<style>
+  body { overflow: hidden; }
+  .bg { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  .pal { position: fixed; left: 50%; top: 40px; transform: translateX(-50%); width: 880px; height: 560px; background: var(--popover); border: 1px solid var(--border); border-radius: var(--modal-radius); box-shadow: 0 24px 64px -20px rgb(0 0 0 / 60%); display: flex; flex-direction: column; overflow: hidden; }
+  .inrow { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; }
+  .inrow > svg { width: 18px; height: 18px; color: var(--muted); }
+  .q { font-size: 15px; display: flex; align-items: center; }
+  .q .caret { display: inline-block; width: 1.5px; height: 18px; background: var(--fg); margin-left: 1px; }
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
+  .results { overflow: hidden; padding: 4px 8px 8px; }
+  .gh { display: flex; justify-content: space-between; padding: 12px 10px 6px; }
+  .res { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; }
+  .res.sel { background: var(--selected); }
+  .res .ic { width: 16px; height: 16px; color: var(--muted); flex-shrink: 0; }
+  .res .id { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+  mark { background: none; color: var(--fg); font-weight: 650; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fg) 35%, transparent); text-underline-offset: 2px; }
+  .preview { background: var(--bg); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .snap { aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; }
+  pre.code { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--card-2); font: 11.5px/1.55 var(--font-mono); color: var(--fg-2); white-space: pre-wrap; word-break: break-all; }
+  .foot { display: flex; gap: 16px; align-items: center; height: 36px; padding: 0 16px; font-size: 11.5px; color: var(--muted); background: color-mix(in srgb, var(--card-2) 72%, transparent); }
+  .foot .kbd { margin: 0 4px 0 0; }
+</style>
+</head>
+<body data-bare>
+<div id="page">
+  <iframe class="bg" id="bg" tabindex="-1"></iframe>
+  <div class="backdrop"></div>
+  <div class="pal" role="dialog" aria-label="Command palette">
+    <div class="inrow">
+      <i data-lucide="search"></i>
+      <div class="q">front<span class="caret"></span></div>
+      <span class="xs muted ml-auto">6 results</span>
+      <div class="input select tool">All</div>
+      <button class="btn ghost icon sm" title="Close (Esc)"><i data-lucide="x"></i></button>
+    </div>
+    <div class="body">
+      <div class="results">
+        <div class="gh"><span class="group-label">Cameras</span><span class="xxs muted">1</span></div>
+        <div class="res sel"><i data-lucide="cctv" class="ic"></i><div class="grow"><div class="sm m"><mark>Front</mark> door</div><div class="xs muted">Video Doorbell v2</div></div><span class="pill warn">Motion</span></div>
+        <div class="gh"><span class="group-label">Commands</span><span class="xxs muted">5</span></div>
+        <div class="res"><i data-lucide="camera" class="ic"></i><div class="grow"><div class="sm">Snapshot of <mark>Front</mark> door</div><div class="id">camera.snapshot {"camera":"Front door"}</div></div><span class="effect">query</span><span class="kbd">S</span></div>
+        <div class="res"><i data-lucide="moon" class="ic"></i><div class="grow"><div class="sm">Night vision on <mark>Front</mark> door…</div><div class="id">camera.night_vision.set</div></div><span class="effect">write</span></div>
+        <div class="res"><i data-lucide="bell-off" class="ic"></i><div class="grow"><div class="sm">Notifications on <mark>Front</mark> door…</div><div class="id">camera.notifications.set</div></div><span class="effect">write</span></div>
+        <div class="res"><i data-lucide="rotate-cw" class="ic"></i><div class="grow"><div class="sm">Restart <mark>Front</mark> door…</div><div class="id">camera.restart {"camera":"Front door"}</div></div><span class="effect disruptive">disruptive</span></div>
+        <div class="res"><i data-lucide="power" class="ic"></i><div class="grow"><div class="sm">Turn off <mark>Front</mark> door…</div><div class="id">camera.off {"camera":"Front door"}</div></div><span class="effect disruptive">disruptive</span></div>
+      </div>
+      <div class="preview">
+        <div class="snap" id="snap"></div>
+        <div>
+          <div class="row-6"><span class="dot" style="--c:var(--warning)"></span><span class="m">Front door</span><span class="xs muted">Motion 20s ago</span></div>
+          <div class="xs muted" style="margin-top:4px">Opens the camera. Video Doorbell v2, TUTK, LAN direct.</div>
+        </div>
+        <div class="row-6 wrap"><button class="btn xs"><i data-lucide="camera"></i>Snapshot</button><button class="btn xs"><i data-lucide="maximize-2"></i>Open</button><button class="btn xs"><i data-lucide="list"></i>Events</button></div>
+        <div>
+          <div class="xs muted" style="margin-bottom:6px">Command line</div>
+          <pre class="code">cam-ui run camera.get --params '{"camera":"Front door"}'</pre>
+          <div class="row between xs muted" style="margin-top:8px"><span>MCP tool <span class="mono fg2">camera_get</span></span><span><span class="kbd">Ctrl</span><span class="kbd">⇧</span><span class="kbd">C</span> Copy</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span><span class="kbd">↑</span><span class="kbd">↓</span>Move</span><span><span class="kbd">↵</span>Open</span><span><span class="kbd">Tab</span>Params</span><span class="ml-auto"><span class="kbd">Esc</span>Close</span></div>
+  </div>
+</div>
+<script src="assets/mockup.js"></script>
+<script>
+CU.ready(() => {
+  document.getElementById("bg").src = "01-wall.html?theme=" + document.documentElement.dataset.theme;
+  CU.scene("#snap", "porch", { time: "2026-12-04 16:42:01" });
+});
+</script>
+</body>
+</html>
