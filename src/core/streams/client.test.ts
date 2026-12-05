@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test/fake-streamd/server";
+import { BackendError } from "../errors";
+import { createStreamClient, type StreamClient } from "./client";
+
+const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n";
+
+const open: StreamClient[] = [];
+const make = (mode = "normal"): StreamClient => {
+  const c = createStreamClient(fakeOptions(mode));
+  open.push(c);
+  return c;
+};
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((c) => c.close()));
+});
+
+const errorOf = async (p: Promise<unknown>): Promise<BackendError> => {
+  const err = await p.then(
+    () => {
+      throw new Error("expected a failure");
+    },
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(BackendError);
+  return err as BackendError;
+};
+
+/** No error a surface could see carries the token or a source URL. */
+const expectSafe = (err: BackendError, token: string) => {
+  const text = JSON.stringify({ message: err.message, detail: err.detail, stack: err.stack });
+  expect(text).not.toContain(token);
+  for (const c of CAMERAS) expect(text).not.toContain(c.source);
+  expect(text).not.toContain("s3cr3t");
+};
+
+describe("createStreamClient", () => {
+  it("starts the server on first use and maps GET /status", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    const all = await client.status();
+    expect(all.map((s) => s.camera)).toEqual(["cam-1", "cam-2"]);
+    expect(all[0]).toMatchObject({ state: "live", path: "tutk", route: "lan", codec: "h264", width: 1920, height: 1080, lastError: null });
+    expect(all[0]).not.toHaveProperty("viewers");
+    expect(await client.status("cam-2")).toHaveLength(1);
+    expect(await client.status("cam-9")).toEqual([]);
+  });
+
+  it("sends the token on every call", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    await client.status();
+    expect(await client.connect("cam-1", OFFER)).toMatch(/^v=0/);
+    await client.restart("cam-1");
+    await client.setQuality("cam-1", "sd");
+    expect((await client.status("cam-1"))[0]).toMatchObject({ width: 640, height: 360 });
+
+    const ep = await client.process.ready();
+    const requests = (await seen(ep)).requests.filter((r) => !r.path.startsWith("/__fake"));
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /status", // the readiness probe
+      "GET /status",
+      "POST /cameras/cam-1/webrtc",
+      "POST /cameras/cam-1/restart",
+      "POST /cameras/cam-1/quality",
+      "GET /status",
+    ]);
+    expect(requests.every((r) => r.authorized)).toBe(true);
+  });
+
+  it("resends the camera list when cameras change", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    expect(await client.status()).toHaveLength(2);
+    await client.setCameras(CAMERAS.slice(0, 1));
+    await vi.waitFor(async () => expect((await client.status()).map((s) => s.camera)).toEqual(["cam-1"]));
+  });
+
+  it("maps failures to stream_error with detail.path and status, never leaking secrets", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    const { token } = await client.process.ready();
+
+    const bad = await errorOf(client.connect("cam-1", "not an offer"));
+    expect(bad.code).toBe("stream_error");
+    expect(bad.detail).toEqual({ path: "tutk", status: 400 });
+    expectSafe(bad, token);
+
+    const unknown = await errorOf(client.restart("cam-9"));
+    expect(unknown.code).toBe("stream_error");
+    expect(unknown.detail).toEqual({ status: 404 });
+    expectSafe(unknown, token);
+  });
+
+  it("is usable right after start even when the server applies stdin late", async () => {
+    const client = make("slow-hello");
+    await client.setCameras(CAMERAS);
+    // Without waiting for the token this first call would get a 401 (stream_error).
+    await expect(client.status()).resolves.toBeInstanceOf(Array);
+  });
+
+  it("never passes a source URL through lastError", async () => {
+    const client = make("leaky");
+    await client.setCameras(CAMERAS);
+    const all = await client.status();
+    expect(all[0]?.lastError).toMatchObject({ code: "connect_failed", message: "The stream failed." });
+    expect(JSON.stringify(all)).not.toContain("s3cr3t");
+  });
+
+  it("keeps working after the server crashes and restarts", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    const first = await client.process.ready();
+    await crash(first);
+    await vi.waitFor(() => expect(client.process.status).not.toBe("running"));
+    expect(await client.status()).toHaveLength(2);
+    expect((await client.process.ready()).token).not.toBe(first.token);
+  });
+
+  it("answers stream_error once the server has given up", async () => {
+    const client = make("crash");
+    await client.setCameras(CAMERAS);
+    const { token } = await client.process.ready();
+    await vi.waitFor(() => expect(client.process.status).toBe("failed"), { timeout: 10_000, interval: 50 });
+    const err = await errorOf(client.connect("cam-1", OFFER));
+    expect(err.code).toBe("stream_error");
+    expect(err.message).toMatch(/repeated crashes/);
+    expect(err.detail).toEqual({ path: "tutk" });
+    expectSafe(err, token);
+    const logs = client.process.logs().join("\n");
+    expect(logs).not.toContain(token);
+    for (const c of CAMERAS) expect(logs).not.toContain(c.source);
+  });
+
+  it("answers stream_error after close", async () => {
+    const client = make();
+    await client.status();
+    await client.close();
+    expect((await errorOf(client.status())).code).toBe("stream_error");
+  });
+});

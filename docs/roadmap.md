@@ -254,7 +254,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: Answer open question 12 and make the clips: render each demo camera's scene from `src/core/demo/scenes.ts` into a short seamless loop (about 10 s) with gentle motion (a slow pan, a car or a moving branch where the scene has one), then encode to H.264 Annex B (baseline or main profile, 1280x720 HD at about 1 Mbps and a 640x360 SD variant, keyframe every second) so `streamd` can loop them without transcoding or ffmpeg at runtime. The script is dev-only (it may use ffmpeg or a headless Electron render); the clips are committed, invented, with no real footage, and the total stays under about 15 MB. Name the format and frame rate in the README so M2.4 can pace frames.
 - done when: every demo camera has an HD and SD clip that loops without a visible jump; the script regenerates them byte-for-byte or documents why not; open question 12 is answered in the doc.
 
-### M2.3 Stream server client ☐
+### M2.3 Stream server client ✅ (#42)
 - issue: [#32](https://github.com/pkkid/cam-ui/issues/32)
 - after: M1.R
 - docs: architecture/stream-server.md (process contract, HTTP API), architecture/overview.md (processes and hosts), architecture/security.md
