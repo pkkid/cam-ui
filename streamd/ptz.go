@@ -56,7 +56,7 @@ func parsePTZ(r io.Reader) (ptzRequest, error) {
 	}
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil || dec.More() {
+	if err := dec.Decode(&body); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 		return ptzRequest{}, errPTZRequest
 	}
 	move, abs, home := body.Direction != nil, body.Pan != nil || body.Tilt != nil, body.Home != nil
@@ -76,7 +76,7 @@ func parsePTZ(r io.Reader) (ptzRequest, error) {
 		}
 		return req, nil
 	case abs && !move && !home && body.Steps == nil:
-		if body.Pan == nil || body.Tilt == nil || abs32(*body.Pan) > ptzPanLimit || abs32(*body.Tilt) > ptzTiltLimit {
+		if body.Pan == nil || body.Tilt == nil || !inRange(*body.Pan, ptzPanLimit) || !inRange(*body.Tilt, ptzTiltLimit) {
 			return ptzRequest{}, errPTZRequest
 		}
 		return ptzRequest{Goto: true, Pan: *body.Pan, Tilt: *body.Tilt}, nil
@@ -86,12 +86,7 @@ func parsePTZ(r io.Reader) (ptzRequest, error) {
 	return ptzRequest{}, errPTZRequest
 }
 
-func abs32(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
+func inRange(v, limit int) bool { return v >= -limit && v <= limit }
 
 // delta is a move's pan and tilt change in degrees.
 func (req ptzRequest) delta() (pan, tilt int) {

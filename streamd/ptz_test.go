@@ -34,7 +34,8 @@ func TestParsePTZ(t *testing.T) {
 		`{"steps":2}`, `{"pan":90}`, `{"tilt":10}`, `{"pan":181,"tilt":0}`, `{"pan":0,"tilt":-91}`,
 		`{"pan":1.5,"tilt":0}`, `{"home":false}`, `{"home":"yes"}`, `{"home":true,"direction":"left"}`,
 		`{"pan":1,"tilt":1,"home":true}`, `{"pan":1,"tilt":1,"steps":1}`, `{"direction":"left","pan":1,"tilt":1}`,
-		`{"direction":"left","speed":9}`, `{"home":true}{"home":true}`,
+		`{"direction":"left","speed":9}`, `{"home":true}{"home":true}`, `{"home":true}]`, `{"home":true}}`,
+		`{"pan":-9223372036854775808,"tilt":0}`,
 	} {
 		if got, err := parsePTZ(strings.NewReader(body)); err == nil {
 			t.Errorf("%s accepted: %+v", body, got)
@@ -260,9 +261,11 @@ func TestPTZNotSupported(t *testing.T) {
 		{ID: "fixed", Source: "demo:front-door"},
 		{ID: "wyze", Source: wyzeURL("192.0.2.7")},
 		{ID: "refused", Source: "rtsp://192.0.2.9/stream?ptz=true"},
+		{ID: "bad-demo", Source: "demo:../x?ptz=true"},
+		{ID: "bad-wyze", Source: "wyze://192.0.2.7?uid=x&ptz=true"},
 	}})
 	h.waitFor("wyze", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" })
-	for _, id := range []string{"fixed", "wyze", "refused"} {
+	for _, id := range []string{"fixed", "wyze", "refused", "bad-demo", "bad-wyze"} {
 		res, body := h.post("/cameras/"+id+"/ptz", "application/json", `{"home":true}`)
 		if res.StatusCode != 501 || !strings.Contains(body, "not_supported") {
 			t.Errorf("%s: %d %s", id, res.StatusCode, body)

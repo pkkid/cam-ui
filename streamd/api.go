@@ -121,17 +121,19 @@ func (s *Server) accept(cam *camera) error {
 	if err != nil {
 		return err
 	}
-	cam.canPTZ = sourcePTZ(cam.cfg.Source)
 	if scheme == "wyze" {
-		cam.wyze, err = parseWyzeSource(cam.cfg.Source)
-		return err
+		if cam.wyze, err = parseWyzeSource(cam.cfg.Source); err != nil {
+			return err
+		}
+		cam.canPTZ = sourcePTZ(cam.cfg.Source)
+		return nil
 	}
 	name, err := demoClipName(cam.cfg.Source)
 	if err != nil {
 		return err
 	}
 	cam.clip = name
-	if cam.canPTZ {
+	if cam.canPTZ = sourcePTZ(cam.cfg.Source); cam.canPTZ {
 		cam.status.PTZ = &PTZPosition{}
 	}
 	return nil
