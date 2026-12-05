@@ -84,6 +84,14 @@ type StreamSource = {
 };
 ```
 
+`model.ts` also holds the types around these: `BrandStatus` and
+`LoginResult` (sign-in), `CameraProperty`, `CameraAction` and `EventQuery`
+(the optional backend methods), `AppSettings` and `CameraPrefs`
+(`settings.json`: groups, per-camera hidden, group, order, local name and
+path override, snapshot folder, access levels, Reveal secrets and Allow
+camera images) and `HostEvent`. `CAPABILITIES` and `CAMERA_STATES` list the
+unions' values for tests.
+
 `null` means the brand did not report the value; the UI shows `-` and a
 dashed, disabled switch, as Mesh UI does. A setting whose capability the
 camera lacks is not shown at all.

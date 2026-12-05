@@ -27,6 +27,7 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
   sensitive?: "secret" | "image"; // result holds a credential, or a picture from a camera
   access?: "full";            // the CLI and MCP need Full access whatever the effect
   poll?: number;              // query: poll interval in seconds, from src/core/poll.ts
+  demoOnly?: true;            // registered only when the demo backend is active
   confirmMessage?(ctx, params): Promise<string>;     // disruptive and destructive
   confirmWhen?(ctx, params): Promise<string | null>; // write: the message when this run reduces monitoring
   run(ctx: CommandContext, params: z.infer<P>): Promise<R>;
@@ -35,13 +36,21 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
 
 - `run` returns plain JSON from the model (`src/core/model.ts`), never a raw
   brand response, and never a key, token, `enr` or source URL.
-- `ctx` gives `ctx.backend`, `ctx.streams` (the stream server client),
-  `ctx.session`, `ctx.resolve` (names to ids), `ctx.settings`, `ctx.now()`.
-  Commands never call `fetch`.
+- `ctx` gives `ctx.backends` (every active backend: the registered brands,
+  or demo alone), `ctx.backendFor(cameraId)` (the backend that lists that
+  camera), `ctx.streams` (the stream server client), `ctx.camera` (the
+  camera the `camera` param resolved to), `ctx.cameras()`, `ctx.resolve`
+  (a Ref to its camera), `ctx.require(camera, capability)`,
+  `ctx.settings`, `ctx.now()`; `ctx.session` joins them in M3. Commands
+  never call `fetch`.
+- The engine resolves a `camera` param itself: the command's `run` gets the
+  camera id in `params.camera` and the camera in `ctx.camera`. A name
+  matches the brand's name or the local name from `app.cameras.set`.
 - `needs` names a camera capability from the model (`ptz`, `spotlight`,
   `siren`, `events`, ...). The engine answers `not_supported` when the
   camera lacks it, before any confirm or backend call, and the UI hides the
-  control. This is how commands stay brand-neutral: they never check the
+  control. Commands that find their camera another way (`event.get` from
+  an event) call `ctx.require(camera, capability)`, which answers the same. This is how commands stay brand-neutral: they never check the
   brand, only the capability ([brands.md](brands.md)).
 - `surfaces` limits where a command is offered. `stream.connect` is `ui`
   only (it carries WebRTC signaling for the window). Sign-in commands are

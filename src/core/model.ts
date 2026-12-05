@@ -1,0 +1,243 @@
+/**
+ * Cam UI's own types. Commands return these, never raw responses from a
+ * brand's API. They are the same for every brand; what differs is which
+ * capabilities a camera has and which values are null.
+ * See docs/architecture/data-model.md.
+ *
+ * Hotspot: later stories only add to this file, in small additive edits.
+ */
+
+/** ISO 8601 UTC time string. */
+export type Iso = string;
+
+export type Effect = "query" | "write" | "disruptive" | "destructive";
+
+/** "wyze", "demo", later "rtsp", ... */
+export type BrandId = string;
+
+/**
+ * "<brand>:<the brand's own id>", e.g. "wyze:2CAA8E000000" (Wyze's MAC,
+ * uppercase, no separators). Stable across restarts and renames.
+ */
+export type CameraId = string;
+
+export type EventId = string;
+
+/**
+ * What a camera can do beyond live video, which every camera has. Every
+ * camera-scoped command names the one it needs (`needs`), and the engine
+ * answers `not_supported` for a camera without it.
+ */
+export const CAPABILITIES = [
+  "quality",
+  "talk",
+  "snapshot",
+  "stream_path",
+  "rename",
+  "power",
+  "restart",
+  "firmware",
+  "motion_detection",
+  "notifications",
+  "night_vision",
+  "status_light",
+  "flip",
+  "spotlight",
+  "floodlight",
+  "siren",
+  "ptz",
+  "ptz_presets",
+  "ptz_tracking",
+  "sd_card",
+  "events",
+  "event_clips",
+  "event_delete",
+] as const;
+
+export type Capability = (typeof CAPABILITIES)[number];
+
+export const CAMERA_STATES = ["live", "connecting", "reconnecting", "off", "offline", "needs_cloud", "unsupported"] as const;
+
+export type CameraState = (typeof CAMERA_STATES)[number];
+
+/** Brand-defined stream path names; Wyze uses "tutk" and "webrtc". */
+export type StreamPath = string;
+
+export type NightVision = "auto" | "on" | "off";
+
+export type Quality = "hd" | "sd";
+
+export type Camera = {
+  id: CameraId;
+  brand: BrandId;
+  name: string;
+  /** Product model, e.g. "HL_CAM4". */
+  model: string;
+  /** "Cam v4" */
+  modelName: string;
+  firmware: string | null;
+  /** The brand's view; true for cameras added by hand. */
+  online: boolean;
+  /** Power (privacy mode off); true without "power". */
+  on: boolean;
+  /** As the brand last saw it. */
+  lanIp: string | null;
+  signalDbm: number | null;
+  capabilities: Capability[];
+  settings: {
+    motionDetection: boolean | null;
+    notifications: boolean | null;
+    nightVision: NightVision | null;
+    statusLight: boolean | null;
+    flipped: boolean | null;
+  };
+  path: { preferred: StreamPath | null; override: StreamPath | null };
+  /** ISO time of the brand's latest thumbnail. */
+  thumbnailAt: Iso | null;
+};
+
+export type StreamStatus = {
+  camera: CameraId;
+  state: CameraState;
+  path: StreamPath | null;
+  reason?: "model" | "override" | "fallback";
+  route: "lan" | "relay" | null;
+  codec: "h264" | "h265" | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  kbps: number | null;
+  since: Iso | null;
+  lastError: { code: string; message: string; at: Iso } | null;
+};
+
+export type EventType = "motion" | "sound" | "person" | "vehicle" | "pet" | "package" | "other";
+
+export type CameraEvent = {
+  id: EventId;
+  camera: CameraId;
+  at: Iso;
+  type: EventType;
+  durationSec: number | null;
+  hasClip: boolean;
+};
+
+/**
+ * Secret. Only session.ts and the stream server client use it. The URL
+ * carries the credentials (for Wyze: IP, p2pId, enr, MAC, model). No command
+ * returns it and it never crosses IPC, MCP, logs or errors.
+ */
+export type StreamSource = {
+  camera: CameraId;
+  /** A go2rtc source URL: "wyze://...", "rtsp://...". */
+  url: string;
+  path: StreamPath | null;
+};
+
+/** The field names of `StreamSource`, for tests that prove no result carries one. */
+export const STREAM_SOURCE_FIELDS = ["url"] as const;
+
+// ---------------------------------------------------------------------------
+// Brands and sign-in
+
+/** Where a brand's session ended up: the OS keychain, or memory until quit. */
+export type SessionStorageKind = "keychain" | "memory";
+
+/** One brand's sign-in state, as `auth.status` lists it. Never a token or key. */
+export type BrandStatus = {
+  brand: BrandId;
+  signedIn: boolean;
+  /** Waiting for a verification code (`auth.login.verify`). */
+  pending: boolean;
+  /** The account's email or name, for people. */
+  account: string | null;
+  /** Last 4 characters of the API key id, when the brand has one. */
+  keyIdLast4: string | null;
+  /** When the session started. */
+  since: Iso | null;
+  storage: SessionStorageKind;
+};
+
+/** What `Backend.login` answers. */
+export type LoginResult = { state: "signed_in" } | { state: "needs_verification"; hint: string | null };
+
+/** Settings a backend writes with `setProperty`. Each has a matching capability. */
+export type CameraProperty =
+  | "name"
+  | "power"
+  | "motion_detection"
+  | "notifications"
+  | "night_vision"
+  | "status_light"
+  | "flip"
+  | "spotlight"
+  | "floodlight"
+  | "ptz_tracking";
+
+export type PtzDirection = "up" | "down" | "left" | "right";
+
+/** One-off actions a backend runs with `runAction`. Each has a matching capability. */
+export type CameraAction =
+  | { kind: "restart" }
+  | { kind: "siren"; on: boolean }
+  | { kind: "firmware_update" }
+  | { kind: "sd_format" }
+  | { kind: "ptz_move"; direction: PtzDirection; steps: number }
+  | { kind: "ptz_goto"; pan: number; tilt: number }
+  | { kind: "ptz_home" }
+  | { kind: "ptz_preset"; preset: string };
+
+export type EventQuery = {
+  cameras?: CameraId[];
+  types?: EventType[];
+  since?: Iso;
+  limit?: number;
+};
+
+// ---------------------------------------------------------------------------
+// App settings (settings.json). Never a secret.
+
+/**
+ * How much the CLI or MCP may do, by effect: `off` nothing, `read` queries,
+ * `changes` everything but `destructive` and commands that need full access,
+ * `full` everything. The window is never limited.
+ * See docs/architecture/security.md#access-levels.
+ */
+export type AccessLevel = "off" | "read" | "changes" | "full";
+
+/** Local, per-camera choices. Never sent to the brand. */
+export type CameraPrefs = {
+  /** Left off the wall. */
+  hidden?: boolean;
+  /** The one group the camera is in, or null for none. */
+  group?: string | null;
+  /** Position on the wall, lowest first. */
+  order?: number | null;
+  /** A local display name that wins over the brand's. */
+  name?: string | null;
+  /** Stream path override (`stream.path.set`); null for automatic. */
+  path?: StreamPath | null;
+};
+
+export type AppSettings = {
+  /** Group names, in order. */
+  groups: string[];
+  cameras: Record<CameraId, CameraPrefs>;
+  /** Where snapshots and saved clips go; null until chosen. */
+  snapshotDir: string | null;
+  /** Default `full`. Set only in the window (`app.access.set`). */
+  cliAccess: AccessLevel;
+  /** Default `changes`. Set only in the window (`app.access.set`). */
+  mcpAccess: AccessLevel;
+  /** `sensitive: "secret"` commands on the CLI and MCP (default false). */
+  revealSecrets: boolean;
+  /** `sensitive: "image"` commands on the CLI and MCP (default false). */
+  allowImages: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Host events (engine to the window). Never brand data, a token or a key.
+
+export type HostEvent =
+  | { type: "session.changed"; brand: BrandId; state: "signed_out" | "signed_in"; storage: SessionStorageKind }
+  | { type: "demo.changed"; demo: boolean };

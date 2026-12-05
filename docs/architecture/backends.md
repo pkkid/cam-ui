@@ -13,6 +13,7 @@ interface Backend {
   brand: BrandId;
   label: string;                                        // "Wyze"
   setup: SetupSpec;                                     // how a person connects this brand
+  capabilities: readonly Capability[];                  // every capability any of its cameras can have
 
   // Required: every brand
   login(fields: Record<string, string>): Promise<LoginResult>; // may ask for a code
@@ -27,6 +28,7 @@ interface Backend {
   runAction?(id: CameraId, action: CameraAction): Promise<void>;
   events?(query: EventQuery): Promise<CameraEvent[]>;
   eventMedia?(id: EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
+  deleteEvents?(ids: EventId[]): Promise<void>;
 }
 
 type SetupSpec =
@@ -38,8 +40,19 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
 
 - The engine never calls an optional method on a camera that lacks the
   matching capability; it answers `not_supported` first. A brand that
-  declares a capability must implement the method behind it, and
-  `brands.test.ts` checks that for every registered backend.
+  declares a capability (in `capabilities`) must implement the method
+  behind it (`CAPABILITY_METHODS` in `backend.ts`: settings through
+  `setProperty`, restart, siren, pan and tilt through `runAction`, events
+  through `events`, `eventMedia` and `deleteEvents`; quality, talk,
+  snapshots and stream paths come from the stream server), and
+  `brands.test.ts` checks that for every registered backend and demo.
+- `src/core/brands/index.ts` registers each brand as
+  `{ brand, label, create(deps) }`. The host passes `deps`: the brand's own
+  section of the `SecretStore` and, in tests, a fake `fetch`.
+- The engine takes a list of backends and asks every signed-in one for its
+  cameras; a command reaches the backend that listed a camera with
+  `ctx.backendFor(id)`. Demo cameras carry the brand they imitate, so the
+  engine never routes by `camera.brand`.
 - `StreamSource` (a go2rtc source URL with its credentials) is the one
   secret type. Only `session.ts` and the stream server client touch it; no
   command returns it, and a test fails if a command's result schema
