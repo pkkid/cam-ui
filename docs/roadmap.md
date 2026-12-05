@@ -90,7 +90,7 @@ files: one-line edits by anyone), `src/shared/types.ts`, `src/core/poll.ts`,
 `test/setup.ts` and `src/core/commands/testkit.ts` (owned by M1.1, fixed
 there for every later command test).
 
-### M1.1 Scaffold and core contracts ☐
+### M1.1 Scaffold and core contracts ✅ (#16)
 - after: (none)
 - docs: architecture/overview.md, architecture/commands.md, architecture/backends.md, architecture/brands.md, architecture/data-model.md, testing.md
 - files: package.json, pnpm-lock.yaml, tsconfig.json, electron.vite.config.ts, vitest.config.ts, .gitignore, src/core/model.ts, src/core/backend.ts, src/core/spec.ts, src/core/registry.ts, src/core/engine.ts, src/core/engine.test.ts, src/core/spec.test.ts, src/core/errors.ts, src/core/poll.ts, src/core/format.ts, src/core/format.test.ts, src/core/streams.ts, src/core/brands/index.ts, src/core/brands/brands.test.ts, src/core/commands/index.ts, src/core/commands/testkit.ts, src/core/demo/index.ts, src/cli/index.ts, src/main/index.ts, src/preload/index.ts, src/renderer/index.html, src/renderer/src/main.tsx, src/renderer/src/App.tsx, test/setup.ts

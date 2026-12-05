@@ -29,6 +29,16 @@ never change, and never look.
   agent starts use a throwaway user data dir and demo or fake data, and run
   headless (never on the maintainer's display).
 
+## Guards and helpers
+
+- `test/setup.ts` runs before every test file and makes `fetch` throw for
+  any Wyze host (`wyze.com`, `wyzecam.com` and their subdomains) before a
+  request is sent. Local requests to the fake server pass through.
+- `src/core/commands/testkit.ts` runs a command through `engine.execute`
+  on a fresh demo engine (`demoEngine`, `run`, `runOk`, `runErr`), so
+  command tests go through the same validation, `needs`, confirm and error
+  mapping as the surfaces. Test-only specs go in its `commands` option.
+
 ## Layers
 
 | Layer | Tests |
