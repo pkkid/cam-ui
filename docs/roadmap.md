@@ -146,7 +146,7 @@ there for every later command test).
 - scope: The window everyone builds in. Hash routes for Wall, Camera, Events and Settings (Camera and Events render `ComingSoon`), Back and Forward, the topbar from ux/overview.md (icon and wordmark, crumbs, subtitle slot, view tools slot, search, Events bell, Refresh, theme flip, Settings, window controls on Windows and Linux, macOS inset), the shortcuts table (`F1`, `F5`, `Ctrl+,`, `Ctrl+E`, `Ctrl+0..9`, `Esc`, `Alt+arrows`), `useCommand` with loading, error and polling from `poll.ts`, and the toast host. `NoBrandYet` is the screen shown when not in demo and no brand is signed in, with a "Restart in demo mode" button. Port `pnpm ui:shot` (headless, demo data, throwaway user data dir, Gruvbox Hard dark by default, crop option).
 - done when: every route renders without console errors; shortcuts have tests; `pnpm ui:shot` produces topbar shots in light and dark, shown in the PR; the window never opens on the maintainer's display during tests.
 
-### M1.9 Command palette ☐
+### M1.9 Command palette ✅ (#26)
 - after: M1.7, M1.8
 - docs: ux/pages/command-palette.md, ux/overview.md (command palette, confirmations)
 - files: src/renderer/src/features/palette/CommandPalette.tsx, src/renderer/src/features/palette/PalettePreview.tsx, src/renderer/src/features/palette/PaletteResults.tsx, src/renderer/src/features/palette/ParamsForm.tsx, src/renderer/src/features/palette/placeRules.ts, src/renderer/src/features/palette/places.test.ts, src/renderer/src/features/palette/search.ts, src/renderer/src/features/palette/search.test.ts, src/renderer/src/lib/places.ts, src/renderer/src/virtual-places.d.ts, src/shared/places.ts, scripts/places.ts
