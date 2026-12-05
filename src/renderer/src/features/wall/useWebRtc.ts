@@ -208,7 +208,7 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
         } else if (st === "failed" || st === "closed") {
           retry();
         } else if (st === "disconnected") {
-          setState("reconnecting");
+          if (wasLive.current) setState("reconnecting");
           clearTimeout(timer);
           timer = setTimeout(() => pc === mine && mine.connectionState !== "connected" && retry(), DISCONNECT_GRACE_MS);
         }
