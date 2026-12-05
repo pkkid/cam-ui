@@ -24,7 +24,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:keychainless": "pnpm build && node scripts/dist-smoke.mjs --keychainless",
-    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "streamd": "node scripts/streamd.mjs build",
+    "streamd:test": "node scripts/streamd.mjs test",
+    "check": "pnpm typecheck && pnpm test && pnpm streamd:test && pnpm build",
     "cam-ui": "node scripts/cam-ui-dev.mjs",
     "ui:shot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ui-shot.mjs"
   },

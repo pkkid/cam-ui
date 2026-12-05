@@ -49,7 +49,10 @@ URL built by its brand's backend (`StreamSource` in
 [data-model.md](data-model.md)). It plays any source whose scheme is on its
 allowlist, compiled in, and refuses the rest with `stream_error`. The
 allowlist starts as `wyze` and the demo clip source, and grows only when a
-brand is added ([brands.md](brands.md)). `exec`, `ffmpeg`, `echo`, `expr`,
+brand is added ([brands.md](brands.md)). Today it is only `demo`; `wyze`
+joins with the Wyze producer. The scheme is the text before the first `:`
+(`demo:front-door`, `wyze://...`), matched without case. A refused camera
+stays in `/status` as `unsupported` with `lastError.code: "stream_error"`. `exec`, `ffmpeg`, `echo`, `expr`,
 `ngrok`, `pinggy` and `webtorrent` are never on it.
 
 ## Wyze paths per camera
@@ -95,11 +98,31 @@ later improvement ([open questions](../open-questions.md)).
   bytes>"}`, then `{"type":"cameras","cameras":[...]}` with each camera's
   id, source URL (for Wyze it carries IP, `p2pId`, `enr`, MAC and model),
   path and quality. Updates resend the list. The token guards the HTTP API.
+  Exact shapes:
+
+  ```jsonc
+  {"type":"hello","token":"<hex or base64url of 32 random bytes>"}  // at least 32 chars, accepted once
+  {"type":"cameras","cameras":[{"id":"front","source":"demo:front-door","path":"demo","quality":"hd"}]}
+  {"type":"quit"}
+  ```
+
+  `path` may be empty or null; `quality` is `hd` or `sd`. A camera with no
+  id, or a repeated id, is skipped. Until a valid `hello` arrives every
+  request gets 401. Bad lines are logged by code only (`bad_message`,
+  `bad_token`, `unknown_type`) and ignored.
+- **Listen:** `--listen` takes a loopback IP literal and port only
+  (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
+  with code 2 before binding.
 - **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
   line). The server also exits when its parent pid disappears, so a crashed
   app never leaves it running.
 - **Logs** go to stderr, one JSON line each, with camera ids, never source
   URLs, keys or `enr`. Main keeps the last 500 lines for the dev tools panel.
+  Each line has `time`, `level` (`info`, `warn`, `error`), `event` and only
+  the fixed fields `camera`, `code`, `msg`, `count` and `port`; `msg` is
+  scrubbed of anything shaped like a source URL. Events today: `ready`,
+  `hello`, `cameras`, `source_refused`, `stdin`, `stdin_closed`, `quit`,
+  `parent_exited`, `exit`.
 
 ## HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
 
@@ -114,6 +137,22 @@ later improvement ([open questions](../open-questions.md)).
 
 Only the engine calls this API. The renderer never gets the port or token.
 
+Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
+`unauthorized` for a missing or wrong token (checked before routing), 404
+`not_found` for an unknown route or camera id. Until video lands, the
+`/cameras/{id}/...` routes answer 501 `not_supported` for a known camera.
+
+`GET /status` returns the cameras in the order the engine sent them, with
+the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`
+for `camera`, plus `viewers`). Unknown values are `null`; a camera with no
+producer yet is `connecting`. Source URLs never appear.
+
+```json
+{"cameras":[{"id":"front","state":"connecting","path":"demo","route":null,
+  "codec":null,"width":null,"height":null,"fps":null,"kbps":null,
+  "viewers":0,"since":null,"lastError":null}]}
+```
+
 ## Demo mode
 
 In demo mode the engine sends cameras whose source is a bundled clip
@@ -123,8 +162,10 @@ path, so the window behaves exactly as it does with real cameras.
 
 ## Building
 
-`pnpm streamd` runs `go build` for the host into `resources/bin/`;
-`pnpm streamd:all` builds every release target. Releases build all targets
+`pnpm streamd` runs `go build` for the host into `resources/bin/`
+(`CGO_ENABLED=0`, `-trimpath`); `pnpm streamd:test` runs `go vet` and
+`go test ./...` and is part of `pnpm check`; `pnpm streamd:all` (with the
+packaging work) builds every release target. Releases build all targets
 in one job and the per-OS packaging jobs download them. Go is pinned in
 `streamd/go.mod` (`go 1.26`, as go2rtc requires).
 

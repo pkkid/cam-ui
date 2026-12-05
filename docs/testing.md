@@ -1,7 +1,8 @@
 # Testing
 
-Local-first and fast, as in Mesh UI: `pnpm check` (typecheck, test, build)
-before calling work done. GitHub Actions only runs a light cross-platform
+Local-first and fast, as in Mesh UI: `pnpm check` (typecheck, test, `go vet`
+and `go test ./...` in `streamd/` via `pnpm streamd:test`, build) before
+calling work done; it needs Go installed. GitHub Actions only runs a light cross-platform
 smoke on PRs and the release builds.
 
 ## The sandbox rule

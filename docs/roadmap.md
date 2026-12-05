@@ -238,7 +238,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 `docs/testing.md` and `.gitignore` (small edits by anyone),
 `THIRD_PARTY_NOTICES.md` (M2.1).
 
-### M2.1 streamd skeleton and process contract ☐
+### M2.1 streamd skeleton and process contract ✅ (#PR)
 - issue: [#30](https://github.com/pkkid/cam-ui/issues/30)
 - after: M1.R
 - docs: architecture/stream-server.md (process contract, HTTP API, sources), architecture/security.md (process boundaries), platform/build-and-release.md (building the stream server)
