@@ -26,20 +26,37 @@
  * `window.cam.execute("stream.connect")`; it never sees the stream
  * server's port or token.
  *
+ * `--fake` runs live mode against the fake Wyze (test/fake-wyze/, started
+ * in this process on a random 127.0.0.1 port, `CAM_UI_FAKE_ORIGIN` set as
+ * `pnpm dev:fake` does) instead of demo mode. It signs in the way a person
+ * does, from Settings, Camera accounts, with an account that asks for a
+ * code (`totp@example.com`, 123456), waits for Cameras found, opens the
+ * wall and checks frames as above. Then it signs out (Sign out…, confirmed)
+ * and checks the stream server holds no camera any more (its own `cameras`
+ * log line, read through a wrapper in a staged copy of the app; no tile
+ * video) and the brand's secrets section is gone from
+ * session.json. With a real keychain the section must exist while signed
+ * in; without one (memory only) session.json must never be written. The
+ * app is quit last and streamd must exit with it, as in demo mode.
+ *   --break-signin     the fake answers 500 to every sign-in, so the run must fail
+ *                      (proves the check fails when sign-in breaks)
+ *
  * Never shows a window: CAM_UI_HEADLESS=1 (offscreen), and on Linux no
  * DISPLAY or WAYLAND_DISPLAY and `--ozone-platform=headless`, as in
- * scripts/ui-shot.mjs. Never a real camera: demo mode only.
+ * scripts/ui-shot.mjs. Never a real camera or a real Wyze host: demo mode,
+ * or the fake Wyze with its cameras played as demo clips.
  *
- * Exits 0 when frames were decoded and streamd exited after the app; 1
- * otherwise, with the reason on stderr.
+ * Exits 0 when frames were decoded and streamd exited after the app (and,
+ * with --fake, sign-in and sign-out did what they should); 1 otherwise,
+ * with the reason on stderr.
  */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FRAMES = 10;
@@ -58,12 +75,15 @@ function parseArgs(argv) {
     if (arg === "--build") opts.build = true;
     else if (arg === "--no-build") opts.noBuild = true;
     else if (arg === "--json") opts.json = true;
+    else if (arg === "--fake") opts.fake = true;
+    else if (arg === "--break-signin") opts.breakSignin = true;
     else if (arg === "--help") opts.help = true;
     else if (arg === "--root") opts.root = resolve(argv[++i]);
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
     else throw new Error(`Unknown option ${arg}`);
   }
   if (!Number.isFinite(opts.timeout) || !(opts.timeout > 0)) throw new Error("--timeout must be a positive number of ms");
+  if (opts.breakSignin && !opts.fake) throw new Error("--break-signin needs --fake");
   return opts;
 }
 
@@ -169,9 +189,12 @@ async function waitForApp(session) {
 // ---------------------------------------------------------------------------
 // App
 
-function childEnv(userData, xdg) {
-  const env = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_DEMO: "1", CAM_UI_USER_DATA_DIR: userData, XDG_CONFIG_HOME: xdg };
-  for (const k of ["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL"]) delete env[k];
+/** Demo mode, or live mode against the fake Wyze at `fakeOrigin` (as `pnpm dev:fake`). */
+function childEnv(userData, xdg, fakeOrigin = null) {
+  const env = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_USER_DATA_DIR: userData, XDG_CONFIG_HOME: xdg };
+  if (fakeOrigin) env.CAM_UI_FAKE_ORIGIN = fakeOrigin;
+  else env.CAM_UI_DEMO = "1";
+  for (const k of ["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", ...(fakeOrigin ? ["CAM_UI_DEMO"] : ["CAM_UI_FAKE_ORIGIN"])]) delete env[k];
   if (process.platform === "linux") {
     delete env.DISPLAY;
     delete env.WAYLAND_DISPLAY;
@@ -179,10 +202,10 @@ function childEnv(userData, xdg) {
   return env;
 }
 
-function launch(root, userData, env) {
+function launch(root, userData, env, demo = true) {
   const electron = createRequire(import.meta.url)("electron");
   // DevTools on a random port; the app prints the endpoint it picked.
-  const args = [join(root, "out/main/index.js"), `--user-data-dir=${userData}`, "--remote-debugging-port=0", "--demo"];
+  const args = [join(root, "out/main/index.js"), `--user-data-dir=${userData}`, "--remote-debugging-port=0", ...(demo ? ["--demo"] : [])];
   if (process.platform === "linux") args.push("--ozone-platform=headless", "--ozone-override-screen-size=3840,2160", "--disable-gpu");
   // Video plays without a click in this run only (the app itself never needs autoplay with sound).
   args.push("--autoplay-policy=no-user-gesture-required");
@@ -268,6 +291,196 @@ const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
 }`;
 
 // ---------------------------------------------------------------------------
+// Live mode against the fake Wyze (--fake)
+
+/** The fake's account that asks for a code (test/fake-wyze/README.md). */
+const FAKE_EMAIL = "totp@example.com";
+
+/** Polls `expression` in the page until it is truthy; throws `what` after `ms`. */
+async function waitFor(session, expression, what, ms = 15_000) {
+  const deadline = Date.now() + ms;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await evaluate(session, expression).catch(() => null);
+    if (last) return last;
+    await sleep(100);
+  }
+  // A problem the dialog shows says more than the timeout.
+  const alert = await evaluate(session, `document.querySelector('[role="alert"]')?.textContent ?? null`).catch(() => null);
+  throw new Error(`${what}${alert ? `: the page says "${alert}"` : ` (not within ${ms / 1000}s)`}`);
+}
+
+/** Clicks the first button whose text is exactly `text`, under `scope` (a selector). */
+async function clickButton(session, text, scope = "body") {
+  const expr = `(() => {
+    const b = [...(document.querySelector(${JSON.stringify(scope)})?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled);
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`;
+  await waitFor(session, expr, `no enabled "${text}" button`, 10_000);
+}
+
+/** Focuses `selector` and types `text` the way a keyboard does (one input event per character). */
+async function typeInto(session, selector, text) {
+  await waitFor(session, `(() => { const el = document.querySelector(${JSON.stringify(selector)}); el?.focus(); return !!el && document.activeElement === el; })()`, `no ${selector} to type into`, 10_000);
+  for (const ch of text) await session.send("Input.insertText", { text: ch });
+}
+
+const DIALOG = '[data-slot="signin-dialog"]';
+const step = (name) => `document.querySelector('${DIALOG}')?.getAttribute("data-step") === ${JSON.stringify(name)}`;
+
+/**
+ * Sign in from Settings, Camera accounts: account, API key, the code, then
+ * Cameras found and Open the wall. Resolves with the cameras found.
+ */
+async function signIn(session, account) {
+  await evaluate(session, `location.hash = "#/settings/account"`);
+  await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="false"]')`, "Camera accounts shows no brand to sign in to");
+  await clickButton(session, "Sign in…", "#settings-account");
+  await waitFor(session, step("form-0"), "the sign-in dialog did not open");
+  await typeInto(session, `${DIALOG} input[name="email"]`, account.email);
+  await typeInto(session, `${DIALOG} input[name="password"]`, account.password);
+  await clickButton(session, "Continue", DIALOG);
+  await waitFor(session, step("form-1"), "the API key step did not show");
+  await typeInto(session, `${DIALOG} input[name="keyId"]`, account.keyId);
+  await typeInto(session, `${DIALOG} input[name="apiKey"]`, account.apiKey);
+  await clickButton(session, "Sign in", DIALOG);
+  await waitFor(session, step("code"), "sign-in did not ask for a code");
+  // The sixth digit submits; each digit moves the caret to the next box.
+  await typeInto(session, `${DIALOG} input[aria-label="Digit 1"]`, account.code);
+  await waitFor(session, step("cameras"), "the code was not accepted");
+  const found = await waitFor(
+    session,
+    `(() => { const n = document.querySelectorAll('${DIALOG} [data-slot="found-cameras"] li').length; return n > 0 && !document.querySelector('${DIALOG} [role="alert"]') ? n : 0; })()`,
+    "Cameras found listed no camera",
+  );
+  await clickButton(session, "Open the wall", DIALOG);
+  await waitFor(session, `!document.querySelector('${DIALOG}') && (location.hash === "" || location.hash === "#/")`, "Open the wall did not open the wall");
+  return found;
+}
+
+/** Sign out… on the brand's row, confirmed; then wait until the row says signed out. */
+async function signOut(session) {
+  await evaluate(session, `location.hash = "#/settings/account"`);
+  await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="true"]')`, "Camera accounts does not show the account signed in");
+  await clickButton(session, "Sign out…", "#settings-account");
+  await clickButton(session, "Sign out");
+  await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="false"]')`, "Sign out did not sign out");
+}
+
+/** The brand sections in session.json: null when there is no file. A file that cannot be read or parsed fails the run. */
+function sessionSections(userData) {
+  let raw;
+  try {
+    raw = readFileSync(join(userData, "session.json"), "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return null;
+    throw err;
+  }
+  return Object.keys(JSON.parse(raw).brands ?? {});
+}
+
+/**
+ * A copy of the app whose stream server is a wrapper that copies its stderr
+ * (JSON log lines; never a key or source) to `log`, so the run can read
+ * streamd's own camera count. `stream.status` cannot show it: it hides
+ * cameras the account no longer lists. Without a binary in `root` the copy
+ * has none either. test/ is linked for the demo clips.
+ */
+function stageWithStreamdLog(root, dir, log) {
+  const staged = join(dir, "app");
+  mkdirSync(join(staged, "resources/bin"), { recursive: true });
+  // A real copy: Electron resolves the main script's real path, and main finds resources/ from it.
+  cpSync(join(root, "out"), join(staged, "out"), { recursive: true });
+  cpSync(join(root, "package.json"), join(staged, "package.json"));
+  symlinkSync(join(repo, "node_modules"), join(staged, "node_modules"), "dir");
+  symlinkSync(join(repo, "test"), join(staged, "test"), "dir");
+  const real = join(root, "resources/bin", STREAMD);
+  if (existsSync(real)) {
+    const bin = join(staged, "resources/bin", STREAMD);
+    const q = (p) => `'${p.replaceAll("'", "'\\''")}'`;
+    writeFileSync(bin, `#!/bin/bash\nexec ${q(real)} "$@" 2> >(tee -a ${q(log)} >&2)\n`);
+    chmodSync(bin, 0o755);
+  }
+  return staged;
+}
+
+/** The camera count in streamd's last `cameras` log line, or null before it sent one. */
+function streamdCameraCount(log) {
+  let count = null;
+  for (const line of (existsSync(log) ? readFileSync(log, "utf8") : "").split("\n")) {
+    try {
+      const e = JSON.parse(line);
+      // streamd always writes the count (0 included); anything else is not a count.
+      if (e.event === "cameras") count = Number.isInteger(e.count) && e.count >= 0 ? e.count : NaN;
+    } catch {}
+  }
+  return count;
+}
+
+/** Runs a command through the app's own bridge, as the UI does. */
+const pageCommand = (session, id, params = {}) => evaluate(session, `window.cam.execute(${JSON.stringify(id)}, ${JSON.stringify(params)})`);
+
+/**
+ * The --fake checks between start and quit. Fills `result` and returns the
+ * problems found; frames are checked by the caller as in demo mode.
+ */
+async function fakeChecks(session, { userData, account, timeout, result, streamdLog }) {
+  const problems = [];
+  try {
+    result.found = await signIn(session, account);
+    result.signedIn = true;
+    log(`signed in as ${account.email}: ${result.found} camera(s) found`);
+  } catch (err) {
+    problems.push(`sign-in failed: ${err instanceof Error ? err.message : err}`);
+    return problems;
+  }
+  const status = await pageCommand(session, "auth.status");
+  const brand = status.ok ? status.result.brands.find((b) => b.signedIn) ?? null : null;
+  result.storage = brand?.storage ?? null;
+  result.brand = brand?.brand ?? null;
+  const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: FRAMES, timeout })})`);
+  Object.assign(result, seen);
+  log(`frames: ${JSON.stringify(seen)}`);
+  result.sectionsSignedIn = sessionSections(userData);
+  log(`storage: ${result.storage}; session.json sections while signed in: ${JSON.stringify(result.sectionsSignedIn)}`);
+  if (result.storage === "keychain" && !result.sectionsSignedIn?.includes(result.brand)) problems.push(`signed in with a keychain, but session.json has no ${result.brand} section`);
+  if (result.storage === "memory" && result.sectionsSignedIn !== null) problems.push("signed in without a keychain, but session.json was written");
+  result.streamdSignedIn = streamdPids(result.appPid);
+  result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
+
+  try {
+    await signOut(session);
+    result.signedOut = true;
+  } catch (err) {
+    problems.push(`sign-out failed: ${err instanceof Error ? err.message : err}`);
+    return problems;
+  }
+  // The stream server is sent an empty camera list: nothing is served or played any more.
+  // Its own log says how many cameras it holds; stream.status hides cameras the account dropped.
+  const deadline = Date.now() + 10_000;
+  let served = null;
+  while (Date.now() < deadline) {
+    served = streamdCameraCount(streamdLog);
+    if (served === 0) break;
+    await sleep(200);
+  }
+  result.servedAfterSignOut = served;
+  await evaluate(session, `location.hash = "#/"`);
+  await sleep(1_000);
+  result.videosAfterSignOut = await evaluate(session, `document.querySelectorAll("video[data-camera-video]").length`);
+  result.sectionsSignedOut = sessionSections(userData);
+  log(`streamd cameras: ${result.streamdCamerasSignedIn} while signed in`);
+  log(`after sign-out: streamd holds ${served} camera(s), ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
+  if (!(result.streamdCamerasSignedIn > 0)) problems.push(`streamd held ${result.streamdCamerasSignedIn} camera(s) while signed in`);
+  if (served !== 0) problems.push(`the stream server still holds ${served} camera(s) after sign-out`);
+  if (result.videosAfterSignOut !== 0) problems.push(`the wall still has ${result.videosAfterSignOut} camera <video> after sign-out`);
+  if (result.sectionsSignedOut?.includes(result.brand)) problems.push(`session.json still has a ${result.brand} section after sign-out`);
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -281,25 +494,45 @@ async function main() {
   log(`app: ${opts.root}`);
   log(`streamd: ${existsSync(join(opts.root, "resources/bin", STREAMD)) ? "present" : "missing"}`);
 
-  const scratch = mkdtempSync(join(tmpdir(), "cam-ui-M2.9-e2e-"));
+  const scratch = mkdtempSync(join(tmpdir(), opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
   const userData = join(scratch, "user-data");
   const xdg = join(scratch, "xdg-config");
   mkdirSync(userData, { recursive: true });
   mkdirSync(xdg, { recursive: true });
-  const app = launch(opts.root, userData, childEnv(userData, xdg));
-  const result = { ok: false, frames: 0, streamd: [], streamdExited: null };
+  let fake = null;
+  let account = null;
+  if (opts.fake) {
+    // In this process, so the run can break it on purpose; never a real Wyze host.
+    const { startFakeWyze } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
+    const { ACCOUNTS } = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
+    account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
+    fake = await startFakeWyze();
+    if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
+    log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
+  }
+  const streamdLog = join(scratch, "streamd.log");
+  const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
+  const app = launch(appRoot, userData, childEnv(userData, xdg, fake?.origin), !opts.fake);
+  const result = { ok: false, mode: opts.fake ? "fake" : "demo", frames: 0, streamd: [], streamdExited: null };
+  const problems = [];
   try {
     const page = await pageTarget(await app.endpoint);
     const session = cdp(page.webSocketDebuggerUrl);
     await session.open;
     await session.send("Runtime.enable");
     await waitForApp(session);
-    // The wall is the start route; make sure of it.
-    await evaluate(session, `location.hash = "#/"`);
-    const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: FRAMES, timeout: opts.timeout })})`);
-    Object.assign(result, seen);
-    log(`frames: ${JSON.stringify(seen)}`);
-    result.streamd = streamdPids(app.child.pid);
+    result.appPid = app.child.pid;
+    if (opts.fake) {
+      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog })));
+      result.streamd = result.streamdSignedIn ?? streamdPids(app.child.pid);
+    } else {
+      // The wall is the start route; make sure of it.
+      await evaluate(session, `location.hash = "#/"`);
+      const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: FRAMES, timeout: opts.timeout })})`);
+      Object.assign(result, seen);
+      log(`frames: ${JSON.stringify(seen)}`);
+      result.streamd = streamdPids(app.child.pid);
+    }
     log(`streamd pids under the app: ${result.streamd.join(", ") || "none"}`);
     // Quit the way a person does: close the window (window-all-closed quits the app).
     await evaluate(session, "window.close()").catch(() => {});
@@ -314,10 +547,10 @@ async function main() {
   } finally {
     if (app.child.exitCode === null && app.child.signalCode === null) app.child.kill("SIGKILL");
     for (const pid of result.streamd) if (alive(pid)) process.kill(pid, "SIGKILL");
+    await fake?.close();
     rmSync(scratch, { recursive: true, force: true });
   }
 
-  const problems = [];
   if (result.videos === 0) problems.push("the wall has no camera <video>");
   if (!result.streamd.length) problems.push("no cam-ui-streamd process was running under the app");
   if (result.frames < FRAMES) problems.push(`decoded ${result.frames} frame(s), wanted ${FRAMES}`);
