@@ -57,8 +57,29 @@ never change, and never look.
 | Stream server | Go tests in `streamd/`: the stdin protocol, the HTTP API and its token, loopback-only binding, demo clip looping. Protocol code is go2rtc's and tested there |
 | Stream server client | Against `test/fake-streamd/` (a Node stand-in for the same contract): start, ready line, stdin config, token on every call, restart after a crash, giving up after repeated crashes, error mapping, no token or source URL in errors or logs |
 | Host wiring | `src/main/streamd.test.ts`: binary resolution (dev and packaged), start on first need, demo cameras as `demo:` sources, stop on quit, the missing-binary fallback, and that the server dies with its parent; the real binary too when `pnpm streamd` has built it |
-| Main and streamd together | A smoke test that spawns the real binary in demo mode, connects a headless renderer over WebRTC and checks frames arrive |
+| Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app |
 | Renderer | Component tests for the wall layout math, state mapping and the confirm flow; `pnpm ui:shot` screenshots in demo mode |
+
+## Main and streamd together
+
+`pnpm test:e2e` runs `test/e2e/streamd-smoke.test.ts`, about 45 seconds,
+so it is not part of `pnpm check`; run it when a change touches main, the
+stream commands, `streamd/` or the wall player. It needs Go and runs on
+Linux (on macOS closing the last window does not quit the app).
+
+`scripts/e2e-smoke.mjs` is the check itself (`--help` lists its options).
+It builds `out/` and `resources/bin/cam-ui-streamd` when they are stale,
+starts the app as `scripts/ui-shot.mjs` does (demo mode, a temp user data
+dir, `CAM_UI_HEADLESS=1`, no display on Linux, DevTools on a random port),
+and waits on the wall until a tile's `<video>` reports decoded frames
+(`getVideoPlaybackQuality`). Then it closes the window and checks every
+`cam-ui-streamd` process under the app has exited. The page only ever
+calls `window.cam`; the stream server's port and token stay in main.
+
+The test runs it three times: against the app as built, which must pass,
+and against two staged copies that must fail: one with no binary in
+`resources/bin/`, and one whose binary plays clips cut down to their SPS
+and PPS, so cameras are live and connect but no picture is ever sent.
 
 ## Screenshots
 
