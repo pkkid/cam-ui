@@ -1,18 +1,65 @@
 /**
- * The `cam-ui` CLI entry. The Electron host calls `runCli(argv)` for `--cli`
- * (no window) and exits with the code it returns. This is the stub that M1.4
- * fills in (and M1.5 registers `mcp` in); see docs/architecture/cli-and-mcp.md.
+ * The `cam-ui` CLI entry, ported from Mesh UI. The Electron host calls
+ * `runCli(argv, io, host)` for `--cli` (no window) and exits with the code it
+ * returns; `cliMain` does that for a whole process.
+ * See docs/architecture/cli-and-mcp.md.
+ *
+ * The host builds the engine: the Electron host owns the SecretStore and
+ * config paths (the live backends, M1.3 and M3), while `nodeHost()` serves
+ * tests and the dev launcher with the demo backend only.
  *
  * Registration file: one-line edits by anyone.
  */
+
+import { createInterface } from "node:readline";
+import { version as packageVersion } from "../../package.json";
+import type { Backend } from "../core/backend";
+import { createDemoBackend, createDemoStreams } from "../core/demo";
+import { createEngine, type Engine, memorySettings } from "../core/engine";
+import type { ErrorCode } from "../core/errors";
+import type { AnyCommand, Surface } from "../core/spec";
+import { type CliFlags, type Format, type ParsedArgs, parseArgs, USAGE } from "./args";
+import type { Style } from "./format";
+import { runCommands, runHelp, runLogin, runLogout, runRun, runStatus } from "./run";
 
 export type CliIo = {
   stdout(text: string): void;
   stderr(text: string): void;
 };
 
+export type BackendMode = "live" | "demo";
+
+export type EngineRequest = {
+  mode: BackendMode;
+  surface: Surface;
+  /** From --user-data-dir or CAM_UI_USER_DATA_DIR; null: the host default. */
+  userDataDir: string | null;
+};
+
+/** What differs per runtime. Tokens and keys never leave the engine the host builds. */
+export interface CliHost {
+  version: string;
+  /** stdout is a terminal (table output by default). */
+  isTTY: boolean;
+  env: Record<string, string | undefined>;
+  createEngine(req: EngineRequest): Engine | Promise<Engine>;
+  readStdin(): Promise<string>;
+  /** Asks one question on the terminal; null when input has ended. */
+  prompt(question: string): Promise<string | null>;
+}
+
+/** What every subcommand gets besides argv. */
+export type CliContext = {
+  args: ParsedArgs;
+  host: CliHost;
+  format: Format;
+  style: Style;
+  /** The engine for this run, built once. */
+  engine(surface?: Surface): Promise<Engine>;
+};
+
 /** A subcommand gets the full argv (global flags included) and returns an exit code. */
-export type Subcommand = (argv: string[], io: CliIo) => Promise<number>;
+export type Subcommand = (argv: string[], io: CliIo, ctx: CliContext) => Promise<number>;
 
 /** Exit codes from docs/architecture/cli-and-mcp.md#exit-codes: Mesh UI's, plus 7 and 8. */
 export const EXIT = {
@@ -30,21 +77,166 @@ export const EXIT = {
   interrupted: 130,
 } as const;
 
+/** The exit code for an engine error code. */
+export function exitFor(code: ErrorCode): number {
+  switch (code) {
+    case "unknown_command":
+    case "bad_params":
+      return EXIT.usage;
+    case "needs_confirm":
+      return EXIT.needsConfirm;
+    case "not_signed_in":
+    case "needs_verification":
+      return EXIT.notSignedIn;
+    case "rate_limited":
+      return EXIT.rateLimited;
+    case "access_denied":
+      return EXIT.accessDenied;
+    case "not_supported":
+      return EXIT.notSupported;
+    case "stream_error":
+    case "camera_offline":
+      return EXIT.stream;
+    default:
+      return EXIT.failed;
+  }
+}
+
 /** Subcommands, one line each, alphabetical: `mcp: runMcp,` */
-const subcommands: Record<string, Subcommand> = {};
+const subcommands: Record<string, Subcommand> = {
+  commands: runCommands,
+  help: runHelp,
+  login: runLogin,
+  logout: runLogout,
+  run: runRun,
+  status: runStatus,
+};
+
+/** Subcommands that take only the flags in args.ts; others (mcp) parse their own. */
+const STRICT = new Set(["commands", "help", "login", "logout", "run", "status"]);
 
 const defaultIo: CliIo = {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
 };
 
-export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<number> {
-  const name = argv.find((a) => !a.startsWith("-"));
-  const run = name ? subcommands[name] : undefined;
-  if (!run) {
-    const known = Object.keys(subcommands).sort().join(", ") || "none yet";
-    io.stderr(`${name ? `Unknown command "${name}". ` : ""}Usage: cam-ui <command> [options]. Commands: ${known}.\n`);
+const isTruthy = (v: string | undefined) => v !== undefined && v !== "" && v !== "0" && v !== "false";
+
+function modeFor(flags: CliFlags, env: CliHost["env"]): BackendMode {
+  return flags.demo || isTruthy(env.CAM_UI_DEMO) ? "demo" : "live";
+}
+
+export async function runCli(argv: string[], io: CliIo = defaultIo, host: CliHost = nodeHost()): Promise<number> {
+  const args = parseArgs(argv);
+  const { flags } = args;
+  if (args.error) {
+    io.stderr(`${args.error} See cam-ui --help.\n`);
     return EXIT.usage;
   }
-  return run(argv, io);
+  const name = args.positionals[0];
+  if (flags.version && !name) {
+    io.stdout(`${host.version}\n`);
+    return EXIT.ok;
+  }
+  if (!name) {
+    if (flags.help) {
+      io.stdout(USAGE);
+      return EXIT.ok;
+    }
+    io.stderr(USAGE);
+    return EXIT.usage;
+  }
+  const run = subcommands[name];
+  if (!run) {
+    io.stderr(`Unknown command "${name}". See cam-ui --help.\n`);
+    return EXIT.usage;
+  }
+  if (STRICT.has(name) && args.unknown.length) {
+    io.stderr(`Unknown option ${args.unknown[0]}. See cam-ui --help.\n`);
+    return EXIT.usage;
+  }
+  if (flags.help && STRICT.has(name) && name !== "help") {
+    io.stdout(USAGE);
+    return EXIT.ok;
+  }
+
+  const mode = modeFor(flags, host.env);
+  const userDataDir = flags.userDataDir ?? host.env.CAM_UI_USER_DATA_DIR ?? null;
+  let engine: Promise<Engine> | null = null;
+  const ctx: CliContext = {
+    args,
+    host,
+    format: flags.format ?? (host.isTTY ? "table" : "json"),
+    style: { color: host.isTTY && !flags.noColor && !isTruthy(host.env.NO_COLOR) },
+    engine: (surface = "cli") => (engine ??= Promise.resolve().then(() => host.createEngine({ mode, surface, userDataDir }))),
+  };
+  try {
+    return await run(argv, io, ctx);
+  } catch (err) {
+    // Only a host that cannot build the engine gets here (for example the
+    // live backend under the Node host); execute itself never throws.
+    io.stderr(`${err instanceof Error ? err.message : String(err)}\n`);
+    return EXIT.usage;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Node host: tests and the dev launcher. No live backend: live sessions
+// belong to the Electron host and its keychain-backed SecretStore.
+
+export type NodeHostOptions = {
+  /** Command specs for the engine; default every registered command. */
+  commands?: AnyCommand[];
+  /** Demo backend override for tests; default the fixtures in src/core/demo. */
+  demoBackend?: () => Backend;
+};
+
+export const NO_LIVE_BACKEND = "Wyze sign-in comes in a later milestone, so there is no live backend yet. Use --demo (or CAM_UI_DEMO=1).";
+
+export function nodeHost(opts: NodeHostOptions = {}): CliHost {
+  let lines: AsyncIterator<string> | null = null;
+  return {
+    version: packageVersion,
+    isTTY: process.stdout.isTTY === true,
+    env: process.env,
+    createEngine({ mode, surface, userDataDir }) {
+      if (mode !== "demo") throw new Error(NO_LIVE_BACKEND);
+      // M1.7's file store (src/core/settings.ts) replaces this for a given user data dir.
+      return createEngine({
+        backends: [(opts.demoBackend ?? createDemoBackend)()],
+        streams: createDemoStreams(),
+        commands: opts.commands,
+        settings: memorySettings(),
+        surface,
+        host: { version: packageVersion, configDir: userDataDir, demo: true },
+      });
+    },
+    async readStdin() {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+      return Buffer.concat(chunks).toString("utf8");
+    },
+    async prompt(question) {
+      process.stderr.write(question);
+      lines ??= createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
+      const next = await lines.next();
+      return next.done ? null : next.value;
+    },
+  };
+}
+
+/** Ends the process with a code. Plain Node uses process.exit; the Electron host passes its own. */
+export type CliExit = (code: number) => void;
+
+/**
+ * Runs the CLI as a whole process: exit code from runCli, 130 on Ctrl C.
+ * Waits for stdout to drain so piped output is never cut short, then calls
+ * `exit` (process.exit by default).
+ */
+export async function cliMain(argv: string[], host?: CliHost, exit: CliExit = (code) => process.exit(code)): Promise<void> {
+  process.on("SIGINT", () => exit(EXIT.interrupted));
+  const code = await runCli(argv, defaultIo, host);
+  const drain = (stream: NodeJS.WriteStream) => new Promise<void>((resolve) => stream.write("", () => resolve()));
+  await Promise.all([drain(process.stdout), drain(process.stderr)]);
+  exit(code);
 }

@@ -27,10 +27,56 @@ cam-ui mcp                           # MCP server on stdio
 
 Every surface accepts `--demo` (or `CAM_UI_DEMO=1`).
 
+Global options: `--demo`, `--format json|table` (table on a TTY, JSON
+otherwise), `--quiet`, `--no-color` (or `NO_COLOR=1`), `--user-data-dir`
+(or `CAM_UI_USER_DATA_DIR`), `--version`, `--help`. `run` options:
+`--params <json|@file|->`, `--confirm`, `--reveal` (show `secret` fields in
+table output; JSON never masks), `--out <file>` (image results only; refused
+for other commands) and `--keep-going` (scripts). `cam-ui help <id>` prints
+a command's schema, its `needs` and an example line. `status` runs
+`auth.status`.
+
+Until the Wyze client lands (M3), `login` and `logout` answer
+`not_supported` ("Wyze sign-in comes in a later milestone"), and a run
+without `--demo` is refused under the Node host, so nothing calls Wyze.
+
+JSON output is exactly the `engine.execute` envelope. Table output uses the
+shared formatters (kbps, fps, bytes, durations, relative times) and `-` for
+missing; errors in table format go to stderr as one line,
+`error needs_confirm: ...`.
+
 ## Exit codes
 
-As Mesh UI's table, plus `7` for `not_supported` and `8` for
-`stream_error` and `camera_offline`.
+| Code | Meaning | Engine error codes |
+| --- | --- | --- |
+| 0 | Success | |
+| 1 | The command ran and the brand or the network failed | `brand_error`, `network_error` |
+| 2 | Usage error | `unknown_command`, `bad_params`, bad flags, unreadable params file |
+| 3 | Needs confirmation | `needs_confirm` |
+| 4 | Not signed in | `not_signed_in`, `needs_verification` |
+| 5 | Rate limited | `rate_limited` (retry after `error.detail.retryAfterSec`) |
+| 6 | Not allowed by the access level | `access_denied` |
+| 7 | The camera cannot do this | `not_supported` |
+| 8 | Camera or stream trouble | `stream_error`, `camera_offline` |
+| 10 | A script line failed | any |
+| 130 | Interrupted (Ctrl C) | |
+
+## Scripts
+
+As Mesh UI: `cam-ui run file.jsonl` (or `-` for stdin) runs one
+`{"id", "params"}` per line in order; blank lines and `#` comments are
+skipped; each result prints as one JSON line with its `line` and `id`. The
+run stops at the first failed line and exits 10, unless `--keep-going`.
+Confirmation is per line: a global `--confirm` is refused, as are
+`--params` and `--out`.
+
+## Dev launcher
+
+`pnpm cam-ui <args>` (`scripts/cam-ui-dev.mjs`) runs the built app
+(`pnpm build`) through the local Electron binary with `--cli`, always
+headless: on Linux the child gets no `DISPLAY` or `WAYLAND_DISPLAY` and runs
+with `--ozone-platform=headless`. Unless a user data dir is given it uses a
+scratch dir in the system temp folder, never the real config.
 
 ## Images on the CLI
 

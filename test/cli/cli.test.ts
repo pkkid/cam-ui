@@ -1,0 +1,428 @@
+/**
+ * CLI tests, ported from Mesh UI: build the CLI into a temp dir, spawn it as
+ * a real process with `--demo` and a temp user data dir, and check formats,
+ * exit codes, params sources and the script rules from
+ * docs/architecture/cli-and-mcp.md. The built entry registers the test-only
+ * commands and invented cameras below, so these tests do not move when the
+ * real command areas and demo fixtures land.
+ */
+
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { build } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { version } from "../../package.json";
+
+const ROOT = resolve(__dirname, "../..");
+const ENTRY = "virtual:cam-ui-cli-test";
+
+/** Test-only commands, one per effect and error the CLI must handle. */
+const ENTRY_SOURCE = `
+import { z } from "zod";
+import { cliMain, nodeHost } from ${JSON.stringify(join(ROOT, "src/cli/index.ts"))};
+import { BackendError } from ${JSON.stringify(join(ROOT, "src/core/errors.ts"))};
+import { cameraParam, defineCommand } from ${JSON.stringify(join(ROOT, "src/core/spec.ts"))};
+import { createDemoBackend } from ${JSON.stringify(join(ROOT, "src/core/demo/index.ts"))};
+
+// Two invented cameras: one with a siren, one video-only.
+const camera = (id, name, capabilities) => ({ id, brand: "demo", name, model: "TEST_CAM", modelName: "Test Cam", firmware: null,
+  online: true, on: true, lanIp: null, signalDbm: null, capabilities,
+  settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null },
+  path: { preferred: null, override: null }, thumbnailAt: null });
+const demoBackend = () => ({ ...createDemoBackend(), capabilities: ["siren"],
+  cameras: async () => [camera("cam_1", "Test Porch", ["siren"]), camera("cam_2", "Test Shed", [])] });
+
+const rows = [
+  { id: "cam_1", name: "Test Porch", online: true, kbps: 1400, fps: 20, capabilities: ["siren"] },
+  { id: "cam_2", name: "Test Shed", online: false, kbps: null, fps: null, capabilities: [] },
+];
+const app = { scope: "app" };
+const fail = (code) => async () => { throw new BackendError(code, "Test failure " + code + ".", code === "rate_limited" ? { retryAfterSec: 30 } : undefined); };
+
+export const commands = [
+  defineCommand({ ...app, id: "test.list", label: "List test rows", effect: "query", params: z.object({}), run: async () => rows }),
+  defineCommand({ ...app, id: "test.nested", label: "List nested rows", effect: "query", params: z.object({}),
+    run: async () => ({ note: "Two rows", rows, summary: { total: 2, online: 1, ids: ["a", "b", "c", "d", "e"] } }) }),
+  defineCommand({ ...app, id: "test.echo", label: "Echo params", effect: "query",
+    params: z.object({ value: z.string().optional() }), run: async (_c, p) => p }),
+  defineCommand({ ...app, id: "test.secret", label: "Show secret", effect: "query", sensitive: "secret",
+    params: z.object({}), run: async () => ({ account: "Test Account", apiKey: "hunter22" }) }),
+  defineCommand({ ...app, id: "test.rename", label: "Rename test row", effect: "write",
+    params: z.object({ name: z.string().min(1) }), run: async (_c, p) => ({ renamed: p.name }) }),
+  defineCommand({ id: "test.siren", label: "Sound test siren", description: "Sounds the siren for about 30 seconds.",
+    effect: "disruptive", needs: "siren", params: z.object({ camera: cameraParam }), run: async (c) => ({ siren: c.camera.name }) }),
+  defineCommand({ ...app, id: "test.signed_out", label: "Needs session", effect: "query", params: z.object({}), run: fail("not_signed_in") }),
+  defineCommand({ ...app, id: "test.limited", label: "Rate limited", effect: "query", params: z.object({}), run: fail("rate_limited") }),
+  defineCommand({ ...app, id: "test.brand_down", label: "Brand error", effect: "query", params: z.object({}), run: fail("brand_error") }),
+  defineCommand({ ...app, id: "test.offline", label: "Network error", effect: "query", params: z.object({}), run: fail("network_error") }),
+  defineCommand({ ...app, id: "test.cam_offline", label: "Camera offline", effect: "query", params: z.object({}), run: fail("camera_offline") }),
+  defineCommand({ ...app, id: "test.stream_down", label: "Stream error", effect: "query", params: z.object({}), run: fail("stream_error") }),
+];
+
+await cliMain(process.argv.slice(2), nodeHost({ commands, demoBackend }));
+`;
+
+const IDS = [
+  "test.list",
+  "test.nested",
+  "test.echo",
+  "test.secret",
+  "test.rename",
+  "test.siren",
+  "test.signed_out",
+  "test.limited",
+  "test.brand_down",
+  "test.offline",
+  "test.cam_offline",
+  "test.stream_down",
+];
+
+let dir: string;
+let cli: string;
+let userDataDir: string;
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "cam-ui-cli-test-"));
+  userDataDir = join(dir, "user-data");
+  await build({
+    configFile: false,
+    root: ROOT,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "cli-test-entry",
+        enforce: "pre",
+        resolveId: (id) => (id === ENTRY ? `\0${ENTRY}` : null),
+        load: (id) => (id === `\0${ENTRY}` ? ENTRY_SOURCE : null),
+      },
+    ],
+    ssr: { noExternal: true },
+    build: {
+      ssr: true,
+      outDir: join(dir, "out"),
+      emptyOutDir: true,
+      minify: false,
+      rollupOptions: { input: ENTRY, output: { format: "esm", entryFileNames: "cli.mjs" } },
+    },
+  });
+  cli = join(dir, "out/cli.mjs");
+}, 60_000);
+
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Run = { code: number; stdout: string; stderr: string };
+
+/** Spawns the built CLI with the temp user data dir, and --demo unless demo is false. */
+function cam(args: string[], opts: { stdin?: string; env?: Record<string, string>; demo?: boolean } = {}): Promise<Run> {
+  return new Promise((done, fail) => {
+    const env: Record<string, string | undefined> = { ...process.env, NO_COLOR: undefined, CAM_UI_DEMO: undefined, CAM_UI_USER_DATA_DIR: undefined, ...opts.env };
+    const demo = opts.demo === false ? [] : ["--demo"];
+    // Without input the child gets no stdin pipe (it reads EOF at once), so nothing is written to a process that may already have exited.
+    const argv = [cli, ...demo, "--user-data-dir", userDataDir, ...args];
+    const child =
+      opts.stdin === undefined
+        ? spawn(process.execPath, argv, { env, cwd: dir, stdio: ["ignore", "pipe", "pipe"] })
+        : spawn(process.execPath, argv, { env, cwd: dir });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.on("error", fail);
+    child.on("close", (code) => done({ code: code ?? -1, stdout, stderr }));
+    if (child.stdin) {
+      child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "EPIPE") fail(err);
+      });
+      child.stdin.end(opts.stdin);
+    }
+  });
+}
+
+const parse = (text: string) => JSON.parse(text) as Record<string, unknown>;
+const jsonLines = (text: string) => text.trim().split("\n").map(parse);
+
+describe("basics", () => {
+  it("prints the version", async () => {
+    const r = await cam(["--version"]);
+    expect(r).toMatchObject({ code: 0, stdout: `${version}\n` });
+  });
+
+  it("prints help with exit 0, and usage with exit 2 when no command is given", async () => {
+    const help = await cam(["--help"]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("run <file.jsonl>");
+    expect((await cam(["help"])).stdout).toContain("Global options");
+    const none = await cam([]);
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain("cam-ui <command>");
+  });
+
+  it("exits 2 for an unknown subcommand, unknown flag or bad --format", async () => {
+    expect((await cam(["frobnicate"])).code).toBe(2);
+    const flag = await cam(["run", "test.list", "--bogus"]);
+    expect(flag.code).toBe(2);
+    expect(flag.stderr).toContain("--bogus");
+    expect((await cam(["run", "test.list", "--format", "yaml"])).code).toBe(2);
+  });
+
+  it("help <id> shows the schema, the capability and an example", async () => {
+    const r = await cam(["help", "test.siren", "--format", "table"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Sounds the siren");
+    expect(r.stdout).toContain("Needs: siren");
+    expect(r.stdout).toContain(`cam-ui run test.siren --params '{"camera":"<camera>"}' --confirm`);
+    expect((await cam(["help", "nope.nope"])).code).toBe(2);
+  });
+
+  it("refuses the live backend under the Node host: nothing calls Wyze", async () => {
+    const r = await cam(["run", "test.list"], { demo: false });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("later milestone");
+  });
+
+  it("CAM_UI_DEMO=1 works like --demo", async () => {
+    const r = await cam(["run", "test.list"], { demo: false, env: { CAM_UI_DEMO: "1" } });
+    expect(r.code).toBe(0);
+    expect(parse(r.stdout).ok).toBe(true);
+  });
+
+  it("login and logout say Wyze sign-in comes later", async () => {
+    for (const sub of ["login", "logout"]) {
+      const r = await cam([sub, "--format", "table"]);
+      expect(r.code).toBe(7);
+      expect(r.stderr).toContain("Wyze sign-in comes in a later milestone");
+    }
+  });
+
+  it("status runs auth.status (unknown until the auth commands land)", async () => {
+    const r = await cam(["status"]);
+    expect(r.code).toBe(2);
+    expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "unknown_command", message: 'Unknown command "auth.status".' } });
+  });
+});
+
+describe("commands", () => {
+  it("prints the registry as JSON when piped", async () => {
+    const r = await cam(["commands"]);
+    expect(r.code).toBe(0);
+    const list = JSON.parse(r.stdout) as { id: string; effect: string; needs: string | null; params: { properties?: Record<string, unknown> } }[];
+    expect(list.map((c) => c.id)).toEqual(IDS);
+    const siren = list.find((c) => c.id === "test.siren");
+    expect(siren).toMatchObject({ effect: "disruptive", needs: "siren" });
+    expect(siren?.params.properties).toHaveProperty("confirm");
+  });
+
+  it("prints a table with --format table, and nothing with --quiet", async () => {
+    const r = await cam(["commands", "--format", "table"]);
+    expect(r.stdout.split("\n")[0]).toMatch(/^ID\s+EFFECT\s+LABEL$/);
+    expect(r.stdout).toMatch(/test\.siren\s+disruptive\s+Sound test siren/);
+    expect(await cam(["commands", "--quiet"])).toMatchObject({ code: 0, stdout: "" });
+  });
+});
+
+describe("run output", () => {
+  it("json is exactly the execute envelope", async () => {
+    const r = await cam(["run", "test.rename", "--params", '{"name":"Porch"}']);
+    expect(r.code).toBe(0);
+    expect(parse(r.stdout)).toEqual({ ok: true, result: { renamed: "Porch" } });
+    expect(r.stderr).toBe("");
+  });
+
+  it("table renders arrays as columns with shared formatters and - for missing", async () => {
+    const r = await cam(["run", "test.list", "--format", "table"]);
+    expect(r.code).toBe(0);
+    const lines = r.stdout.trimEnd().split("\n");
+    expect(lines[0]).toMatch(/^ID\s+NAME\s+ONLINE\s+KBPS\s+FPS$/);
+    expect(lines[1]).toMatch(/Test Porch\s+true\s+1\.4 Mbps\s+20 fps/);
+    expect(lines[2]).toMatch(/Test Shed\s+false\s+-\s+-$/);
+  });
+
+  it("table renders an object's nested rows as a grid, with its other fields as key value blocks", async () => {
+    const r = await cam(["run", "test.nested", "--format", "table"]);
+    expect(r.code).toBe(0);
+    const lines = r.stdout.trimEnd().split("\n");
+    expect(lines[0]).toMatch(/^note\s+Two rows$/);
+    expect(lines).toContain("ROWS (2)");
+    expect(lines).toContain("SUMMARY");
+    expect(r.stdout).toMatch(/^total\s+2$/m);
+    expect(r.stdout).toMatch(/^ids\s+5 items$/m);
+  });
+
+  it("table masks secret fields unless --reveal; json never masks", async () => {
+    const masked = await cam(["run", "test.secret", "--format", "table"]);
+    expect(masked.stdout).toMatch(/account\s+Test Account/);
+    expect(masked.stdout).toMatch(/apiKey\s+\*{8}/);
+    expect(masked.stdout).not.toContain("hunter22");
+    expect((await cam(["run", "test.secret", "--format", "table", "--reveal"])).stdout).toContain("hunter22");
+  });
+
+  it("--quiet prints nothing on success and the error on stderr", async () => {
+    const ok = await cam(["run", "test.list", "--quiet"]);
+    expect(ok).toMatchObject({ code: 0, stdout: "" });
+    const bad = await cam(["run", "test.siren", "--params", '{"camera":"Test Porch"}', "--quiet"]);
+    expect(bad.code).toBe(3);
+    expect(bad.stdout).toBe("");
+    expect(bad.stderr).toMatch(/^error needs_confirm: /);
+  });
+
+  it("table errors go to stderr as one line, without color under --no-color", async () => {
+    const r = await cam(["run", "test.brand_down", "--format", "table", "--no-color"]);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe("error brand_error: Test failure brand_error.\n");
+  });
+
+  it("--out is parsed, and refused for a command that returns no image", async () => {
+    const r = await cam(["run", "test.list", "--out", join(dir, "x.jpg")]);
+    expect(r.code).toBe(2);
+    expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "bad_params" } });
+    expect((await cam(["run", "test.list", "--out"])).code).toBe(2);
+  });
+});
+
+describe("params sources", () => {
+  it("reads --params @file", async () => {
+    const file = join(dir, "params.json");
+    await writeFile(file, '{"value":"from file"}');
+    const r = await cam(["run", "test.echo", "--params", `@${file}`]);
+    expect(parse(r.stdout)).toEqual({ ok: true, result: { value: "from file" } });
+  });
+
+  it("reads --params - from stdin", async () => {
+    const r = await cam(["run", "test.echo", "--params", "-"], { stdin: '{"value":"from stdin"}' });
+    expect(parse(r.stdout)).toEqual({ ok: true, result: { value: "from stdin" } });
+  });
+
+  it("exits 2 for bad JSON, a non-object or an unreadable file", async () => {
+    for (const params of ["{nope", "[1]", `@${join(dir, "missing.json")}`]) {
+      const r = await cam(["run", "test.echo", "--params", params]);
+      expect(r.code).toBe(2);
+      expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "bad_params" } });
+    }
+  });
+});
+
+describe("exit codes", () => {
+  const cases: [string, string[], number, string][] = [
+    ["success", ["run", "test.list"], 0, ""],
+    ["unknown_command", ["run", "nope.nope"], 2, "unknown_command"],
+    ["bad_params", ["run", "test.rename", "--params", '{"name":""}'], 2, "bad_params"],
+    ["needs_confirm", ["run", "test.siren", "--params", '{"camera":"Test Porch"}'], 3, "needs_confirm"],
+    ["not_signed_in", ["run", "test.signed_out"], 4, "not_signed_in"],
+    ["rate_limited", ["run", "test.limited"], 5, "rate_limited"],
+    ["not_supported", ["run", "test.siren", "--params", '{"camera":"Test Shed"}', "--confirm"], 7, "not_supported"],
+    ["camera_offline", ["run", "test.cam_offline"], 8, "camera_offline"],
+    ["stream_error", ["run", "test.stream_down"], 8, "stream_error"],
+    ["brand_error", ["run", "test.brand_down"], 1, "brand_error"],
+    ["network_error", ["run", "test.offline"], 1, "network_error"],
+  ];
+  for (const [name, args, code, errorCode] of cases) {
+    it(`${name} exits ${code}`, async () => {
+      const r = await cam(args);
+      expect(r.code).toBe(code);
+      const out = parse(r.stdout);
+      if (errorCode) expect(out).toMatchObject({ ok: false, error: { code: errorCode } });
+      else expect(out.ok).toBe(true);
+    });
+  }
+
+  it("not_supported comes before needs_confirm", async () => {
+    const r = await cam(["run", "test.siren", "--params", '{"camera":"Test Shed"}']);
+    expect(r.code).toBe(7);
+  });
+
+  it("--confirm lets a disruptive command run", async () => {
+    const r = await cam(["run", "test.siren", "--params", '{"camera":"Test Porch"}', "--confirm"]);
+    expect(r.code).toBe(0);
+    expect(parse(r.stdout)).toEqual({ ok: true, result: { siren: "Test Porch" } });
+  });
+
+  it("rate_limited carries retryAfterSec", async () => {
+    const r = await cam(["run", "test.limited"]);
+    expect(parse(r.stdout)).toMatchObject({ error: { detail: { retryAfterSec: 30 } } });
+  });
+});
+
+describe("scripts", () => {
+  async function script(name: string, lines: string[]): Promise<string> {
+    const file = join(dir, name);
+    await writeFile(file, `${lines.join("\n")}\n`);
+    return file;
+  }
+
+  it("runs every line, skips blanks and comments, and prints one JSON line each", async () => {
+    const file = await script("ok.jsonl", [
+      "# a comment",
+      '{"id": "test.echo", "params": {"value": "one"}}',
+      "",
+      '{"id": "test.siren", "params": {"camera": "Test Porch", "confirm": true}}',
+    ]);
+    const r = await cam(["run", file]);
+    expect(r.code).toBe(0);
+    expect(jsonLines(r.stdout)).toEqual([
+      { line: 2, id: "test.echo", ok: true, result: { value: "one" } },
+      { line: 4, id: "test.siren", ok: true, result: { siren: "Test Porch" } },
+    ]);
+  });
+
+  it("prints a table per line with --format table", async () => {
+    const file = await script("table.jsonl", ['{"id": "test.echo", "params": {"value": "one"}}']);
+    const r = await cam(["run", file, "--format", "table"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/^# line 1: test\.echo\nvalue\s+one\n$/);
+  });
+
+  it("stops at the first failed line and exits 10", async () => {
+    const file = await script("stop.jsonl", [
+      '{"id": "test.echo", "params": {"value": "one"}}',
+      '{"id": "test.siren", "params": {"camera": "Test Porch"}}',
+      '{"id": "test.echo", "params": {"value": "three"}}',
+    ]);
+    const r = await cam(["run", file]);
+    expect(r.code).toBe(10);
+    const out = jsonLines(r.stdout);
+    expect(out).toHaveLength(2);
+    expect(out[1]).toMatchObject({ line: 2, id: "test.siren", ok: false, error: { code: "needs_confirm" } });
+  });
+
+  it("--keep-going runs every line and still exits 10", async () => {
+    const file = await script("keep.jsonl", [
+      "not json",
+      '{"id": "test.siren", "params": {"camera": "Test Shed", "confirm": true}}',
+      '{"id": "test.echo", "params": {"value": "three"}}',
+    ]);
+    const r = await cam(["run", file, "--keep-going"]);
+    expect(r.code).toBe(10);
+    const out = jsonLines(r.stdout);
+    expect(out.map((l) => l.ok)).toEqual([false, false, true]);
+    expect(out[0]).toMatchObject({ line: 1, id: null, error: { code: "bad_params" } });
+    expect(out[1]).toMatchObject({ line: 2, error: { code: "not_supported" } });
+  });
+
+  it("confirm is per line: a global --confirm is refused", async () => {
+    const file = await script("confirm.jsonl", ['{"id": "test.siren", "params": {"camera": "Test Porch"}}']);
+    const r = await cam(["run", file, "--confirm"]);
+    expect(r.code).toBe(2);
+    expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "bad_params" } });
+    expect(JSON.stringify(parse(r.stdout))).toContain('"confirm\\": true');
+  });
+
+  it("refuses --params and --out for scripts", async () => {
+    const file = await script("flags.jsonl", ['{"id": "test.echo"}']);
+    expect((await cam(["run", file, "--params", "{}"])).code).toBe(2);
+    expect((await cam(["run", file, "--out", "x.jpg"])).code).toBe(2);
+  });
+
+  it("reads a script from stdin with -", async () => {
+    const r = await cam(["run", "-"], { stdin: '{"id": "test.echo", "params": {"value": "piped"}}\n' });
+    expect(r.code).toBe(0);
+    expect(jsonLines(r.stdout)).toEqual([{ line: 1, id: "test.echo", ok: true, result: { value: "piped" } }]);
+  });
+
+  it("an unreadable script exits 2", async () => {
+    expect((await cam(["run", join(dir, "missing.jsonl")])).code).toBe(2);
+  });
+});
