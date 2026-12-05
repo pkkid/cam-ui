@@ -64,6 +64,14 @@ describe("stream.connect", () => {
     expect((await runErr("stream.connect", { camera: "Garage", offer: "v=0" })).code).toBe("camera_offline");
   });
 
+  it("passes the offer on unchanged, its closing CRLF included", async () => {
+    const seen: string[] = [];
+    const streams = { ...noStreams, connect: async (_camera: string, offer: string) => (seen.push(offer), "v=0 answer") };
+    const offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n";
+    await runOk("stream.connect", { camera: "Driveway", offer }, demoEngine({ streams }));
+    expect(seen).toEqual([offer]);
+  });
+
   it("answers bad_params for a missing, empty or huge offer", async () => {
     expect((await runErr("stream.connect", { camera: "Driveway" })).code).toBe("bad_params");
     expect((await runErr("stream.connect", { camera: "Driveway", offer: " " })).code).toBe("bad_params");
@@ -105,6 +113,25 @@ describe("stream.quality.set", () => {
     expect((await settings.get()).cameras[DEMO_IDS.driveway]).toEqual({ quality: "sd" });
     await runOk("stream.quality.set", { camera: "Driveway", quality: "hd" }, engine);
     expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height).toBe(hd?.height);
+  });
+
+  it("with save false switches the stream but saves nothing", async () => {
+    const settings = memorySettings();
+    const engine = demoEngine({ settings });
+    const hd = (await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0];
+    expect(await runOk("stream.quality.set", { camera: "Driveway", quality: "sd", save: false }, engine)).toEqual({ camera: DEMO_IDS.driveway, quality: "sd" });
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height).toBeLessThan(hd?.height ?? 0);
+    expect((await settings.get()).cameras).toEqual({});
+    expect((await runErr("stream.quality.set", { camera: "Driveway", quality: "sd", save: "no" })).code).toBe("bad_params");
+  });
+
+  it("with save false leaves a saved quality alone", async () => {
+    const settings = memorySettings({ cameras: { [DEMO_IDS.driveway]: { quality: "hd" } } });
+    const engine = demoEngine({ settings });
+    const before = (await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height;
+    expect(await runOk("stream.quality.set", { camera: "Driveway", quality: "sd", save: false }, engine)).toEqual({ camera: DEMO_IDS.driveway, quality: "hd" });
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.height).toBe(before);
+    expect((await settings.get()).cameras[DEMO_IDS.driveway]).toEqual({ quality: "hd" });
   });
 
   it("keeps the camera's other prefs", async () => {

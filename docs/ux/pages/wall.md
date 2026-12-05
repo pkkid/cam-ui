@@ -42,16 +42,28 @@ it gets the whole window: no hero, no sections, no 1000px column.
   disruptive lives on a tile; the siren and power are on Camera.
 - **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
   `text-2xs` mono, so a slow tile explains itself.
-- Audio is muted on every tile by default. Unmuting one tile mutes the rest.
+- **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
+  the SDP goes through `stream.connect`, so the window never sees the stream
+  server's port or token. Until the first frame the tile is blank; a camera
+  with no stream to play (no stream server, as in a dev checkout without Go)
+  keeps M1's illustrated placeholder.
+- Audio is muted on every tile by default. Unmuting one tile mutes the rest
+  (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
   Open, Snapshot, Reconnect, Mute, Hide from wall, Move to group.
 - States (Connecting, Reconnecting, Offline, Camera off, Not supported) as
   in [../overview.md#camera-states](../overview.md#camera-states). The state
   is `stream.status`'s (polled every 2s) when it reports the camera, else
   `camera.list`'s. The mapping is `features/wall/cameraState.ts`; the demo
-  scenario `states` puts one camera in each.
-- Tools and menu items whose command is not built yet (Mute, Snapshot,
-  Spotlight, Reconnect, Turn on in M1) show disabled with why in their
+  scenario `states` puts one camera in each. Over a live camera, the tile's
+  own connection adds Connecting (first connection coming up) and
+  Reconnecting (it dropped; retried after 1s, 2s, 4s ... 15s).
+- Reconnect runs `stream.restart` and starts the tile's connection afresh.
+- Settings, Wall applies here: Default layout (until a layout is picked for
+  the group), Show camera names (off: the name chip shows only for Motion),
+  and Show stream badge on hover.
+- Tools and menu items whose command is not built yet (Snapshot,
+  Spotlight, Turn on in M2) show disabled with why in their
   tooltip, never hidden, so the wall's shape does not change when they land.
 
 ## Full screen
@@ -62,9 +74,14 @@ freed height. A wall left running this way is the "kiosk" use.
 
 ## Performance
 
-- Tiles under about 480px wide ask for SD by default, larger ones HD
-  (`stream.quality.set` overrides per camera).
-- A tile scrolled out of view, or in a hidden window for 30s, stops its
-  stream and keeps its last frame.
+- Tiles under about 480px wide ask for SD by default (Settings, Quality for
+  small tiles), larger ones HD. A camera with a saved quality
+  (`stream.quality.set`) keeps it; otherwise the tile switches the stream
+  with `stream.quality.set` and `save: false`, once a resize has settled, so
+  its choice never counts as saved. The stream server has one quality per
+  camera, so the tile that asked last wins.
+- A tile scrolled out of view, or in a hidden window for 30s (unless
+  Settings keeps streams running in the background), closes its connection
+  and keeps its last frame (copied to a canvas just before it closes).
 - Decoding is the browser's (hardware where available). The stream server
   never transcodes.

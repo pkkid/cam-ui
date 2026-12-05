@@ -56,7 +56,8 @@ export const commands: AnyCommand[] = [
     icon: "play",
     params: z.object({
       camera: cameraParam,
-      offer: z.string().trim().min(1).max(MAX_OFFER).describe("The player's SDP offer."),
+      // Not trimmed: an SDP ends in CRLF, and the stream server refuses one without it.
+      offer: z.string().max(MAX_OFFER).refine((s) => s.trim() !== "", "The offer is empty.").describe("The player's SDP offer."),
     }),
     effect: "query",
     needs: null,
@@ -87,20 +88,24 @@ export const commands: AnyCommand[] = [
   defineCommand({
     id: "stream.quality.set",
     label: "Set stream quality",
-    description: "Streams one camera in HD or SD. Kept per camera on this computer.",
+    description: "Streams one camera in HD or SD. Kept per camera on this computer unless save is false.",
     icon: "gauge",
     params: z.object({
       camera: cameraParam,
       quality: z.enum(["hd", "sd"]).describe("hd or sd."),
+      save: z.boolean().default(true).describe("Keep the choice in settings (default true). False only switches the running stream, and does nothing when the camera has a saved quality: the wall's tile-size choice."),
     }),
     effect: "write",
     needs: "quality",
     invalidates: ["streams", "settings"],
     run: async (ctx, p): Promise<StreamQualityResult> => {
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      // An unsaved switch (the wall's tile-size choice) never overrides a saved one.
+      const saved = p.save ? undefined : (await ctx.settings.get()).cameras[camera.id]?.quality;
+      if (saved) return { camera: camera.id, quality: saved };
       // The stream server first: a camera it cannot switch keeps its old choice.
       await ctx.streams.setQuality(camera.id, p.quality);
-      await savePrefs(ctx, camera.id, { quality: p.quality });
+      if (p.save) await savePrefs(ctx, camera.id, { quality: p.quality });
       return { camera: camera.id, quality: p.quality };
     },
   }),

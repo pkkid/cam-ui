@@ -38,6 +38,12 @@ function wallView(prefs: { group: string | null; layouts: Record<string, string>
     setTimeout(() => location.reload(), 0);`;
 }
 
+/** Sets Settings' Wall options (settings/WallSection.tsx), then reloads so the wall reads them. */
+function wallSettings(prefs: Record<string, unknown>): string {
+  return `localStorage.setItem("cam-ui:wall-settings:v1", ${JSON.stringify(JSON.stringify(prefs))});
+    setTimeout(() => location.reload(), 0);`;
+}
+
 /** Two groups for the demo cameras, written as Settings would (app.groups.set, app.cameras.set). */
 const WALL_GROUPS = `
   await window.cam.execute("app.groups.set", { groups: ["Outside", "Inside"] });
@@ -77,6 +83,12 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: `wall-states-${theme}.png`, theme, scenario: "states" },
     { out: `wall-1plus5-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1+5" } }), wait: 2000 },
     { out: `wall-group-${theme}.png`, theme, before: WALL_GROUPS + wallView({ group: "Outside", layouts: {} }), wait: 2000 },
+  ]),
+  /** M2.8: the wall playing live demo video from cam-ui-streamd (hovering Driveway for its badge and tools), 1 x 1 letterboxed, and names hidden from Settings, light and dark. */
+  video: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { out: `wall-video-${theme}.png`, theme, hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
+    { out: `wall-video-1x1-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1x1" } }), wait: 7000 },
+    { out: `wall-video-no-names-${theme}.png`, theme, before: wallSettings({ showNames: false, showBadge: false }), hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
   ]),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
   palette: [

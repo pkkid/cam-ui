@@ -10,7 +10,7 @@
  * movement and the grid takes the freed height (`data-kiosk` on the root,
  * styled in index.css); moving the pointer brings it back.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { navigate, pathFor } from "~/app/router";
 import type { PageProps } from "~/app/routes";
@@ -21,34 +21,13 @@ import { TopBarSubtitle, TopBarTools, useTopBarUpdated } from "~/features/shell/
 import type { AppSettings, CameraView, StreamStatus } from "../../../../core/model";
 import { CameraTile } from "./CameraTile";
 import { stateOf, tileLook, wallSubtitle } from "./cameraState";
-import { ALL_GROUPS, currentGroup, DEFAULT_WALL_PREFS, type LayoutId, layoutFor, parseWallPrefs, swapWrites, WALL_STORAGE_KEY, type WallPrefs } from "./layout";
+import { ALL_GROUPS, currentGroup, type LayoutId, swapWrites } from "./layout";
 import { TileMenu } from "./TileMenu";
+import { layoutOf, useWallPrefs } from "./useWallPrefs";
 import { WallGrid } from "./WallGrid";
 import { WallTools } from "./WallTools";
 
 const LATER = "comes in a later milestone";
-
-function readPrefs(): WallPrefs {
-  try {
-    return parseWallPrefs(localStorage.getItem(WALL_STORAGE_KEY));
-  } catch {
-    return DEFAULT_WALL_PREFS;
-  }
-}
-
-/** The wall's view state, remembered in localStorage. */
-function useWallPrefs(): [WallPrefs, (next: WallPrefs) => void] {
-  const [prefs, setPrefs] = useState<WallPrefs>(readPrefs);
-  const save = useCallback((next: WallPrefs) => {
-    setPrefs(next);
-    try {
-      localStorage.setItem(WALL_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // View state only: a wall that forgets its layout still works.
-    }
-  }, []);
-  return [prefs, save];
-}
 
 /** The current time, ticking every `ms`, for Motion and "Last seen 2h ago". */
 function useNow(ms: number): number {
@@ -97,8 +76,12 @@ export function WallView(_props: PageProps) {
   // Polled: the CLI or an agent may change the groups meanwhile.
   const settings = useQuery<AppSettings>("app.settings.get", undefined, { poll: true });
   const commands = useCommands();
-  const [prefs, setPrefs] = useWallPrefs();
+  const { prefs, setPrefs, settings: wall } = useWallPrefs();
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  // The one tile with sound, or none (every tile starts muted).
+  const [unmuted, setUnmuted] = useState<string | null>(null);
+  // Bumped per camera by Reconnect, so its tile connects afresh.
+  const [epochs, setEpochs] = useState<Readonly<Record<string, number>>>({});
   const now = useNow(5000);
   useTopBarUpdated(list.fetchedAt);
   useKioskTopbar();
@@ -108,7 +91,7 @@ export function WallView(_props: PageProps) {
   const groupNames = settings.data?.groups ?? [...new Set(all.flatMap((c) => (c.group ? [c.group] : [])))];
   const group = currentGroup(prefs, groupNames);
   const shown = group === null ? onWall : onWall.filter((c) => c.group === group);
-  const layout = layoutFor(prefs, group);
+  const layout = layoutOf(prefs, wall, group);
   const streamById = useMemo(() => new Map((streams.data ?? []).map((s) => [s.camera, s])), [streams.data]);
   const has = (id: string) => commands?.some((c) => c.id === id) === true;
 
@@ -159,6 +142,12 @@ export function WallView(_props: PageProps) {
   const snapshotBlocked = has("camera.snapshot") ? null : `Snapshot ${LATER}`;
   const reconnectBlocked = has("stream.restart") ? null : `Reconnect ${LATER}`;
 
+  const reconnect = async (c: CameraView) => {
+    await write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`);
+    setEpochs((e) => ({ ...e, [c.id]: (e[c.id] ?? 0) + 1 }));
+  };
+  const toggleMute = (c: CameraView) => setUnmuted((u) => (u === c.id ? null : c.id));
+
   const groupCounts = groupNames.map((name) => ({ name, count: onWall.filter((c) => c.group === name).length }));
   const subtitle = list.data ? wallSubtitle(shown.map((c) => stateOf(c, streamById.get(c.id))), onWall.length, group) : null;
 
@@ -190,6 +179,7 @@ export function WallView(_props: PageProps) {
             const c = shown[i] as CameraView;
             const stream = streamById.get(c.id);
             const on = turnOn(c);
+            const look = tileLook(c, stream, now);
             return (
               <TileMenu
                 key={c.id}
@@ -201,12 +191,14 @@ export function WallView(_props: PageProps) {
                 onEditGroups={editGroups}
                 snapshotBlocked={snapshotBlocked}
                 reconnectBlocked={reconnectBlocked}
-                onReconnect={reconnectBlocked === null ? () => void write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`) : undefined}
+                onReconnect={reconnectBlocked === null ? () => void reconnect(c) : undefined}
+                muted={unmuted !== c.id}
+                onToggleMute={look.picture === "live" ? () => toggleMute(c) : undefined}
               >
                 <CameraTile
                   camera={c}
                   stream={stream}
-                  look={tileLook(c, stream, now)}
+                  look={look}
                   index={i}
                   width={size.width}
                   height={size.height}
@@ -218,6 +210,11 @@ export function WallView(_props: PageProps) {
                   onTurnOn={on.run}
                   turnOnTitle={on.title}
                   onSwap={(fromId) => void swap(fromId, c.id)}
+                  wall={wall}
+                  savedQuality={settings.data?.cameras[c.id]?.quality}
+                  muted={unmuted !== c.id}
+                  onToggleMute={() => toggleMute(c)}
+                  epoch={epochs[c.id] ?? 0}
                 />
               </TileMenu>
             );
