@@ -12,7 +12,7 @@
  * `setScenario` rebuilds the fixtures, which undoes every write.
  */
 
-import { type Backend, BackendError } from "../backend";
+import { type Backend, BackendError, type SetupSpec } from "../backend";
 import type * as M from "../model";
 import { CAPABILITIES } from "../model";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
@@ -28,6 +28,24 @@ const withOfferedPaths = (c: M.Camera): M.Camera => ({
   ...c,
   path: { ...c.path, offered: c.capabilities.includes("stream_path") ? [...DEMO_PATHS] : [] },
 });
+
+/** The sign-in code the demo accepts when it asks for one. */
+export const DEMO_CODE = "123456";
+
+/** The demo asks for a code when the email has `+code` before the @ (`demo+code@example.com`). */
+export const demoWantsCode = (email: string): boolean => /\+code@/i.test(email);
+
+/** The demo's sign-in form: Wyze's four fields, so sign-in screens can be built without Wyze. Any values pass. */
+export const DEMO_SETUP: SetupSpec = {
+  kind: "account",
+  fields: [
+    { name: "email", label: "Email", secret: false },
+    { name: "password", label: "Password", secret: true },
+    { name: "keyId", label: "Key ID", secret: false },
+    { name: "apiKey", label: "API Key", secret: true },
+  ],
+  secondFactor: true,
+};
 
 /** The `slow` scenario's delay per read and write. */
 export const SLOW_MS = 1_500;
@@ -121,6 +139,9 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
   let scenario: ScenarioName = opts.scenario ?? "default";
   let fx: DemoFixtures;
   let signedIn: boolean;
+  /** Waiting for DEMO_CODE after a sign-in that asked for one. */
+  let pending: boolean;
+  let keyIdLast4: string | null;
   let since: number | null;
   let reads: ReadMode;
   let restarting: Map<M.CameraId, number>;
@@ -132,6 +153,8 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     fx = createFixtures(now(), seed);
     const effect = applyScenario(fx, name, now());
     signedIn = effect.signedIn;
+    pending = false;
+    keyIdLast4 = null;
     since = signedIn ? fx.createdAt : null;
     reads = effect.reads;
     restarting = new Map();
@@ -141,6 +164,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
   reset(scenario);
 
   const requireSignedIn = () => {
+    if (pending) throw new BackendError("needs_verification", "Finish signing in to the demo account: enter the code.", { brand: DEMO_BRAND });
     if (!signedIn) throw new BackendError("not_signed_in", "Not signed in to the demo account.", { brand: DEMO_BRAND });
   };
 
@@ -314,7 +338,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     kind: "demo",
     brand: DEMO_BRAND,
     label: "Demo",
-    setup: { kind: "account", fields: [], secondFactor: false },
+    setup: DEMO_SETUP,
     // Demo implements every method, so it can declare every capability.
     capabilities: CAPABILITIES,
     world,
@@ -327,21 +351,40 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       return clone({ ...rest, siren: sirenUntil !== null && sirenUntil > now() });
     },
 
-    login: async () => {
+    // Any values pass (auth.login.start checks every field is there); an email with +code asks for DEMO_CODE first.
+    login: async (fields) => {
+      const email = fields.email ?? "";
+      signedIn = false;
+      since = null;
+      keyIdLast4 = fields.keyId ? fields.keyId.slice(-4) : null;
+      if (demoWantsCode(email)) {
+        pending = true;
+        return { state: "needs_verification", hint: "Enter the code from your authenticator app.", offered: ["totp"] };
+      }
+      pending = false;
       signedIn = true;
       since = now();
       return { state: "signed_in" };
     },
+    verify: async (code) => {
+      if (!pending) throw new BackendError("bad_params", "No demo sign-in is waiting for a code.");
+      if (code !== DEMO_CODE) throw new BackendError("brand_error", "That code is not right. Check it and try again.", { brand: DEMO_BRAND });
+      pending = false;
+      signedIn = true;
+      since = now();
+    },
     logout: async () => {
       signedIn = false;
+      pending = false;
+      keyIdLast4 = null;
       since = null;
     },
     status: async () => ({
       brand: DEMO_BRAND,
       signedIn,
-      pending: false,
+      pending,
       account: signedIn ? fx.account.email : null,
-      keyIdLast4: null,
+      keyIdLast4: signedIn ? keyIdLast4 : null,
       since: since === null ? null : new Date(since).toISOString(),
       storage: "memory",
     }),

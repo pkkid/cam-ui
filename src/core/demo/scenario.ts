@@ -15,7 +15,8 @@ export const SCENARIOS = {
     "One camera in each state, for the wall: Front door live with motion just now, Driveway reconnecting, Backyard connecting, Nursery waiting for the cloud, Garage offline, Living room off and Shed not supported.",
   empty: "Signed in to an account that has no cameras and no events.",
   slow: "The default fixtures, but every read and write takes a moment (about 1.5 s), to show loading states.",
-  signed_out: "No session: the demo account lists no cameras until it signs in again.",
+  signed_out:
+    "No session: the demo account lists no cameras until it signs in again (auth.login.start with any password; an email with +code, such as demo+code@example.com, asks for the code 123456).",
 } as const;
 
 export type ScenarioName = keyof typeof SCENARIOS;

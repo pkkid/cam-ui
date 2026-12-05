@@ -38,6 +38,7 @@ cam-ui run camera.off --params '{"camera":"Nursery"}' --confirm
 cam-ui run camera.snapshot --params '{"camera":"Driveway"}' --out driveway.jpg
 cam-ui run script.jsonl              # one {"id","params"} per line
 cam-ui login                         # sign in from the terminal (asks for the code if Wyze wants one)
+cam-ui logout                        # sign out (asks first; --confirm skips the question)
 cam-ui mcp                           # MCP server on stdio
 ```
 
@@ -52,9 +53,34 @@ for other commands) and `--keep-going` (scripts). `cam-ui help <id>` prints
 a command's schema, its `needs` and an example line. `status` runs
 `auth.status`.
 
-Until the Wyze client lands (M3), `login` and `logout` answer
-`not_supported` ("Wyze sign-in comes in a later milestone"), and a run
-without `--demo` is refused under the Node host, so nothing calls Wyze.
+A run without `--demo` is refused under the Node host, so no test calls
+Wyze.
+
+## login and logout
+
+`cam-ui login [brand]` and `cam-ui logout [brand]` wrap `auth.login.start`,
+`auth.login.verify` and `auth.logout` with terminal prompts and nothing
+else. The brand can be left out when only one brand has an account to sign
+in to (demo mode has only `demo`).
+
+- **login** asks for each field of the brand's `SetupSpec` on stderr, in
+  order (Wyze: Email, Password, Key ID, API Key). Fields marked `secret`
+  (the password, the API Key) are typed with echo off. When the brand
+  answers `needs_verification` it prints the brand's hint and asks for the
+  code; a code the brand refuses is asked for again, three tries in all.
+  Secrets are never taken from flags, `--params` (refused, exit 2) or piped
+  input: without a terminal on stdin `login` stops with exit 2. Ctrl C or
+  the end of input cancels (exit 130). Success prints
+  `Signed in to Wyze as <account>.`, or the `auth.login.*` envelope with
+  `--format json`.
+- **logout** asks `Sign out of Wyze? Its tokens and camera keys are
+  forgotten on this computer. [y/N]`; anything but yes leaves it signed in
+  (exit 3). `--confirm` skips the question; without a terminal and without
+  `--confirm` it answers `needs_confirm` (exit 3).
+- Both refuse arguments beyond the brand (exit 2) and answer
+  `not_supported` (exit 7) for a brand with no account to sign in to.
+- In demo mode (`cam-ui --demo login`) any values sign in to the demo
+  account; an email with `+code` before the @ asks for the code `123456`.
 
 JSON output is exactly the `engine.execute` envelope. Table output uses the
 shared formatters (kbps, fps, bytes, durations, relative times) and `-` for
