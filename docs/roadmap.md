@@ -554,7 +554,7 @@ each add one section), `src/cli/format.ts`,
 `test/ui-shots/shots.ts`, `docs/architecture/commands.md`, `package.json`
 (small edits by anyone).
 
-### M4.1 Camera control commands and the demo ☐
+### M4.1 Camera control commands and the demo ✅ (#98)
 - issue: [#85](https://github.com/pkkid/cam-ui/issues/85)
 - after: M3.R
 - docs: architecture/commands.md (camera, effects, confirmation), architecture/backends.md, architecture/data-model.md, architecture/cli-and-mcp.md
