@@ -4,9 +4,9 @@
  *
  * SKELETON (M3.1). What is real here: the setup spec, the capabilities, the
  * shared context (client, secrets, clock) and the stored-section shape. The
- * methods marked `STUB(M3.6)` (sign-in, status, account) and `STUB(M3.7)`
- * (cameras, sources) answer `not_supported` until those stories fill them
- * with small edits. Not registered in src/core/brands/index.ts yet: M3.6
+ * methods marked `STUB(M3.6)` (sign-in, status, account) answer
+ * `not_supported` until that story fills them with small edits. Cameras and
+ * sources (M3.7) are in cameras.ts and sources.ts. Not registered in src/core/brands/index.ts yet: M3.6
  * registers `wyze`.
  *
  * Hotspot: M3.6 and M3.7 edit only their marked stubs.
@@ -19,7 +19,9 @@ import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { BrandDeps } from "../index";
 import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } from "./client";
+import { listCameras } from "./cameras";
 import { BRAND } from "./errors";
+import { listSources } from "./sources";
 
 export const WYZE_LABEL = "Wyze";
 
@@ -56,8 +58,8 @@ export type WyzeStored = {
   account?: string;
   /** ISO time the session started. */
   since?: string;
-  /** Connection details per camera id; filled by M3.7. */
-  cameras?: Record<string, unknown>;
+  /** Connection details per camera id (cameras.ts `WyzeConnection`). */
+  cameras?: Record<string, import("./cameras").WyzeConnection>;
 };
 
 export type WyzeBackendDeps = BrandDeps & {
@@ -133,7 +135,7 @@ const stub = (story: string): BackendError =>
   new BackendError("not_supported", `Wyze ${story === "M3.6" ? "sign-in" : "cameras"} are not built yet.`, { brand: BRAND });
 
 export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
-  // M3.6 adds `const ctx = createWyzeContext(deps);` here for the methods it fills.
+  const ctx = createWyzeContext(deps);
 
   return {
     brand: BRAND,
@@ -167,13 +169,9 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     accountInfo: async () => {
       throw stub("M3.6");
     },
-    // STUB(M3.7): get_object_list mapped to Camera, cameras only.
-    cameras: async () => {
-      throw stub("M3.7");
-    },
-    // STUB(M3.7): wyze:// URLs for supported cameras, from the stored connection details.
-    sources: async () => {
-      throw stub("M3.7");
-    },
+    // get_object_list mapped to Camera, cameras only; stores their connection details.
+    cameras: () => listCameras(ctx),
+    // wyze:// URLs for supported cameras, from the stored connection details.
+    sources: () => listSources(ctx),
   };
 }

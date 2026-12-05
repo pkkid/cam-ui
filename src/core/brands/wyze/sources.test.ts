@@ -1,0 +1,117 @@
+/**
+ * Wyze sources against the fake: `wyze://` URLs in go2rtc v1.10.0's shape,
+ * only for supported cameras, `get_iotc_info` only where the list lacks the
+ * details (and again after an hour).
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { DEVICES, EXPECTATIONS, iotcInfo, PLAIN } from "../../../../test/fake-wyze/fixtures";
+import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
+import type { BrandSecrets } from "../../backend";
+import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backend";
+import { cameraId } from "./cameras";
+import { hashPassword, WyzeClient } from "./client";
+import { IOTC_TTL_MS, listSources, sourceUrl } from "./sources";
+
+let wyze: FakeWyze;
+let now: number;
+const clock = () => now;
+
+beforeEach(async () => {
+  now = Date.UTC(2026, 11, 5, 12, 0, 0);
+  wyze = await startFakeWyze({ clock });
+});
+afterEach(async () => {
+  await wyze.close();
+});
+
+type Memory = BrandSecrets & { data: Record<string, unknown> | null };
+function memory(): Memory {
+  const s: Memory = {
+    data: null,
+    load: async () => s.data,
+    save: async (d) => {
+      s.data = structuredClone(d);
+      return "keychain";
+    },
+    clear: async () => {
+      s.data = null;
+    },
+    storage: async () => "keychain",
+  };
+  return s;
+}
+
+async function signedIn(): Promise<{ secrets: Memory; ctx: WyzeContext }> {
+  const c = new WyzeClient({ hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+  const r = await c.auth<{ access_token: string; refresh_token: string }>({
+    path: PATHS.login,
+    body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
+    apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
+  });
+  const secrets = memory();
+  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  return { secrets, ctx: createWyzeContext({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] }) };
+}
+
+describe("Wyze sources", () => {
+  it("builds go2rtc's wyze:// URL", () => {
+    const url = sourceUrl({ mac: "02AA00000003", model: "HL_CAM4", ip: "192.0.2.13", p2pId: "FAKEP2P", enr: "a+b/c=", dtls: true });
+    expect(url).toBe("wyze://192.0.2.13?uid=FAKEP2P&enr=a%2Bb%2Fc%3D&mac=02AA00000003&model=HL_CAM4&dtls=true");
+    const u = new URL(url ?? "");
+    expect(u.protocol).toBe("wyze:");
+    expect(u.host).toBe("192.0.2.13");
+    expect(u.searchParams.get("enr")).toBe("a+b/c=");
+    // No DTLS: go2rtc's own builder leaves the flag out.
+    expect(sourceUrl({ mac: "M", model: "WYZEC1-JZ", ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: false })).not.toContain("dtls");
+    for (const missing of ["ip", "p2pId", "enr"] as const) {
+      expect(sourceUrl({ mac: "M", model: "X", ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: true, [missing]: null })).toBeNull();
+    }
+  });
+
+  it("answers a source for every supported camera and none for the rest, with the fake's details", async () => {
+    const { ctx } = await signedIn();
+    const sources = await listSources(ctx);
+    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
+    expect(sources.map((s) => s.camera).sort()).toEqual(supported.sort());
+    for (const s of sources) {
+      const d = DEVICES.find((x) => cameraId(x.mac) === s.camera);
+      if (!d) throw new Error(s.camera);
+      const info = iotcInfo(d);
+      const u = new URL(s.url);
+      expect(s.path).toBe("tutk");
+      expect(u.host).toBe(d.device_params.ip);
+      expect(Object.fromEntries(u.searchParams)).toEqual({
+        uid: info.p2p_id,
+        enr: info.enr,
+        mac: d.mac,
+        model: d.product_model,
+        ...(info.dtls === 1 ? { dtls: "true" } : {}),
+      });
+    }
+    // Read the list itself (nothing stored yet), and asked get_iotc_info only for Nursery.
+    expect(wyze.count(PATHS.objectList)).toBe(1);
+    expect(wyze.count(PATHS.iotcInfo)).toBe(1);
+    expect(wyze.requests.find((r) => r.path === PATHS.iotcInfo)?.body).toMatchObject({ device_mac: "02AA00000007", device_model: "HL_PAN3" });
+  });
+
+  it("reuses stored details, and asks get_iotc_info again after an hour", async () => {
+    const { ctx } = await signedIn();
+    await listSources(ctx);
+    await listSources(ctx);
+    expect(wyze.count(PATHS.objectList)).toBe(1);
+    expect(wyze.count(PATHS.iotcInfo)).toBe(1);
+    now += IOTC_TTL_MS;
+    await listSources(ctx);
+    expect(wyze.count(PATHS.iotcInfo)).toBe(2);
+  });
+
+  it("goes through the backend, and needs a session", async () => {
+    const { secrets } = await signedIn();
+    const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+    expect((await backend.sources()).length).toBe(EXPECTATIONS.filter((e) => e.supported).length);
+    const signedOut = createWyzeBackend({ secrets: memory(), hosts: wyze.hosts, clock });
+    await expect(signedOut.sources()).rejects.toMatchObject({ code: "not_signed_in" });
+  });
+});

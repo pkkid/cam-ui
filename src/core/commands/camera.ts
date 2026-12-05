@@ -1,19 +1,22 @@
 /**
  * camera: the cameras every signed-in brand lists, with the app's local
  * choices (local name, wall order, group, hidden) and their stream state.
- * M1 has the reads; the writes (rename, power, night vision, ...) land in M4.
+ * M1 has the reads, M3 `camera.import`; the writes (rename, power, night
+ * vision, ...) land in M4.
  * See docs/architecture/commands.md#camera.
  */
 
 import { z } from "zod";
 import { CommandError } from "../errors";
-import type { AppSettings, Camera, CameraState, CameraView, StreamStatus } from "../model";
+import type { AppSettings, BrandId, Camera, CameraId, CameraState, CameraView, StreamStatus } from "../model";
 import { POLL } from "../poll";
 import { type AnyCommand, type CommandContext, cameraParam, defineCommand } from "../spec";
 
 /** A camera's state when the stream server does not report it: from the brand's view of the camera. */
 function cameraState(camera: Camera, stream: StreamStatus | undefined): CameraState {
   if (stream) return stream.state;
+  // No stream path the app can play it on.
+  if (camera.path.preferred === null) return "unsupported";
   if (!camera.online) return "offline";
   if (!camera.on) return "off";
   return "connecting";
@@ -49,6 +52,26 @@ export function byWallOrder(a: CameraView, b: CameraView): number {
 async function streamsById(ctx: CommandContext): Promise<Map<string, StreamStatus>> {
   const list = await ctx.streams.status().catch(() => [] as StreamStatus[]);
   return new Map(list.map((s) => [s.camera, s]));
+}
+
+/** One camera `camera.import` read: ready when its brand gave a stream source for it. Never the source itself. */
+export type ImportedCamera = {
+  camera: CameraId;
+  brand: BrandId;
+  name: string;
+  ready: boolean;
+  /** "Ready, local" or "Not supported". */
+  status: string;
+};
+
+export type ImportResult = { cameras: ImportedCamera[]; message: string };
+
+function importSummary(cameras: ImportedCamera[]): string {
+  if (cameras.length === 0) return "No cameras found.";
+  const ready = cameras.filter((c) => c.ready).length;
+  const unsupported = cameras.length - ready;
+  const parts = [`${ready} ready`, ...(unsupported ? [`${unsupported} not supported`] : [])];
+  return `Imported ${cameras.length} camera${cameras.length === 1 ? "" : "s"}: ${parts.join(", ")}.`;
 }
 
 export const commands: AnyCommand[] = [
@@ -92,6 +115,39 @@ export const commands: AnyCommand[] = [
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
       const [settings, stream] = await Promise.all([ctx.settings.get(), ctx.streams.status(camera.id).catch(() => [] as StreamStatus[])]);
       return cameraView(camera, settings, stream.find((s) => s.camera === camera.id));
+    },
+  }),
+
+  defineCommand({
+    id: "camera.import",
+    label: "Re-import cameras",
+    description:
+      "Re-reads every camera and its stream connection details from the brand (or one brand) and stores them on this computer. Answers each camera as ready or not supported; never a key.",
+    icon: "refresh-cw",
+    params: z.object({
+      brand: z.string().trim().min(1).optional().describe("Only this brand, as auth.status lists it. Default: every signed-in brand."),
+    }),
+    effect: "write",
+    scope: "account",
+    invalidates: ["cameras", "streams"],
+    run: async (ctx, p): Promise<ImportResult> => {
+      const backends = p.brand === undefined ? ctx.backends : [ctx.backend(p.brand)];
+      const out: ImportedCamera[] = [];
+      for (const backend of backends) {
+        const status = await backend.status();
+        if (!status.signedIn) {
+          if (p.brand !== undefined) throw new CommandError("not_signed_in", `Not signed in to ${backend.label}.`, { brand: backend.brand });
+          continue;
+        }
+        const cameras = await backend.cameras();
+        const ready = new Set((await backend.sources()).map((s) => s.camera));
+        for (const c of cameras) {
+          const ok = ready.has(c.id);
+          out.push({ camera: c.id, brand: c.brand, name: c.name, ready: ok, status: ok ? "Ready, local" : "Not supported" });
+        }
+      }
+      out.sort((a, b) => a.name.localeCompare(b.name) || a.camera.localeCompare(b.camera));
+      return { cameras: out, message: importSummary(out) };
     },
   }),
 ];
