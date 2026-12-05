@@ -251,9 +251,13 @@ const isMcpEngine = (v: Engine | McpEngine): v is McpEngine => "engine" in v && 
 
 /** Demo runs change nothing real, so they are neither limited nor audited. */
 const demoOnlyFactory: EngineFactory = async (args) =>
-  args.demo
-    ? { engine: createEngine({ backends: [createDemoBackend()], streams: createDemoStreams(), surface: "mcp", host: { demo: true, version: appVersion } }) }
-    : null;
+  args.demo ? { engine: demoMcpEngine() } : null;
+
+/** A demo engine whose stream server shares the demo backend's world. */
+function demoMcpEngine(): Engine {
+  const backend = createDemoBackend();
+  return createEngine({ backends: [backend], streams: createDemoStreams(backend), surface: "mcp", host: { demo: true, version: appVersion } });
+}
 
 /** The `mcp` subcommand. Serves until stdin closes. */
 export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactory = demoOnlyFactory): Promise<number> {

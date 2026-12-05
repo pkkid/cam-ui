@@ -14,7 +14,7 @@
 import { createInterface } from "node:readline";
 import { version as packageVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
-import { createDemoBackend, createDemoStreams } from "../core/demo";
+import { createDemoBackend, createDemoStreams, isDemoBackend } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
 import type { ErrorCode } from "../core/errors";
 import type { AnyCommand, Surface } from "../core/spec";
@@ -203,9 +203,11 @@ export function nodeHost(opts: NodeHostOptions = {}): CliHost {
     createEngine({ mode, surface, userDataDir }) {
       if (mode !== "demo") throw new Error(NO_LIVE_BACKEND);
       // M1.7's file store (src/core/settings.ts) replaces this for a given user data dir.
+      const backend = (opts.demoBackend ?? createDemoBackend)();
       return createEngine({
-        backends: [(opts.demoBackend ?? createDemoBackend)()],
-        streams: createDemoStreams(),
+        backends: [backend],
+        // One demo world for both, so writes show in stream status.
+        streams: isDemoBackend(backend) ? createDemoStreams(backend) : createDemoStreams(),
         commands: opts.commands,
         settings: memorySettings(),
         surface,
