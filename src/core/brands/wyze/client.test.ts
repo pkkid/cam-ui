@@ -251,6 +251,34 @@ describe("token refresh", () => {
     expect(wyze.requests.length).toBe(before);
   });
 
+  it("a refresh that finishes after logout does not bring the session back", async () => {
+    const c = await signedIn();
+    wyze.expireAccessTokens();
+    wyze.refreshDelayMs = 50;
+    const pending = list(c);
+    while (wyze.count(PATHS.refresh) === 0) await new Promise((r) => setTimeout(r, 2));
+    await c.logout();
+    expect(await failure(pending)).toMatchObject({ code: "not_signed_in" });
+    expect(c.signedIn).toBe(false);
+    expect(c.tokenLog.at(-1)).toBeNull();
+  });
+
+  it("a refused refresh does not end a session signed in again meanwhile", async () => {
+    const c = await signedIn();
+    wyze.expireAccessTokens();
+    wyze.revokeRefreshTokens();
+    wyze.refreshDelayMs = 50;
+    const pending = list(c);
+    while (wyze.count(PATHS.refresh) === 0) await new Promise((r) => setTimeout(r, 2));
+    const r = await login(c);
+    const fresh = { accessToken: r.access_token, refreshToken: r.refresh_token };
+    await c.setTokens(fresh);
+    await pending.catch((e: unknown) => seenErrors.push(e));
+    expect(c.signedIn).toBe(true);
+    expect(c.tokenLog.at(-1)).toEqual(fresh);
+    await list(c);
+  });
+
   it("logout forgets the tokens", async () => {
     const c = await signedIn();
     await c.logout();
@@ -278,6 +306,24 @@ describe("rate limits", () => {
     const c = await signedIn();
     wyze.rateLimit({ kind: "code", resetSec: 45, header: "retry-after" });
     expect(await failure(list(c))).toMatchObject({ code: "rate_limited", message: "Wyze is limiting requests. Try again in 45s.", detail: { retryAfterSec: 45, brandCode: "1015" } });
+  });
+
+  it("a request already queued behind the limited one is not sent", async () => {
+    const c = await signedIn({ limiter: new RateLimiter({ clock, maxInFlight: 1 }) });
+    wyze.rateLimit({ kind: "http", resetSec: 30 });
+    const sent = wyze.requests.length;
+    const [a, b] = await Promise.all([failure(list(c)), failure(list(c))]);
+    expect(a).toMatchObject({ code: "rate_limited", detail: { status: 429, retryAfterSec: 30 } });
+    expect(b).toMatchObject({ code: "rate_limited", detail: { retryAfterSec: 30 } });
+    expect(wyze.requests.length).toBe(sent + 1);
+  });
+
+  it("Wyze's rate-limit code on sign-in is rate_limited too", async () => {
+    const c = client();
+    wyze.rateLimit({ kind: "code", resetSec: 90, path: PATHS.login });
+    expect(await failure(login(c))).toMatchObject({ code: "rate_limited", detail: { retryAfterSec: 90, brandCode: "1015" } });
+    expect(await failure(login(c))).toMatchObject({ code: "rate_limited" });
+    expect(wyze.count(PATHS.login)).toBe(1);
   });
 
   it("a 429 with no reset pauses for a minute", async () => {
@@ -344,14 +390,14 @@ describe("error mapping", () => {
     expect(await failure(list(c))).toMatchObject({ code: "brand_error", message: MESSAGES.unreadable });
   });
 
-  it("an unknown device is brand_error, a refused value is bad_params", async () => {
+  it("an unknown device and a refused value are brand_error", async () => {
     const c = await signedIn();
     expect(await failure(c.app({ path: PATHS.deviceInfo, body: { device_mac: "02FFFFFFFFFF" }, effect: "query" }))).toMatchObject({
       code: "brand_error",
       message: MESSAGES.device,
       detail: { brandCode: "3001" },
     });
-    expect(await failure(c.app({ path: PATHS.iotcInfo, body: {}, effect: "query" }))).toMatchObject({ code: "bad_params", detail: { brandCode: "1001" } });
+    expect(await failure(c.app({ path: PATHS.iotcInfo, body: {}, effect: "query" }))).toMatchObject({ code: "brand_error", message: MESSAGES.param, detail: { brandCode: "1001" } });
   });
 
   it("an unknown path is brand_error with the status", async () => {

@@ -148,7 +148,13 @@ export type WyzeClientOptions = {
 
 type Envelope = { code?: unknown; msg?: unknown; message?: unknown; data?: unknown };
 
-type Answer = { status: number; json: unknown; headers: Headers };
+type Answer = {
+  status: number;
+  json: unknown;
+  headers: Headers;
+  /** Set when Wyze said to slow down (HTTP 429 or its rate-limit code): the pause already applied, in ms. */
+  limitedMs: number | null;
+};
 
 // ---------------------------------------------------------------------------
 // Client
@@ -219,7 +225,7 @@ export class WyzeClient {
       }
       const obj = asObject(answer.json);
       const code = obj ? codeOf(obj.errorCode ?? obj.code) : null;
-      if (answer.status === 429) {
+      if (answer.limitedMs !== null) {
         const err = this.limited(answer, code);
         log(answer.status, code, "error", err);
         throw err;
@@ -282,7 +288,7 @@ export class WyzeClient {
       const env = asObject(answer.json) as Envelope | null;
       const code = env ? codeOf(env.code) : null;
 
-      if (answer.status === 429 || (code !== null && RATE_LIMIT_CODES.has(code))) {
+      if (answer.limitedMs !== null) {
         const err = this.limited(answer, code);
         log(answer.status, code, "error", err);
         throw err;
@@ -302,7 +308,6 @@ export class WyzeClient {
       }
 
       if (isOk(answer.status) && code === OK_CODE) {
-        this.noteRemaining(answer.headers);
         log(answer.status, code, "ok");
         return (env?.data ?? null) as T;
       }
@@ -315,7 +320,7 @@ export class WyzeClient {
 
       const err = mapAppError(answer.status, code);
       log(answer.status, code, "error", err);
-      if (err.code === "not_signed_in") await this.endSession();
+      if (err.code === "not_signed_in") await this.endSession(tokens);
       throw err;
     }
   }
@@ -346,7 +351,7 @@ export class WyzeClient {
     }
     const env = asObject(answer.json) as Envelope | null;
     const code = env ? codeOf(env.code) : null;
-    if (answer.status === 429 || (code !== null && RATE_LIMIT_CODES.has(code))) {
+    if (answer.limitedMs !== null) {
       const err = this.limited(answer, code);
       this.log("app", path, answer.status, code, started, "error", err);
       throw err;
@@ -357,15 +362,18 @@ export class WyzeClient {
     if (!isOk(answer.status) || code !== OK_CODE || !access) {
       const err = notSignedIn(MESSAGES.sessionEnded, { status: answer.status, ...(code ? { brandCode: code } : {}) });
       this.log("app", path, answer.status, code, started, "error", err);
-      await this.endSession();
+      await this.endSession(used);
       throw err;
     }
     this.log("app", path, answer.status, code, started, "ok");
+    // Signed out or signed in again meanwhile: this pair belongs to a session that is gone.
+    if (this.tokens !== used) return;
     await this.setTokens({ accessToken: access, refreshToken: refresh });
   }
 
-  private async endSession(): Promise<void> {
-    if (this.tokens === null) return;
+  /** Ends the session that `used` belongs to; a newer session (signed in again meanwhile) is kept. */
+  private async endSession(used: WyzeTokens): Promise<void> {
+    if (this.tokens === null || this.tokens !== used) return;
     await this.setTokens(null);
   }
 
@@ -400,7 +408,15 @@ export class WyzeClient {
           if (isOk(response.status)) throw brandError(MESSAGES.unreadable, { status: response.status });
         }
       }
-      return { status: response.status, json, headers: response.headers };
+      const answer: Answer = { status: response.status, json, headers: response.headers, limitedMs: null };
+      // Pause before the slot is released, so no queued request reaches Wyze inside the reset window.
+      if (isRateLimit(answer)) {
+        answer.limitedMs = resetFromHeaders(answer.headers, this.clock()) ?? DEFAULT_RESET_MS;
+        this.limiter.pause(answer.limitedMs);
+      } else if (isOk(answer.status)) {
+        this.noteRemaining(answer.headers);
+      }
+      return answer;
     } finally {
       clearTimeout(timer);
       release();
@@ -428,11 +444,9 @@ export class WyzeClient {
     };
   }
 
-  /** A rate limit answer: pause the limiter for Wyze's reset time and build the error. */
+  /** The error for a rate limit answer; `send` already paused the limiter. */
   private limited(answer: Answer, code: string | null): BackendError {
-    const waitMs = resetFromHeaders(answer.headers, this.clock()) ?? DEFAULT_RESET_MS;
-    this.limiter.pause(waitMs);
-    return rateLimited(waitMs / 1000, { status: answer.status, ...(code ? { brandCode: code } : {}) });
+    return rateLimited((answer.limitedMs ?? DEFAULT_RESET_MS) / 1000, { status: answer.status, ...(code ? { brandCode: code } : {}) });
   }
 
   /** Wyze counts down `X-RateLimit-Remaining`; at 0 it pauses until `X-RateLimit-Reset-By`. */
@@ -467,6 +481,13 @@ export class WyzeClient {
 
 function isOk(status: number): boolean {
   return status >= 200 && status < 300;
+}
+
+function isRateLimit(answer: Answer): boolean {
+  if (answer.status === 429) return true;
+  const obj = asObject(answer.json);
+  const code = obj ? codeOf(obj.code ?? obj.errorCode) : null;
+  return code !== null && RATE_LIMIT_CODES.has(code);
 }
 
 function asObject(v: unknown): Record<string, unknown> | null {

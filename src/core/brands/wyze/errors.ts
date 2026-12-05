@@ -89,7 +89,7 @@ export function formatWait(sec: number): string {
 export function mapAppError(status: number, code: string | null): BackendError {
   const detail: ErrorDetail = { status, ...(code ? { brandCode: code } : {}) };
   if (code === ACCESS_TOKEN_CODE || code === REFRESH_TOKEN_CODE || status === 401) return notSignedIn(MESSAGES.sessionEnded, detail);
-  if (code && PARAM_CODES.has(code)) return new BackendError("bad_params", MESSAGES.param, { brand: BRAND, ...detail });
+  if (code && PARAM_CODES.has(code)) return brandError(MESSAGES.param, detail);
   if (code && DEVICE_CODES.has(code)) return brandError(MESSAGES.device, detail);
   if (status >= 500) return brandError(`Wyze had a problem (${status}). Try again in a moment.`, detail);
   if (code && code !== OK_CODE) return brandError(`Wyze refused the request (code ${safeCode(code)}).`, detail);
