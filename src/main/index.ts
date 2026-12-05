@@ -11,13 +11,18 @@
  * Backends:
  * - demo: `CAM_UI_DEMO=1` or `--demo`. The demo backend replaces every
  *   brand: in-memory cameras, no secrets, settings in memory.
- * - otherwise every registered brand (src/core/brands; none in M1), each
- *   with its own section of the SecretStore.
+ * - otherwise every registered brand (src/core/brands), each with its own
+ *   section of the SecretStore.
+ * - `pnpm dev:fake` (unpackaged only): `CAM_UI_FAKE_ORIGIN` points every
+ *   brand at its fake server (test/fake-wyze/) and the stream server plays
+ *   the fake's sources as demo clips. Never a real brand host.
  *
  * Stream server: `cam-ui-streamd` from src/main/streamd.ts, started on the
  * first stream call and stopped on quit (window) or exit (CLI). Demo sends
  * its cameras to it as `demo:` sources; without the binary demo falls back
- * to simulated stream status.
+ * to simulated stream status. Live sends every signed-in backend's sources
+ * (src/core/session.ts) and resends them after sign-in, sign-out and an
+ * import.
  *
  * Paths: `<appData>/cam-ui`, or `--user-data-dir` / `CAM_UI_USER_DATA_DIR`
  * (src/main/paths.ts).
@@ -35,20 +40,20 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from "electron";
 import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
-import { BRANDS, createBrandBackends } from "../core/brands";
+import { createBrandBackends } from "../core/brands";
 import { createDemoBackend } from "../core/demo";
 import { createEngine, type Engine } from "../core/engine";
 import { fileSettings } from "../core/settings";
 import type { HostActions, Surface } from "../core/spec";
 import type { StreamServer } from "../core/streams";
-import { type CliHost, cliMain, NO_LIVE_BACKEND, nodeHost } from "../cli";
+import { type CliHost, cliMain, nodeHost } from "../cli";
 import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
-import { createStreamdHost, findStreamd, stopOnQuit } from "./streamd";
+import { createStreamdHost, demoClipsDir, findStreamd, stopOnQuit } from "./streamd";
 import { fitWindowState, readWindowState, trackWindowState, writeWindowState } from "./window-state";
 
 /** Matches --titlebar-height in the renderer's index.css (design-system.md: 44px). */
@@ -70,9 +75,11 @@ const isCli = cliIndex !== -1;
 let cliReadyAt: number | null = null;
 
 /** Every stream server this process starts (src/main/streamd.ts). */
+// Dev: the checkout root, two up from out/main (app.getAppPath() is out/main when Electron runs the file directly).
+const binaryInputs = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: path.resolve(__dirname, "../.."), platform: process.platform };
 const streamd = createStreamdHost({
-  // Dev: the checkout root, two up from out/main (app.getAppPath() is out/main when Electron runs the file directly).
-  command: findStreamd({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: path.resolve(__dirname, "../.."), platform: process.platform }),
+  command: findStreamd(binaryInputs),
+  clips: demoClipsDir(binaryInputs),
   log: (line) => console.error(line),
 });
 /**
@@ -99,6 +106,8 @@ if (isCli) guardCliHost({ dialog, process, stderr: (text) => process.stderr.writ
 // The CLI parses its own `--demo`.
 const isDemo = process.env.CAM_UI_DEMO === "1" || (!isCli && argv.includes("--demo"));
 const isHeadless = !isCli && process.env.CAM_UI_HEADLESS === "1";
+/** `pnpm dev:fake`: the fake brand server's origin. Ignored in a packaged app. */
+const fakeOrigin = !app.isPackaged && process.env.CAM_UI_FAKE_ORIGIN ? process.env.CAM_UI_FAKE_ORIGIN : null;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -153,6 +162,7 @@ type EngineMode = "demo" | "live";
 function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let backends: Backend[];
   let streams: StreamServer | undefined;
+  let afterExecute: ((id: string) => void) | undefined;
   const settings = fileSettings(configPaths(dir).settings);
   if (mode === "demo") {
     // One demo world for the backend and the stream server, so writes show in stream status.
@@ -162,11 +172,15 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
     streams = streamd.demoStreams(demo, () => settings.get());
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
-    backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
+    backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand), ...(fakeOrigin ? { fakeOrigin } : {}) }));
+    const live = streamd.liveStreams(backends, { settings: () => settings.get(), fakeSources: fakeOrigin !== null });
+    streams = live;
+    afterExecute = live.afterExecute;
   }
-  return createEngine({
+  const engine = createEngine({
     backends,
     ...(streams ? { streams } : {}),
+    ...(afterExecute ? { onExecuted: async (record: { id: string }) => afterExecute(record.id) } : {}),
     settings,
     surface,
     host: {
@@ -178,12 +192,14 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
       ...(surface === "ui" ? { actions: windowActions() } : {}),
     },
   });
+  // A session that ended on its own (an expired refresh token) resends the list too.
+  if (afterExecute) engine.onEvent((event) => event.type === "session.changed" && afterExecute("auth.logout"));
+  return engine;
 }
 
 /**
  * The Electron CLI host: nodeHost's terminal handling plus this app's paths
- * and the keychain-backed live engine. With no brand registered yet (M1) a
- * live run says so instead of answering with an empty account.
+ * and the keychain-backed live engine.
  */
 function electronCliHost(): CliHost {
   const base = nodeHost();
@@ -191,7 +207,6 @@ function electronCliHost(): CliHost {
     ...base,
     createEngine({ mode, surface, userDataDir }) {
       const dir = userDataDir ? path.resolve(userDataDir) : configDir;
-      if (mode === "live" && BRANDS.length === 0) throw new Error(NO_LIVE_BACKEND);
       return buildEngine(mode, surface, dir);
     },
   };

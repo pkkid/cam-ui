@@ -49,8 +49,8 @@ URL built by its brand's backend (`StreamSource` in
 [data-model.md](data-model.md)). It plays any source whose scheme is on its
 allowlist, compiled in, and refuses the rest with `stream_error`. The
 allowlist starts as `wyze` and the demo clip source, and grows only when a
-brand is added ([brands.md](brands.md)). Today it is only `demo`; `wyze`
-joins with the Wyze producer. The scheme is the text before the first `:`
+brand is added ([brands.md](brands.md)). Today it is `demo` and `wyze`
+([Wyze source](#wyze-source)). The scheme is the text before the first `:`
 (`demo:front-door`, `wyze://...`), matched without case. A refused camera
 stays in `/status` as `unsupported` with `lastError.code: "stream_error"`. `exec`, `ffmpeg`, `echo`, `expr`,
 `ngrok`, `pinggy` and `webtorrent` are never on it.
@@ -92,6 +92,47 @@ once; if the IP is unchanged, it reports `stream_error` with a hint to give
 the camera a DHCP reservation. Finding cameras on the LAN by MAC (ARP) is a
 later improvement ([open questions](../open-questions.md)).
 
+## Wyze source
+
+`streamd/wyze.go` plays `wyze://` sources through go2rtc v1.10.0's
+`pkg/wyze` producer: TUTK with DTLS, direct to the camera on the LAN. No
+relay and no KVS; cameras that need them never get a `wyze://` source.
+
+- **Shape:** `wyze://<ipv4>[:port]?uid=<p2pId>&enr=<enr>&mac=<mac>&model=<model>&dtls=true`,
+  the URL go2rtc's own Wyze module builds, made by the Wyze backend. Without
+  a port go2rtc uses 32761.
+- **Checked on arrival:** an IPv4 literal (not unspecified, multicast or
+  broadcast; no host names, user info, path or fragment), exactly one
+  `uid` (letters and digits), `enr` (printable, no spaces), `mac` (12 hex
+  digits, as Wyze reports it; go2rtc uppercases it into the auth key), at most one `model`. Anything else malformed leaves
+  the camera `unsupported` with `stream_error`. `dtls` missing or not
+  `true` leaves it `unsupported` with `unsupported` (go2rtc plays DTLS
+  firmware only).
+- **Rebuilt before dialing:** only the fields above go to go2rtc, plus
+  `subtype=hd` or `sd` from the camera's quality, so a `verbose` flag
+  (which makes go2rtc print the host and `uid` to stdout) or any other
+  extra never reaches it. A quality switch redials at the new subtype;
+  viewers stay attached to the camera's receiver.
+- **Playing:** the dial runs off the server lock, and connections to
+  one camera id never overlap (a new dial waits until the last connection
+  is closed); the camera is
+  `connecting` until the producer has probed an H.264 track, then `live`
+  with `route: "lan"`, the size from the SPS, and fps and kbps measured
+  each second. Frames go into the same receiver and WebRTC path as demo,
+  with RTP timestamps carried on across restarts. Audio is not played yet.
+- **Failures** become `lastError` codes the engine acts on, with fixed
+  messages (go2rtc's error text is never kept, since it can name the host):
+
+  | `code` | `state` | When | Engine |
+  | --- | --- | --- | --- |
+  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped | Refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
+  | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | Refresh the camera's keys from Wyze |
+  | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
+  | `stream_error` | `offline` | Anything else | Show the error |
+
+  A failed camera stays failed until `restart`, a quality switch or a
+  changed source; streamd does not redial on its own.
+
 ## Process contract
 
 - **Binary:** `cam-ui-streamd` (`.exe` on Windows), shipped in
@@ -132,9 +173,10 @@ later improvement ([open questions](../open-questions.md)).
   the server looks beside its own binary (symlinks resolved): first
   `<bin>/../demo` (packaged: `<resources>/bin/cam-ui-streamd` next to
   `<resources>/demo/`), then `<bin>/../../test/fixtures/demo` (dev:
-  `pnpm streamd` builds into `resources/bin/` in the repo). The host may
-  pass `--clips` to be explicit (`path.join(process.resourcesPath,
-  "demo")` packaged, `test/fixtures/demo` in dev). With no folder found,
+  `pnpm streamd` builds into `resources/bin/` in the repo). The host
+  passes `--clips` to be explicit (`demoClipsDir` in
+  `src/main/streamd.ts`: `<resources>/demo` packaged, `test/fixtures/demo`
+  in dev). With no folder found,
   demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
   backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
@@ -149,7 +191,8 @@ later improvement ([open questions](../open-questions.md)).
   the fixed fields `camera`, `code`, `msg`, `count` and `port`; `msg` is
   scrubbed of anything shaped like a source URL. Events today: `ready`,
   `hello`, `cameras`, `source_refused`, `live` (a camera started playing;
-  `msg` is its quality), `stream_error` (a camera could not play),
+  `msg` is its quality), `stream_error` (a camera could not play; `code`
+  is its `lastError` code),
   `restart`, `viewer_joined` and `viewer_left` (`count` is the camera's
   viewers after the change), `webrtc` (an offer was refused, `code`
   `bad_offer`), `stdin`, `stdin_closed`, `quit`, `parent_exited`, `exit`.
@@ -207,7 +250,8 @@ width and height (from the stream's SPS), fps and `kbps` (what the source played
 last second, whether or not anyone watches; `null` for the first second),
 `viewers` (WebRTC players attached now), and `since` (when it started
 playing). A camera that cannot play is `offline` with `lastError`
-(`stream_error`). Source URLs never appear.
+(`stream_error`, or for Wyze `timeout`, `auth` or `unsupported`; see
+[Wyze source](#wyze-source)). Source URLs never appear.
 
 ```json
 {"cameras":[{"id":"front","state":"connecting","path":"demo","route":null,
@@ -242,8 +286,11 @@ How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
 - Each demo camera that is online and on goes on the camera list as
   `demo:<clip>` (`demo:front-door`, `demo:living-room`, ...; the map is
   `DEMO_CLIPS`). Its path is the one saved in settings, else the demo
-  world's; its quality is one set in this process, else the saved one,
-  else the world's. A pinned path reports `reason: "override"`. Turning a camera
+  world's; its quality is the saved one, else the world's. The host
+  (`keepQuality` in `src/main/streamd.ts`) keeps a quality set in this
+  process without saving (the wall's tile-size choice) and puts it in every
+  list it sends, so a resend never undoes it; a saved quality that changes
+  after the choice wins again. A pinned path reports `reason: "override"`. Turning a camera
   off or taking it offline drops it from the list; the demo world still
   reports `offline`, `off` and a camera restart, which the stream server
   cannot know. Everything else in `stream.status` (state, codec,

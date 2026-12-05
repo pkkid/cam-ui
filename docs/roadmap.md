@@ -28,7 +28,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
-| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | planned |
+| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | in review ([review](reviews/M3.md)); M3.11 waits on the maintainer's capture |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
@@ -373,7 +373,7 @@ cases), `src/core/brands/index.ts` (M3.6 registers `wyze`),
 `docs/architecture/commands.md`, `docs/testing.md` and `.gitignore` (small
 edits by anyone).
 
-### M3.1 Wyze client core and fake Wyze ☐
+### M3.1 Wyze client core and fake Wyze ✅ (#70)
 - issue: [#55](https://github.com/pkkid/cam-ui/issues/55)
 - after: M2.R
 - docs: architecture/wyze-client.md, wyze-api/endpoints.md, architecture/backends.md (fakes), testing.md (guards), architecture/security.md
@@ -381,7 +381,7 @@ edits by anyone).
 - scope: The one Wyze HTTP client: hosts from endpoints.md, app-like headers (configurable), JSON requests with the access token, Wyze's response envelope unwrapped, refresh once on code 2001 and replay (single-flight), the limiter (about 30 a minute in total; on 429 or Wyze's rate-limit code honour the reset and answer `rate_limited` with `retryAfterSec`), retries for `query` calls only, every failure mapped to `brand_error`, `rate_limited`, `not_signed_in` or `network_error` with a plain message and no secret. `fetch` is injected (`BrandDeps`). `test/fake-wyze/` is a stateful Node fake for every endpoint M3 uses (login with and without a second factor, refresh, expired tokens, rate limits, `get_object_list`, `get_device_Info`, `get_iotc_info`) with invented cameras covering each supported model and one unsupported. `backend.ts` is the `wyze` backend skeleton: `setup` (account, four fields, second factor), capabilities, and stubs that M3.6 and M3.7 fill; not registered yet.
 - done when: client tests against the fake cover refresh and replay, single-flight refresh, rate-limit reset, query-only retry, each error mapping, and a scan of every error and log line for tokens, keys and passwords; `test/setup.ts`'s Wyze-host guard still passes.
 
-### M3.2 Sign-in commands and CLI login ☐
+### M3.2 Sign-in commands and CLI login ✅ (#68)
 - issue: [#56](https://github.com/pkkid/cam-ui/issues/56)
 - after: M2.R
 - docs: architecture/commands.md (auth), architecture/cli-and-mcp.md, architecture/security.md (audit), ux/pages/sign-in.md
@@ -389,7 +389,7 @@ edits by anyone).
 - scope: `auth.login.start` (brand plus the brand's `SetupSpec` fields, validated from it; may answer `needs_verification` with what was offered), `auth.login.verify` (`brand`, `code`) and `auth.logout` (`brand`; forgets tokens and camera keys), surfaces ui and cli, never MCP. Fields marked `secret` never reach the audit log or an error. The demo backend signs in from the `signed_out` scenario (any password, code `123456` when the email asks for one), so the Settings sign-in dialog and the CLI can be built and tested without Wyze. The CLI's `login` prompts on the TTY (password and API Key hidden, never accepted as flags or params files) and `logout` asks first; both stop answering "comes in a later milestone".
 - done when: tests through `engine.execute` on demo cover each command, `needs_verification`, `bad_params`, wrong code, `not_supported` for a brand without a second factor, and that no secret field reaches the audit log; `cam-ui --demo login` and `logout` work in a scripted TTY test.
 
-### M3.3 Wyze source in streamd ☐
+### M3.3 Wyze source in streamd ✅ (#72)
 - issue: [#57](https://github.com/pkkid/cam-ui/issues/57)
 - after: M2.R
 - docs: architecture/stream-server.md (sources, Wyze paths, stale IPs), architecture/security.md, m0-proof-of-concept.md
@@ -397,7 +397,7 @@ edits by anyone).
 - scope: Add `wyze` to the allowlist and play `wyze://` sources (the URL shape go2rtc v1.10.0's `pkg/wyze` takes, built by the backend) through go2rtc's LAN TUTK producer, HD and SD by the camera's quality, into the same receiver and WebRTC path the demo source uses. Map failures to `lastError` codes the engine can act on (`timeout`, `auth`, `unsupported`), never logging the URL, IP, `p2pId` or `enr`. No relay and no KVS.
 - done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out); a MANUAL line covers a real LAN camera.
 
-### M3.4 M2 carry-overs ☐
+### M3.4 M2 carry-overs ✅ (#69)
 - issue: [#58](https://github.com/pkkid/cam-ui/issues/58)
 - after: M2.R
 - docs: architecture/stream-server.md (Wyze paths per camera, demo mode), reviews/M2.md
@@ -405,7 +405,7 @@ edits by anyone).
 - scope: The host keeps each camera's unsaved quality (`stream.quality.set { save: false }`) and sends it in every camera list, so a resend no longer undoes the wall's size choice. The host passes `--clips <dir>` from `demoClipsDir()`. Harden `process.test.ts` "starts the server, reads the ready line" (it failed once on Windows CI). Align the demo fixtures' HD and SD sizes and fps with the clips (720p and 360p, 15 fps).
 - done when: a host test resends the list after a path change and the unsaved quality survives; streamd gets `--clips`; the process test passes 20 runs in a row locally; the simulated fallback reports 1280x720 at 15 fps.
 
-### M3.5 Read-only Wyze capture ☐
+### M3.5 Read-only Wyze capture ✅ (#71)
 - issue: [#59](https://github.com/pkkid/cam-ui/issues/59)
 - after: M2.R
 - docs: roadmap (capture before mapping), testing.md (sandbox rule), wyze-api/endpoints.md, architecture/security.md
@@ -413,7 +413,7 @@ edits by anyone).
 - scope: `pnpm wyze:capture`, run by the maintainer only: asks for email, password, Key ID, API Key and a code on the TTY, signs in once, calls only `get_object_list`, `get_device_Info` and `get_iotc_info` (one camera each of a few models), and writes the response shapes with every value replaced by its type, except enums Cam UI maps (product model, product type, property ids and their values, error codes, the second-factor kinds). Never writes tokens, names, MACs, IPs, ids or URLs; output goes to `test/fixtures/wyze/` for the maintainer to review and commit. Standalone (no app code), never run by tests or agents against Wyze.
 - done when: tests run the redaction over the fake's responses and a planted-secret fixture and find no planted value in the output; the script refuses to run without a TTY; `captures.md` says how to run and review it.
 
-### M3.6 Wyze sign-in ☐
+### M3.6 Wyze sign-in ✅ (#75)
 - issue: [#60](https://github.com/pkkid/cam-ui/issues/60)
 - after: M3.1
 - docs: architecture/wyze-client.md (sign-in, tokens), ux/pages/sign-in.md (errors, storage), architecture/security.md, architecture/brands.md
@@ -421,7 +421,7 @@ edits by anyone).
 - scope: `login` (password hashed as the endpoints doc says, `keyid` and `apikey` headers), the second factor (`needs_verification` with TOTP or SMS, `verify` with the code, the password held in memory only between the two calls), `logout`, `status` (account label, Key ID last 4, session age) and `accountInfo` (email, name, camera count, Cam Plus state read only). Tokens, Key ID and API Key go to the brand's `SecretStore` section; the password never does. A failed sign-in is never retried. Wrong password, rejected key and rate limits come back with the plain messages from sign-in.md. Register `wyze` in `src/core/brands/index.ts`.
 - done when: tests against the fake cover sign-in with and without a code, wrong password, rejected key, rate limit with `retryAfterSec`, no retry after a failure, refresh across a restart from stored tokens, logout clearing the section, and that the stored section never holds the password; `brands.test.ts` passes with `wyze` registered.
 
-### M3.7 Wyze cameras and sources ☐
+### M3.7 Wyze cameras and sources ✅ (#76)
 - issue: [#61](https://github.com/pkkid/cam-ui/issues/61)
 - after: M3.1
 - docs: architecture/wyze-client.md (camera list and keys), architecture/data-model.md, architecture/stream-server.md (Wyze paths per camera), architecture/brands.md, architecture/commands.md (camera.import)
@@ -429,7 +429,7 @@ edits by anyone).
 - scope: `cameras()` maps `get_object_list` to `Camera` (cameras only, by product type and model; name, model, online and power state, capabilities from a models table, `path` and `path.offered`: TUTK for LAN-capable models, unsupported for KVS-only models until that path exists). Connection details (IP, `p2pId`, `enr`, MAC, model, DTLS) from the list plus `get_iotc_info` where missing, stored in the brand's secrets, never in settings. `sources()` builds `wyze://` URLs for `streamd`. `camera.import` re-reads and stores them and reports per camera "Ready, local" or "Not supported".
 - done when: tests against the fake map every invented model, keep non-camera devices out, store keys only in secrets, build sources only for supported cameras, and prove no `camera.*` result holds a key (the result-schema check); `camera.import` has tests through `engine.execute`.
 
-### M3.8 Camera accounts and sign-in in Settings ☐
+### M3.8 Camera accounts and sign-in in Settings ✅ (#74)
 - issue: [#62](https://github.com/pkkid/cam-ui/issues/62)
 - after: M3.2
 - docs: ux/pages/settings.md (Camera account), ux/pages/sign-in.md, mockups/04-settings.html, mockups/05-sign-in.html, architecture/backends.md (SetupSpec), architecture/brands.md, design/design-system.md
@@ -437,7 +437,7 @@ edits by anyone).
 - scope: Sign-in lives in Settings, not on a front page, so more camera providers can sit side by side. The section becomes **Camera accounts**: one row per registered brand. A signed-in brand shows its account from `account.get` and `auth.status` (email, Key ID last 4 in mono, signed in since, plan read only) and **Sign out…** (confirm: camera keys are forgotten on this computer). A brand not signed in shows **Sign in…**, which opens a dialog. Wyze's dialog carries the steps from sign-in.md and the 05 mockup (account, API key with the developer console link opened in the browser, the six-digit code when Wyze asks, Cameras found from `camera.import`, then Open the wall); any other brand gets a generic form built from its `SetupSpec`. Errors as sign-in.md says, a countdown while rate limited, and the memory-only notice without a keychain. Rewrite sign-in.md and settings.md for this, and note that mockup 05 is now the dialog's content. Built and screenshotted against the demo `signed_out` scenario.
 - done when: component tests cover the section signed in and out, each dialog step, each error, the countdown and the sign-out confirm; `ui:shot` of the section and every dialog step in light and dark is in the PR.
 
-### M3.9 No-account wall and Re-import ☐
+### M3.9 No-account wall and Re-import ✅ (#73)
 - issue: [#63](https://github.com/pkkid/cam-ui/issues/63)
 - after: M3.2
 - docs: ux/overview.md (routes and the shell), ux/pages/wall.md (empty states), ux/pages/settings.md (Cameras)
@@ -445,7 +445,7 @@ edits by anyone).
 - scope: With no signed-in camera account the app opens to the shell, not a sign-in page: the wall shows an empty state ("No camera account yet", **Open Settings** to the Camera accounts section, "Just looking? Try demo mode"). After signing out of the last account the app returns there. **Re-import from Wyze** in Settings, Cameras runs `camera.import` (brand neutral label from the account). Update ux/overview.md so Sign in is no longer outside the shell.
 - done when: tests cover the empty state and its two actions on the demo `signed_out` scenario and the return after the last sign-out; `ui:shot` of the empty wall in the PR.
 
-### M3.10 Live streams and dev:fake ☐
+### M3.10 Live streams and dev:fake ✅ (#77)
 - issue: [#64](https://github.com/pkkid/cam-ui/issues/64)
 - after: M3.3, M3.4, M3.6, M3.7
 - docs: architecture/overview.md (processes and hosts), architecture/stream-server.md (Wyze paths, stale IPs), architecture/backends.md (fakes), testing.md
@@ -462,7 +462,7 @@ edits by anyone).
 - scope: Compare the captured shapes with the fake and the mappers; fix what differs; add "checked" dates to the endpoints doc; answer open questions 8, 9 and 11 as far as the capture shows.
 - done when: every endpoint M3 uses is checked, the fake matches the captured shapes (a test loads both), and the doc answers are in.
 
-### M3.12 Sign-in end to end on the fake ☐
+### M3.12 Sign-in end to end on the fake ✅ (#79)
 - issue: [#66](https://github.com/pkkid/cam-ui/issues/66)
 - after: M3.8, M3.10
 - docs: testing.md (main and streamd together)
@@ -470,7 +470,7 @@ edits by anyone).
 - scope: Extend the e2e harness: start the fake Wyze and the built app headless in live mode against it, sign in from Settings, Camera accounts (with a code), see Cameras found, open the wall and wait for a tile to decode frames, then sign out and check the stream server stops and the brand's secrets section is empty. Runs in `pnpm test:e2e`.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when sign-in or streaming breaks.
 
-### M3.R Review ☐
+### M3.R Review ✅ ([report](reviews/M3.md))
 - issue: [#67](https://github.com/pkkid/cam-ui/issues/67)
 - owner: maintainer
 - after: M3.1, M3.2, M3.3, M3.4, M3.5, M3.6, M3.7, M3.8, M3.9, M3.10, M3.11, M3.12
@@ -480,3 +480,16 @@ Carried from M2:
 - Only Backyard has a night clip; night vision on another demo camera has no night video. Not planned; M4 if night vision controls need it.
 - M2 manual checks on real cameras (Stream path, real wall, quality resend) are gathered at M3.R.
 - From M1, still open: default theme Classic vs Gruvbox Hard.
+
+Carried from M3 (to M4 unless the review says otherwise):
+- M3.11 if the capture has not landed by the merge: M4's first story.
+- Camera ids carry the MAC (`wyze:<MAC>`) while security.md calls the MAC a camera key: opaque ids or a security.md change (review question 2).
+- A supported camera with missing connection details shows `connecting`, not its own state.
+- `streamd` confirms a new camera list by ids only; changed sources for the same id are not confirmed (needs a protocol change).
+- A camera that keeps sending audio after its video stops stays `live`.
+- `fileSettings.get` (`src/core/settings.ts`) caches after the first read, so the window misses CLI-saved settings until restart.
+- Audit redaction matches secret field names only; a brand with an unusual secret field name fails `auth.test.ts` instead of being redacted.
+- `src/core/streams/client.test.ts` failed once on Windows CI (one extra `GET /status`); fix if it recurs.
+- Demo `camera.import` reports Shed (RTSP) as ready.
+- Stale wording: "later milestone" in `src/core/streams.ts` `noStreams`, "no-brand screen" in `scripts/ui-shot.mjs` and `AppIcon.tsx`.
+- Still open from M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.

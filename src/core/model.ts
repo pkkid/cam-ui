@@ -161,8 +161,16 @@ export type BrandStatus = {
   storage: SessionStorageKind;
 };
 
-/** What `Backend.login` answers. */
-export type LoginResult = { state: "signed_in" } | { state: "needs_verification"; hint: string | null };
+/** How a brand can send a sign-in code. */
+export type VerificationMethod = "totp" | "sms" | "email";
+
+/** What `Backend.login` answers. `offered`: the ways the brand offered to send a code, when it says. */
+export type LoginResult = { state: "signed_in" } | { state: "needs_verification"; hint: string | null; offered?: VerificationMethod[] };
+
+/** What `auth.login.start` and `auth.login.verify` answer. Never a token or key. */
+export type LoginOutcome =
+  | { brand: BrandId; state: "signed_in"; account: string | null }
+  | { brand: BrandId; state: "needs_verification"; hint: string | null; offered: VerificationMethod[] };
 
 /** Settings a backend writes with `setProperty`. Each has a matching capability. */
 export type CameraProperty =
@@ -284,6 +292,20 @@ export type AccountSummary = AccountInfo & {
   signedIn: boolean;
   /** Cameras this brand lists. */
   cameras: number;
+  /** How a person connects this brand: Settings builds its sign-in from it. */
+  setup: SetupView;
+};
+
+/**
+ * A brand's `SetupSpec` as `account.get` shows it: field names and labels,
+ * never a value. `masked` is the spec's `secret` (renamed, as IPC withholds
+ * any result with a field named like a secret).
+ */
+export type SetupView = {
+  kind: "account" | "per_camera";
+  fields: { name: string; label: string; masked: boolean; hint?: string }[];
+  /** The brand may ask for a code (auth.login.verify). */
+  secondFactor: boolean;
 };
 
 /** `auth.status`: every active brand's sign-in state. Never a token or key. */

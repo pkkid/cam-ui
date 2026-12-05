@@ -1,0 +1,127 @@
+/**
+ * Wyze cameras: `get_object_list` mapped to Cam UI's `Camera` (cameras only),
+ * and each camera's connection details (IP, p2p id, `enr`, MAC, model, DTLS)
+ * kept in the brand's secrets section, never in settings and never in a
+ * result. See docs/architecture/wyze-client.md#camera-list-and-keys.
+ */
+
+import type * as M from "../../model";
+import type { WyzeContext } from "./backend";
+import { isCameraDevice, modelCapabilities, modelInfo } from "./models";
+
+export const OBJECT_LIST_PATH = "/app/v2/home_page/get_object_list";
+export const IOTC_INFO_PATH = "/app/v2/device/get_iotc_info";
+
+/** One device as `get_object_list` lists it; only the fields Cam UI reads. */
+export type WyzeDevice = {
+  mac?: unknown;
+  nickname?: unknown;
+  product_model?: unknown;
+  product_type?: unknown;
+  firmware_ver?: unknown;
+  conn_state?: unknown;
+  p2p_id?: unknown;
+  enr?: unknown;
+  device_params?: {
+    ip?: unknown;
+    p2p_id?: unknown;
+    dtls?: unknown;
+    power_switch?: unknown;
+    camera_thumbnails?: { thumbnails_ts?: unknown };
+  } | null;
+};
+
+/**
+ * Secret: what streamd needs to reach one camera. Kept under `cameras` in
+ * the brand's secrets section, by camera id. Never returned by a command.
+ */
+export type WyzeConnection = {
+  mac: string;
+  model: string;
+  ip: string | null;
+  p2pId: string | null;
+  enr: string | null;
+  dtls: boolean;
+  /** Epoch ms the p2p id and `enr` came from `get_iotc_info` (the list lacked them). */
+  iotcAt?: number;
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+
+/** "wyze:<MAC>", uppercase without separators. */
+export function cameraId(mac: string): M.CameraId {
+  return `wyze:${mac.replace(/[^0-9a-z]/gi, "").toUpperCase()}`;
+}
+
+/** One listed device to a Camera, or null when it is not a camera. */
+export function toCamera(d: WyzeDevice): M.Camera | null {
+  const mac = str(d.mac);
+  const model = str(d.product_model);
+  if (!mac || !model || !isCameraDevice(d.product_type, model)) return null;
+  const params = d.device_params ?? {};
+  const thumbTs = params.camera_thumbnails?.thumbnails_ts;
+  const { capabilities, path } = modelCapabilities(model);
+  return {
+    id: cameraId(mac),
+    brand: "wyze",
+    name: str(d.nickname) ?? modelInfo(model).name,
+    model,
+    modelName: modelInfo(model).name,
+    firmware: str(d.firmware_ver),
+    online: d.conn_state === 1 || d.conn_state === "1",
+    // power_switch 2 is privacy mode (off); missing means on.
+    on: !(params.power_switch === 2 || params.power_switch === "2"),
+    lanIp: str(params.ip),
+    signalDbm: null,
+    capabilities,
+    settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null },
+    path,
+    thumbnailAt: typeof thumbTs === "number" && thumbTs > 0 ? new Date(thumbTs).toISOString() : null,
+  };
+}
+
+/** A camera's connection details from the list (the p2p id may sit at the top or in `device_params`). */
+export function connectionFrom(d: WyzeDevice): WyzeConnection {
+  const params = d.device_params ?? {};
+  return {
+    mac: str(d.mac) ?? "",
+    model: str(d.product_model) ?? "",
+    ip: str(params.ip),
+    p2pId: str(d.p2p_id) ?? str(params.p2p_id),
+    enr: str(d.enr),
+    dtls: params.dtls === 1 || params.dtls === "1",
+  };
+}
+
+/** The stored connection details, by camera id. */
+export async function storedConnections(ctx: WyzeContext): Promise<Record<M.CameraId, WyzeConnection>> {
+  return ((await ctx.load()).cameras ?? {}) as Record<M.CameraId, WyzeConnection>;
+}
+
+/**
+ * Reads the device list, stores every camera's connection details (keeping
+ * the p2p id and `enr` an earlier `get_iotc_info` found when the list lacks
+ * them, and dropping cameras no longer listed), and answers the cameras.
+ */
+export async function listCameras(ctx: WyzeContext): Promise<M.Camera[]> {
+  const client = await ctx.client();
+  const data = await client.app<{ device_list?: unknown }>({ path: OBJECT_LIST_PATH, effect: "query" });
+  const devices = Array.isArray(data?.device_list) ? (data.device_list as WyzeDevice[]) : [];
+  const before = await storedConnections(ctx);
+  const cameras: M.Camera[] = [];
+  const connections: Record<M.CameraId, WyzeConnection> = {};
+  for (const d of devices) {
+    const camera = toCamera(d);
+    if (!camera) continue;
+    cameras.push(camera);
+    const listed = connectionFrom(d);
+    const old = before[camera.id];
+    if ((!listed.p2pId || !listed.enr) && old?.iotcAt !== undefined && old.mac === listed.mac) {
+      connections[camera.id] = { ...listed, p2pId: listed.p2pId ?? old.p2pId, enr: listed.enr ?? old.enr, ip: listed.ip ?? old.ip, iotcAt: old.iotcAt };
+    } else {
+      connections[camera.id] = listed;
+    }
+  }
+  await ctx.save({ cameras: connections });
+  return cameras;
+}

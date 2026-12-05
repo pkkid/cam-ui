@@ -1,0 +1,393 @@
+/**
+ * A stateful Node stand-in for the Wyze cloud, for tests and `pnpm dev:fake`.
+ * It answers every endpoint M3 uses on one loopback origin, which serves as
+ * both the auth host and the app host:
+ *
+ *   POST /api/user/login                    sign-in, with or without a second factor
+ *   POST /user/login/sendSmsCode            sends the SMS code (counted, never sent)
+ *   POST /app/user/refresh_token            new token pair from the refresh token
+ *   POST /app/user/get_user_info            the account's email, name and Cam Plus (placeholder field)
+ *   POST /app/v2/home_page/get_object_list  every device in the account
+ *   POST /app/v2/device/get_device_Info     one device's properties
+ *   POST /app/v2/device/get_iotc_info       one camera's P2P details
+ *
+ * Shapes follow docs/wyze-api/endpoints.md and fixtures.ts; see README.md
+ * for the controls tests use (expired tokens, rate limits, failures).
+ *
+ * In tests: `const wyze = await startFakeWyze()`, then pass `wyze.hosts` to
+ * the client and `await wyze.close()` after. Standalone (dev only):
+ *
+ *   node test/fake-wyze/server.ts [--port 0] [--parent-pid <pid>]
+ *
+ * prints one JSON line, `{"event":"ready","origin":"http://127.0.0.1:<port>"}`,
+ * and exits when the parent pid disappears or on SIGTERM.
+ */
+
+import { createHash, randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import type { FakeAccount, FakeDevice, FakeProperties } from "./fixtures";
+
+// Loaded at run time so the file also runs under plain node (type stripping needs the extension).
+type Fixtures = {
+  ACCOUNTS: readonly FakeAccount[];
+  DEVICES: readonly FakeDevice[];
+  iotcInfo: (d: FakeDevice) => Record<string, unknown>;
+  properties: (d: FakeDevice) => FakeProperties;
+};
+const loadFixtures = (): Promise<Fixtures> => import(new URL("./fixtures.ts", import.meta.url).href) as Promise<Fixtures>;
+
+export const PATHS = {
+  login: "/api/user/login",
+  sendSmsCode: "/user/login/sendSmsCode",
+  refresh: "/app/user/refresh_token",
+  objectList: "/app/v2/home_page/get_object_list",
+  deviceInfo: "/app/v2/device/get_device_Info",
+  iotcInfo: "/app/v2/device/get_iotc_info",
+  userInfo: "/app/user/get_user_info",
+} as const;
+
+/** Codes the fake answers with; errors.ts maps the same ones. */
+export const FAKE_CODES = {
+  ok: "1",
+  param: "1001",
+  accessToken: "2001",
+  refreshToken: "2002",
+  device: "3001",
+  rateLimit: "1015",
+  authCredentials: "1000",
+  authApiKey: "1003",
+  authCode: "1100",
+} as const;
+
+export type FakeRateLimit = {
+  /** http: HTTP 429; code: HTTP 200 with Wyze's rate-limit code; both carry `X-RateLimit-Reset-By`. */
+  kind: "http" | "code";
+  resetSec: number;
+  /** How the reset is sent. Default reset-by. */
+  header?: "reset-by" | "retry-after" | "none";
+  /** Only for this path; default every path. */
+  path?: string;
+  /** Requests it answers. Default 1. */
+  times?: number;
+};
+
+export type FakeFailure = {
+  /** 500: HTTP 500; drop: the socket closes with no answer; garbage: HTTP 200 that is not JSON. */
+  kind: "500" | "drop" | "garbage";
+  path?: string;
+  times?: number;
+};
+
+/** One request as the fake saw it. Tests read it to prove what the client sent. */
+export type FakeRequest = {
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+};
+
+export type FakeWyzeOptions = {
+  /** Default: fixtures.ts. */
+  accounts?: readonly FakeAccount[];
+  devices?: readonly FakeDevice[];
+  /** Requests per window before the fake answers 429 by itself. Default 300. */
+  budget?: number;
+  /** Default 60 000. */
+  budgetWindowMs?: number;
+  /** Default 0 (ephemeral). */
+  port?: number;
+  /** Epoch ms for rate-limit windows and reset times; tests pass the client's clock. */
+  clock?: () => number;
+};
+
+export type FakeWyze = {
+  origin: string;
+  /** Pass to the client: both hosts are the fake's origin. */
+  hosts: { auth: string; app: string };
+  requests: FakeRequest[];
+  /** Requests to `path` so far. */
+  count(path: string): number;
+  /** SMS codes the fake "sent". */
+  smsSent: number;
+  /** Every token the fake has issued, for tests that scan output for secrets. */
+  issued: string[];
+  /** Every access token issued so far answers 2001 from now on. */
+  expireAccessTokens(): void;
+  /** Every refresh token issued so far is refused from now on. */
+  revokeRefreshTokens(): void;
+  rateLimit(limit: FakeRateLimit): void;
+  failNext(failure: FakeFailure): void;
+  /** Delays refresh answers, so tests can line up concurrent requests. */
+  refreshDelayMs: number;
+  /** The device list of an account, mutable (rename, go offline). */
+  devicesOf(email: string): FakeDevice[];
+  close(): Promise<void>;
+};
+
+if (import.meta.main) void main();
+
+export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<FakeWyze> {
+  const fx = await loadFixtures();
+  const accounts = (options.accounts ?? fx.ACCOUNTS).map((a) => ({ ...a }));
+  const allDevices = new Map((options.devices ?? fx.DEVICES).map((d) => [d.mac, structuredClone(d)]));
+  const budget = options.budget ?? 300;
+  const budgetWindowMs = options.budgetWindowMs ?? 60_000;
+  const clock = options.clock ?? (() => Date.now());
+
+  const access = new Map<string, { userId: string; expired: boolean }>();
+  const refresh = new Map<string, { userId: string; revoked: boolean }>();
+  const smsSessions = new Map<string, string>();
+  const limits: (FakeRateLimit & { left: number })[] = [];
+  const failures: (FakeFailure & { left: number })[] = [];
+  let windowStart = clock();
+  let used = 0;
+
+  const byUser = (userId: string) => accounts.find((a) => a.userId === userId);
+  const devicesOf = (a: FakeAccount): FakeDevice[] => a.devices.map((mac) => allDevices.get(mac)).filter((d): d is FakeDevice => !!d);
+
+  const fake: FakeWyze = {
+    origin: "",
+    hosts: { auth: "", app: "" },
+    requests: [],
+    count: (path) => fake.requests.filter((r) => r.path === path).length,
+    smsSent: 0,
+    issued: [],
+    expireAccessTokens: () => {
+      for (const s of access.values()) s.expired = true;
+    },
+    revokeRefreshTokens: () => {
+      for (const s of refresh.values()) s.revoked = true;
+    },
+    rateLimit: (limit) => limits.push({ ...limit, left: limit.times ?? 1 }),
+    failNext: (failure) => failures.push({ ...failure, left: failure.times ?? 1 }),
+    refreshDelayMs: 0,
+    devicesOf: (email) => {
+      const a = accounts.find((x) => x.email === email);
+      return a ? devicesOf(a) : [];
+    },
+    close: async () => {},
+  };
+
+  const issue = (userId: string) => {
+    const accessToken = `fake-at-${randomBytes(12).toString("hex")}`;
+    const refreshToken = `fake-rt-${randomBytes(12).toString("hex")}`;
+    access.set(accessToken, { userId, expired: false });
+    refresh.set(refreshToken, { userId, revoked: false });
+    fake.issued.push(accessToken, refreshToken);
+    return { access_token: accessToken, refresh_token: refreshToken, user_id: userId };
+  };
+
+  const take = <T extends { path?: string; left: number }>(list: T[], path: string): T | null => {
+    const i = list.findIndex((x) => !x.path || x.path === path);
+    if (i < 0) return null;
+    const item = list[i] as T;
+    if (--item.left <= 0) list.splice(i, 1);
+    return item;
+  };
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const path = url.pathname;
+    const raw = await readAll(req);
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      return send(res, 400, { code: FAKE_CODES.param, msg: "bad json" });
+    }
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
+    fake.requests.push({ path, query: Object.fromEntries(url.searchParams), headers, body });
+
+    const now = clock();
+    if (now - windowStart >= budgetWindowMs) {
+      windowStart = now;
+      used = 0;
+    }
+    used++;
+    const resetBy = new Date(windowStart + budgetWindowMs).toUTCString();
+    const extra: Record<string, string> = { "X-RateLimit-Remaining": String(Math.max(0, budget - used)), "X-RateLimit-Reset-By": resetBy };
+
+    const failure = take(failures, path);
+    if (failure?.kind === "drop") {
+      req.socket.destroy();
+      return;
+    }
+    if (failure?.kind === "500") return send(res, 500, { code: "500", msg: "fake server error" }, extra);
+    if (failure?.kind === "garbage") {
+      res.writeHead(200, { "Content-Type": "application/json", ...extra });
+      res.end("<html>not json</html>");
+      return;
+    }
+
+    const limit = take(limits, path) ?? (used > budget ? ({ kind: "http", resetSec: Math.ceil((windowStart + budgetWindowMs - now) / 1000) } as FakeRateLimit) : null);
+    if (limit) {
+      const h: Record<string, string> = {};
+      const header = limit.header ?? "reset-by";
+      if (header === "reset-by") h["X-RateLimit-Reset-By"] = new Date(now + limit.resetSec * 1000).toUTCString();
+      if (header === "retry-after") h["Retry-After"] = String(limit.resetSec);
+      h["X-RateLimit-Remaining"] = "0";
+      if (limit.kind === "http") return send(res, 429, { code: "429", msg: "Too Many Requests" }, h);
+      return send(res, 200, { code: FAKE_CODES.rateLimit, msg: "RateLimitError", data: {} }, h);
+    }
+
+    if (req.method !== "POST") return send(res, 405, { msg: "method" });
+
+    // ---- auth host -------------------------------------------------------
+    if (path === PATHS.login) {
+      const account = accounts.find((a) => a.email === body.email);
+      if (!account) return send(res, 400, { errorCode: Number(FAKE_CODES.authCredentials), description: "Invalid user name or password" });
+      if (headers.keyid !== account.keyId || headers.apikey !== account.apiKey) {
+        return send(res, 401, { errorCode: Number(FAKE_CODES.authApiKey), description: "Invalid api key" });
+      }
+      if (body.password !== wyzeHash(account.password)) {
+        return send(res, 400, { errorCode: Number(FAKE_CODES.authCredentials), description: "Invalid user name or password" });
+      }
+      if (account.secondFactor === "none") return send(res, 200, { ...issue(account.userId), mfa_options: null, mfa_details: null, sms_session_id: null });
+      if (!body.verification_code) {
+        const session = account.secondFactor === "sms" ? `fake-sms-${randomBytes(6).toString("hex")}` : null;
+        if (session) smsSessions.set(session, account.userId);
+        return send(res, 200, {
+          access_token: "",
+          refresh_token: "",
+          user_id: account.userId,
+          mfa_options: [account.secondFactor === "sms" ? "PrimaryPhone" : "TotpVerificationCode"],
+          mfa_details: account.secondFactor === "totp" ? { totp_apps: [{ app_id: "fake-totp-app", app_name: "Authenticator" }] } : null,
+          sms_session_id: session,
+        });
+      }
+      const wantType = account.secondFactor === "sms" ? "PrimaryPhone" : "TotpVerificationCode";
+      const idOk = account.secondFactor === "sms" ? smsSessions.get(String(body.verification_id)) === account.userId : body.verification_id === "fake-totp-app";
+      if (body.mfa_type !== wantType || !idOk || body.verification_code !== account.code) {
+        return send(res, 400, { errorCode: Number(FAKE_CODES.authCode), description: "Verification code is not right" });
+      }
+      return send(res, 200, { ...issue(account.userId), mfa_options: null, mfa_details: null, sms_session_id: null });
+    }
+
+    if (path === PATHS.sendSmsCode) {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      const userId = smsSessions.get(sessionId);
+      if (!userId || url.searchParams.get("userId") !== userId) return send(res, 400, { errorCode: Number(FAKE_CODES.authCode), description: "No sign-in in progress" });
+      const next = `fake-sms-${randomBytes(6).toString("hex")}`;
+      smsSessions.set(next, userId);
+      fake.smsSent++;
+      return send(res, 200, { session_id: next });
+    }
+
+    // ---- app host --------------------------------------------------------
+    if (path === PATHS.refresh) {
+      const session = refresh.get(String(body.refresh_token ?? ""));
+      if (fake.refreshDelayMs) await new Promise((r) => setTimeout(r, fake.refreshDelayMs));
+      if (!session || session.revoked) return send(res, 200, { code: FAKE_CODES.refreshToken, msg: "RefreshTokenError", data: {} }, extra);
+      session.revoked = true;
+      const pair = issue(session.userId);
+      return send(res, 200, { code: FAKE_CODES.ok, msg: "SUCCESS", data: { access_token: pair.access_token, refresh_token: pair.refresh_token } }, extra);
+    }
+
+    if (!path.startsWith("/app/")) return send(res, 404, { msg: "not found" });
+
+    const session = access.get(String(body.access_token ?? ""));
+    if (!session || session.expired) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
+    const account = byUser(session.userId);
+    if (!account) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
+    const ok = (data: unknown) => send(res, 200, { code: FAKE_CODES.ok, ts: now, msg: "SUCCESS", data }, extra);
+    const device = () => {
+      const mac = String(body.device_mac ?? "");
+      return devicesOf(account).find((d) => d.mac === mac && (!body.device_model || d.product_model === body.device_model)) ?? null;
+    };
+
+    if (path === PATHS.userInfo) {
+      // `cam_plus` is a placeholder until the capture (M3.11) shows where Wyze reports the plan.
+      return ok({ user_id: account.userId, email: account.email, nickname: account.nickname, cam_plus: account.camPlus });
+    }
+
+    if (path === PATHS.objectList) {
+      return ok({ device_list: devicesOf(account), device_group_list: [], device_sort_list: [] });
+    }
+    if (path === PATHS.deviceInfo) {
+      const d = device();
+      if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      const props = fx.properties(d);
+      return ok({
+        mac: d.mac,
+        product_model: d.product_model,
+        nickname: d.nickname,
+        firmware_ver: d.firmware_ver,
+        is_online: d.conn_state === 1,
+        property_list: Object.entries(props).map(([pid, value]) => ({ pid, value, ts: now })),
+      });
+    }
+    if (path === PATHS.iotcInfo) {
+      const d = device();
+      if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      if (!d || d.product_type !== "Camera") return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      return ok({ params: fx.iotcInfo(d) });
+    }
+    return send(res, 404, { code: "404", msg: "not found" });
+  };
+
+  const server: Server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, 500, { msg: "fake crashed" });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  fake.origin = `http://127.0.0.1:${port}`;
+  fake.hosts = { auth: fake.origin, app: fake.origin };
+  fake.close = () =>
+    new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
+  return fake;
+}
+
+/** Wyze's password hash: MD5 three times, hex. */
+export function wyzeHash(password: string): string {
+  let out = password;
+  for (let i = 0; i < 3; i++) out = createHash("md5").update(out, "utf8").digest("hex");
+  return out;
+}
+
+function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)), ...headers });
+  res.end(text);
+}
+
+function readAll(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const arg = (name: string): string | undefined => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const fake = await startFakeWyze({ port: Number(arg("--port") ?? "0") });
+  process.stdout.write(`${JSON.stringify({ event: "ready", origin: fake.origin })}\n`);
+  const parentPid = Number(arg("--parent-pid") ?? "0");
+  const stop = () => void fake.close().then(() => process.exit(0));
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  if (parentPid > 0) {
+    setInterval(() => {
+      try {
+        process.kill(parentPid, 0);
+      } catch {
+        stop();
+      }
+    }, 1000).unref();
+  }
+}

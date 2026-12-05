@@ -1,7 +1,7 @@
 /**
  * The brand registry: one line per brand, keyed by `BrandId`. Nothing outside
  * a brand's folder (src/core/brands/<brand>/) knows the brand exists except
- * its line here. Empty in M1; `wyze` registers in M3. The demo backend is not
+ * its line here. `wyze` registered in M3. The demo backend is not
  * a brand: it replaces every brand in demo mode (src/core/demo).
  * See docs/architecture/brands.md.
  *
@@ -10,6 +10,7 @@
 
 import type { Backend, BrandSecrets } from "../backend";
 import type { BrandId } from "../model";
+import { createWyzeBackend } from "./wyze/backend";
 
 /** What a host gives a brand's backend. */
 export type BrandDeps = {
@@ -19,6 +20,8 @@ export type BrandDeps = {
   fetch?: typeof fetch;
   /** Epoch ms; injectable for tests. */
   clock?: () => number;
+  /** `pnpm dev:fake` only: the origin of the brand's fake server (test/fake-<brand>/), used for every host. */
+  fakeOrigin?: string;
 };
 
 export type BrandEntry = {
@@ -29,7 +32,7 @@ export type BrandEntry = {
 };
 
 /** Every brand, one line each, alphabetical: `{ brand: "wyze", label: "Wyze", create: createWyzeBackend },` */
-export const BRANDS: readonly BrandEntry[] = [];
+export const BRANDS: readonly BrandEntry[] = [{ brand: "wyze", label: "Wyze", create: createWyzeBackend }];
 
 /** The entry for a brand id, or undefined. */
 export function brandEntry(brand: BrandId): BrandEntry | undefined {

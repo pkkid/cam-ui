@@ -33,7 +33,7 @@ shortcut.
 | Camera | `#/camera/:id` | [pages/camera.md](pages/camera.md) | [02-camera](../mockups/02-camera.html) |
 | Events | `#/events` | [pages/events.md](pages/events.md) | [03-events](../mockups/03-events.html) |
 | Settings | `#/settings` | [pages/settings.md](pages/settings.md) | [04-settings](../mockups/04-settings.html) |
-| Sign in | outside the shell | [pages/sign-in.md](pages/sign-in.md) | [05-sign-in](../mockups/05-sign-in.html) |
+| Sign in | in Settings, Camera accounts (`#/settings/account`); never outside the shell | [pages/sign-in.md](pages/sign-in.md) | [05-sign-in](../mockups/05-sign-in.html) |
 | Command palette | over any view | [pages/command-palette.md](pages/command-palette.md) | [06-command-palette](../mockups/06-command-palette.html) |
 | Confirm dialogs | over any view | [#confirmations](#confirmations) | [07-confirms](../mockups/07-confirms.html) |
 
@@ -49,6 +49,10 @@ shortcut.
 +--------------------------------------------------------------------------+
 ```
 
+- The window always opens to the shell, signed in or not. With no camera
+  account the wall shows its no-account state
+  ([pages/wall.md#empty-states](pages/wall.md#empty-states)), and sign-in
+  lives in Settings, Camera accounts, so more brands can sit beside Wyze.
 - One pane on `bg-background`. The topbar is the window titlebar
   (`drag-region`); every control in it is `no-drag`.
 - Custom titlebar on Windows and Linux: minimise, maximise and close at the
@@ -174,7 +178,9 @@ the tile's own surface.
   is on screen.
 - Empty states are one centred muted sentence: "No cameras on this account
   yet. Add one in the Wyze app, then press Refresh." "No events in the last
-  14 days."
+  14 days." The one exception is the wall with no camera account, which
+  adds **Open Settings** and "Just looking? Try demo mode"
+  ([pages/wall.md#empty-states](pages/wall.md#empty-states)).
 - A failed query shows `SectionError` in its own section (what failed,
   Wyze's message, Retry); the rest of the view keeps working.
 - A tile that fails to stream never blocks the others.

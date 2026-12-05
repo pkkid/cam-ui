@@ -149,13 +149,25 @@ means every camera can. Today only Wyze cameras have the extras.
 
 ### auth (`commands/auth.ts`, scope account, surfaces ui and cli)
 
-Params are a union on `brand`: each brand's fields come from its
-`SetupSpec` ([backends.md](backends.md)).
+`auth.login.start` takes `brand` and `fields`, an object of strings whose
+names come from the brand's `SetupSpec` ([backends.md](backends.md)): every
+field is required and no other is accepted (`bad_params`, naming the field's
+label, never a value). Fields marked `secret` never reach a result or an
+error; a brand failure that repeats one becomes "<Brand> did not accept the
+sign-in." The audit log removes them by name. `auth.login.start` and
+`auth.login.verify` answer `{ brand, state: "signed_in", account }`, or
+`{ brand, state: "needs_verification", hint, offered }` (`offered`: `totp`,
+`sms`, `email`, as the brand reports), which is a success: the window and
+the CLI then ask for the code. A brand that never asks for a code answers
+`not_supported` to `auth.login.verify`; with no sign-in waiting it answers
+`bad_params`. While a sign-in waits for its code the brand counts as signed
+out (`auth.status` shows `pending`). All three are `write`, offered on ui and cli,
+never MCP, and emit `session.changed` when the session starts or ends.
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age, plus a one-line message (demo mode, or no brand set up or signed in) | v1 |
-| `auth.login.start` | write | `brand`, then the brand's fields (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer `needs_verification` | v1 |
+| `auth.login.start` | write | `brand`, `fields` (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer state `needs_verification` | v1 |
 | `auth.login.verify` | write | `brand`, `code` | Finishes a sign-in that asked for a code | v1 |
 | `auth.logout` | write | `brand` | Signs out of that brand and forgets its tokens and camera keys on this computer | v1 |
 
@@ -163,7 +175,7 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `account.get` | query | `brand?` | Per brand: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo` | v1 |
+| `account.get` | query | `brand?` | Per brand, signed in or not: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo`. Also the brand's `setup` (its `SetupSpec` as `SetupView`: field names, labels, `masked` for `secret`, second factor; never a value), which Settings builds its sign-in from | v1 |
 
 ### camera (`commands/camera.ts`)
 
@@ -171,7 +183,7 @@ Params are a union on `brand`: each brand's fields come from its
 | --- | --- | --- | --- | --- | --- |
 | `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
 | `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
-| `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures | v1 |
+| `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures. Answers each camera "Ready, local" (a stream source exists) or "Not supported", never a key | v1 |
 | `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
 | `camera.rename` | write | `camera`, `name` | `rename` | Renames in the brand's account (the Wyze app shows it too). Cameras without `rename` are renamed locally with `app.cameras.set` | v1 |
 | `camera.on` | write | `camera` | `power` | Turns a camera back on | v1 |

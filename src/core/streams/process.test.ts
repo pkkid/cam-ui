@@ -35,9 +35,10 @@ describe("StreamdProcess", () => {
     expect(ep.token).toMatch(/^[0-9a-f]{64}$/);
     expect(proc.status).toBe("running");
 
+    // Ready means the server took the token; the camera line follows on stdin and may land a moment later (Windows CI once saw it still empty).
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual(["cam-1", "cam-2"]), { timeout: 2_000 });
     const s = await seen(ep);
     expect(s.hello).toBe(true);
-    expect(s.cameras).toEqual(["cam-1", "cam-2"]);
     // Nothing secret in argv or the environment.
     expect(s.argv).toEqual(["--mode", "normal", "--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
     expect(s.secretInEnv).toBe(false);

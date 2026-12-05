@@ -134,8 +134,8 @@ Commands
   commands                 List every command (id, label, effect, params schema)
   run <id>                 Run one command
   run <file.jsonl>         Run a script, one command per line (- reads stdin)
-  login                    Sign in (Wyze sign-in comes in a later milestone)
-  logout                   Sign out (Wyze sign-in comes in a later milestone)
+  login [brand]            Sign in on the terminal (asks for a code if the brand wants one)
+  logout [brand]           Sign out, forgetting tokens and camera keys (asks first)
   status                   Show sign-in state per brand
   mcp                      Start the MCP server on stdio
   help [command]           Show help
@@ -151,7 +151,7 @@ Global options
 
 run options
   --params <json|@file|->  Params as JSON, from a file, or from stdin
-  --confirm                Allow a disruptive or destructive command
+  --confirm                Allow a disruptive or destructive command (logout: do not ask)
   --reveal                 Show secret values in table output
   --out <file>             Where to write an image result
   --keep-going             Scripts: continue after a failed line

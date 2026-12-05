@@ -5,10 +5,28 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FAKE_STREAMD, seen } from "../../test/fake-streamd/server";
-import { createDemoBackend, createDemoStreams, type RealStreamServer } from "../core/demo";
-import type { AppSettings, CameraPrefs } from "../core/model";
+import { EXPECTATIONS, PLAIN } from "../../test/fake-wyze/fixtures";
+import { type FakeWyze, startFakeWyze } from "../../test/fake-wyze/server";
+import type { BrandSecrets } from "../core/backend";
+import { createBrandBackends } from "../core/brands";
+import { cameraId } from "../core/brands/wyze/cameras";
+import { demoEngine, runOk } from "../core/commands/testkit";
+import { createDemoBackend, createDemoStreams, DEMO_CLIPS, type RealStreamServer } from "../core/demo";
+import { createEngine, memorySettings } from "../core/engine";
+import type { AppSettings, CameraPrefs, StreamStatus } from "../core/model";
 import type { StreamCamera } from "../core/streams";
-import { createStreamdHost, demoClipsDir, findStreamd, MISSING_STREAMD, type StreamdHost, stopOnQuit, streamdPath } from "./streamd";
+import {
+  createStreamdHost,
+  demoClipsDir,
+  fakeSource,
+  findStreamd,
+  keepQuality,
+  MISSING_STREAMD,
+  MISSING_STREAMD_LIVE,
+  type StreamdHost,
+  stopOnQuit,
+  streamdPath,
+} from "./streamd";
 
 const ROOT = path.resolve(__dirname, "../..");
 /** The real binary, when this checkout has built it (pnpm streamd). */
@@ -137,6 +155,15 @@ describe("createStreamdHost", () => {
     expect(answers[2]).toMatch(/^v=0/);
   });
 
+  it("passes the demo clips folder as --clips", async () => {
+    const clips = demoClipsDir({ packaged: false, resourcesPath: "", appPath: ROOT });
+    const host = createStreamdHost({ command: process.execPath, clips, log: () => {}, client: { args: [FAKE_STREAMD, "--mode", "normal"], backoffMs: () => 20 } });
+    hosts.push(host);
+    await host.demoStreams(createDemoBackend()).status();
+    const s = await seen(await host.clients[0]!.process.ready());
+    expect(s.argv).toEqual(["--mode", "normal", "--clips", clips, "--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+  });
+
   it("passes this process as the parent and nothing secret in argv", async () => {
     const { host } = fakeHost();
     await host.demoStreams(createDemoBackend()).status();
@@ -167,6 +194,107 @@ describe("createStreamdHost", () => {
     await host.stopAll();
     await vi.waitFor(() => expect(alive(pid)).toBe(false));
     expect(host.clients[0]?.process.status).toBe("closed");
+  });
+});
+
+describe("liveStreams (live mode against the fake Wyze)", () => {
+  let wyze: FakeWyze;
+  afterEach(async () => {
+    await wyze?.close();
+  });
+
+  const memory = (): BrandSecrets => {
+    let data: Record<string, unknown> | null = null;
+    return {
+      load: async () => data,
+      save: async (d) => ((data = structuredClone(d)), "keychain"),
+      clear: async () => {
+        data = null;
+      },
+      storage: async () => "keychain",
+    };
+  };
+
+  /** The live engine as src/main/index.ts builds it, on the fake Wyze and the fake stream server. */
+  const liveEngine = async (opts: { fakeSources?: boolean; clips?: string } = {}) => {
+    wyze = await startFakeWyze();
+    const log = vi.fn();
+    const host = createStreamdHost({
+      command: process.execPath,
+      log,
+      ...(opts.clips ? { clips: opts.clips } : {}),
+      client: { args: [FAKE_STREAMD, "--mode", "normal"], backoffMs: () => 20 },
+    });
+    hosts.push(host);
+    const backends = createBrandBackends(() => ({ secrets: memory(), fakeOrigin: wyze.origin }));
+    const settings = memorySettings();
+    const live = host.liveStreams(backends, { settings: () => settings.get(), ...(opts.fakeSources ? { fakeSources: true } : {}) });
+    const engine = createEngine({ backends, streams: live, settings, onExecuted: async (r) => live.afterExecute(r.id) });
+    const signIn = () => engine.execute("auth.login.start", { brand: "wyze", fields: { email: PLAIN.email, password: PLAIN.password, keyId: PLAIN.keyId, apiKey: PLAIN.apiKey } });
+    return { host, engine, live, log, signIn };
+  };
+
+  const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
+
+  it("sends every supported camera's source on stdin only, after sign-in, and never anywhere else", async () => {
+    const { host, engine, log, signIn } = await liveEngine();
+    expect(await signIn()).toMatchObject({ ok: true, result: { state: "signed_in" } });
+    // Nothing started yet: the server starts on the first stream call.
+    expect(host.clients[0]?.process.status).toBe("idle");
+    const status = await engine.execute<StreamStatus[]>("stream.status");
+    expect(status.ok).toBe(true);
+    const ep = await host.clients[0]!.process.ready();
+    const s = await seen(ep);
+    expect([...s.cameras].sort()).toEqual([...supported].sort());
+    expect(s.argv.join(" ")).not.toMatch(/wyze:|enr=/);
+    expect(s.secretInEnv).toBe(false);
+    expect(JSON.stringify(status)).not.toMatch(/wyze:\/\/|enr=/);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/wyze:\/\/|enr=/);
+    // The WebRTC-only camera never reaches the server and lists as unsupported.
+    const webrtc = EXPECTATIONS.filter((e) => e.camera && !e.supported).map((e) => cameraId(e.mac));
+    expect(webrtc.length).toBeGreaterThan(0);
+    const list = await engine.execute<{ id: string; state: string }[]>("camera.list");
+    for (const id of webrtc) expect(list.ok && list.result.find((c) => c.id === id)?.state).toBe("unsupported");
+  });
+
+  it("resends the list after an import and after sign-out", async () => {
+    const { host, engine, signIn } = await liveEngine();
+    await signIn();
+    await engine.execute("stream.status");
+    const ep = await host.clients[0]!.process.ready();
+    expect((await seen(ep)).cameras.length).toBe(supported.length);
+
+    // A camera that now needs WebRTC (no source) leaves the list on the next import.
+    const gone = EXPECTATIONS.find((e) => e.supported)!;
+    const device = wyze.devicesOf(PLAIN.email).find((d) => d.mac === gone.mac)!;
+    device.product_model = "GW_BE1";
+    expect((await engine.execute("camera.import")).ok).toBe(true);
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).not.toContain(cameraId(gone.mac)));
+    expect((await seen(ep)).cameras.length).toBe(supported.length - 1);
+
+    expect((await engine.execute("auth.logout", { brand: "wyze" })).ok).toBe(true);
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual([]));
+  });
+
+  it("dev:fake plays the fake's cameras as demo clips with --clips", async () => {
+    const clips = demoClipsDir({ packaged: false, resourcesPath: "", appPath: ROOT });
+    const { host, engine, signIn } = await liveEngine({ fakeSources: true, clips });
+    await signIn();
+    const status = await engine.execute<StreamStatus[]>("stream.status");
+    expect(status.ok && status.result.filter((x) => x.state === "live").length).toBe(supported.length);
+    const s = await seen(await host.clients[0]!.process.ready());
+    expect(s.argv).toContain("--clips");
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
+  });
+
+  it("without the binary: no video, one log line", async () => {
+    const log = vi.fn();
+    const host = createStreamdHost({ command: null, log });
+    const live = host.liveStreams([]);
+    expect(await live.status()).toEqual([]);
+    await expect(live.connect("x", "v=0")).rejects.toMatchObject({ code: "stream_error" });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(MISSING_STREAMD_LIVE));
   });
 });
 
@@ -291,13 +419,56 @@ describe("demo cameras on the stream server's list", () => {
     expect(last().find((c) => c.id === other.camera.id)).toMatchObject({ path: other.camera.path.override ?? other.stream.path, quality: other.stream.quality });
   });
 
-  it("a quality set in this process wins over the setting saved after it", async () => {
+  it("a quality set in this process wins over the setting saved before it", async () => {
     const backend = createDemoBackend();
     const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd)!;
     const { server, last } = stubServer();
-    const streams = createDemoStreams(backend, { server, settings: settingsWith({ [dc.camera.id]: { quality: "hd" } }) });
+    const settings = settingsWith({ [dc.camera.id]: { quality: "hd" } });
+    const streams = createDemoStreams(backend, { server: keepQuality(server, settings), settings });
     await streams.setQuality(dc.camera.id, "sd");
     expect(last().find((c) => c.id === dc.camera.id)?.quality).toBe("sd");
+  });
+
+  it("keeps the wall's unsaved quality when a path change resends the list", async () => {
+    const backend = createDemoBackend();
+    const settings = memorySettings();
+    const { server, lists, last } = stubServer();
+    const streams = createDemoStreams(backend, { server: keepQuality(server, () => settings.get()), settings: () => settings.get() });
+    const engine = demoEngine({ backend, settings, streams });
+    const cams = backend.world.fixtures().cameras.filter((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd);
+    const [auto, other] = cams;
+    expect(other).toBeDefined();
+    await runOk("stream.status", {}, engine);
+    // The wall's tile-size choice: not saved.
+    expect(await runOk("stream.quality.set", { camera: auto!.camera.id, quality: "sd", save: false }, engine)).toEqual({ camera: auto!.camera.id, quality: "sd" });
+    expect((await settings.get()).cameras[auto!.camera.id]?.quality).toBeUndefined();
+    // The world forgets it, as a brand that only reports the saved quality would.
+    auto!.stream.quality = "hd";
+    // Another camera's path changes: the list goes out again.
+    const before = lists.length;
+    const path = other!.camera.path.offered?.find((p) => p !== (other!.camera.path.override ?? other!.stream.path)) ?? "webrtc";
+    await runOk("stream.path.set", { camera: other!.camera.id, path }, engine);
+    await runOk("stream.status", {}, engine);
+    expect(lists.length).toBeGreaterThan(before);
+    expect(last().find((c) => c.id === other!.camera.id)?.path).toBe(path);
+    expect(last().find((c) => c.id === auto!.camera.id)?.quality).toBe("sd");
+  });
+
+  it("lets a quality saved later win over an unsaved one", async () => {
+    const backend = createDemoBackend();
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd)!;
+    let saved: Record<string, CameraPrefs> = {};
+    const settings = async () => ({ cameras: saved }) as unknown as AppSettings;
+    const { server, last } = stubServer();
+    const host = keepQuality(server, settings);
+    const streams = createDemoStreams(backend, { server: host, settings });
+    await streams.setQuality(dc.camera.id, "sd");
+    expect(last().find((c) => c.id === dc.camera.id)?.quality).toBe("sd");
+    // HD is saved after the choice: the next list carries it.
+    saved = { [dc.camera.id]: { quality: "hd" } };
+    dc.stream.quality = "hd";
+    await streams.status();
+    expect(last().find((c) => c.id === dc.camera.id)?.quality).toBe("hd");
   });
 
   it("a saved path change resends the list", async () => {

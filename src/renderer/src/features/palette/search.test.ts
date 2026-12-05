@@ -209,12 +209,12 @@ describe("search", () => {
     expect(r.mode).toBe("id");
     expect(r.groups.map((g) => g.kind)).toEqual(["command"]);
     expect(r.counts.camera + r.counts.page).toBe(0);
-    expect(ids(r).sort()).toEqual(["camera.get", "camera.list"]);
+    expect(ids(r).sort()).toEqual(["camera.get", "camera.import", "camera.list"]);
     expect(r.flat[0]?.idRanges[0]).toEqual([0, 7]);
     // No fuzzy matches in id mode.
     expect(ids(search(">cmra", s))).toEqual([]);
     // A camera or place scope falls back to All.
-    expect(search(">camera.", s, "camera").flat).toHaveLength(2);
+    expect(search(">camera.", s, "camera").flat).toHaveLength(3);
   });
 
   it("shows recent commands first and views on an empty query, no cameras", async () => {

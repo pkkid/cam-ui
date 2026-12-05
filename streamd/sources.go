@@ -7,9 +7,10 @@ import (
 
 // allowedSchemes is the compiled-in source allowlist
 // (docs/architecture/stream-server.md#sources). It grows only when a brand
-// is added; "wyze" joins with the Wyze producer.
+// is added.
 var allowedSchemes = map[string]bool{
 	"demo": true,
+	"wyze": true, // go2rtc's LAN TUTK producer (wyze.go)
 }
 
 // deniedSchemes are go2rtc sources that run programs or reach out to the

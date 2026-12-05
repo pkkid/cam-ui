@@ -43,6 +43,7 @@ describe("brand registry", () => {
     const ids = BRANDS.map((b) => b.brand);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).not.toContain("demo");
+    expect(ids).toContain("wyze");
     backends.forEach((b, i) => expect(b.brand).toBe(BRANDS[i]?.brand));
     for (const entry of BRANDS) expect(brandEntry(entry.brand)).toBe(entry);
     expect(brandEntry("nope")).toBeUndefined();

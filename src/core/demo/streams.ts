@@ -115,8 +115,6 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
   /** The stream server's cameras: every demo camera that is online and on. */
   let synced: string | null = null;
   let syncing: { key: string; done: Promise<void> } | null = null;
-  /** Qualities set in this process: they win over settings, which `stream.quality.set` saves after calling us. */
-  const chosen = new Map<M.CameraId, M.Quality>();
   /** Cameras whose path is pinned in settings (`stream.path.set`), as of the last sync. */
   let pinned = new Set<M.CameraId>();
   const sync = async (real: RealStreamServer): Promise<void> => {
@@ -129,8 +127,9 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
         id: dc.camera.id,
         source: `demo:${DEMO_CLIPS[dc.scene]}`,
         // The saved override, else the brand's (the world's) choice; the saved quality, else the world's.
+        // A quality set in this process without saving is the host's to keep (keepQuality, src/main/streamd.ts).
         path: prefs[dc.camera.id]?.path ?? dc.camera.path.override ?? dc.stream.path ?? DEMO_PATH,
-        quality: chosen.get(dc.camera.id) ?? prefs[dc.camera.id]?.quality ?? dc.stream.quality,
+        quality: prefs[dc.camera.id]?.quality ?? dc.stream.quality,
       }));
     const key = JSON.stringify(cameras);
     // Another list is on its way: let it land, then look at the world again.
@@ -231,9 +230,8 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       }
       playable(camera);
       dc.stream.quality = quality;
-      chosen.set(camera, quality);
       if (server) {
-        // The camera list carries the quality; the quality call switches a running stream.
+        // The quality call switches a running stream; the host also puts it in the camera list.
         await sync(server);
         await server.setQuality(camera, quality).catch((err: unknown) => {
           // A server without live switching (before M2.4) still takes it from the list.
