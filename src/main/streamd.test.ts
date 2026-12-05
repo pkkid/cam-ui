@@ -337,7 +337,7 @@ describe("demo cameras on the stream server's list", () => {
     expect(last().find((c) => c.id === auto!.camera.id)?.quality).toBe("sd");
   });
 
-  it("lets a quality saved later, here or by another process, win over an unsaved one", async () => {
+  it("lets a quality saved later win over an unsaved one", async () => {
     const backend = createDemoBackend();
     const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd)!;
     let saved: Record<string, CameraPrefs> = {};
@@ -347,7 +347,7 @@ describe("demo cameras on the stream server's list", () => {
     const streams = createDemoStreams(backend, { server: host, settings });
     await streams.setQuality(dc.camera.id, "sd");
     expect(last().find((c) => c.id === dc.camera.id)?.quality).toBe("sd");
-    // The CLI saves HD: the next list carries it.
+    // HD is saved after the choice: the next list carries it.
     saved = { [dc.camera.id]: { quality: "hd" } };
     dc.stream.quality = "hd";
     await streams.status();

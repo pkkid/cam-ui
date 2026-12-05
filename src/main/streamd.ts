@@ -108,9 +108,9 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
  * Keeps each camera's quality set in this process and puts it in every
  * camera list sent through `server`, so resending the list (a path or
  * settings change) never undoes it. A quality saved in settings wins again
- * once it changes after the choice: `stream.quality.set` saves after calling
- * here, and another process (the CLI) may save or clear one. The command
- * never calls here with `save: false` while a quality is saved.
+ * once `settings` shows it changed after the choice (`stream.quality.set`
+ * saves after calling here). The command never calls here with
+ * `save: false` while a quality is saved.
  */
 export function keepQuality(server: RealStreamServer, settings?: () => Promise<AppSettings>): RealStreamServer {
   /** Camera to its quality set here and the saved quality at that moment. */
