@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { createDemoStreams, type DemoBackend } from "../core/demo";
+import type { AppSettings } from "../core/model";
 import type { StreamServer } from "../core/streams";
 import { createStreamClient, type StreamClient } from "../core/streams/client";
 import type { StreamdOptions } from "../core/streams/process";
@@ -45,6 +46,15 @@ export function streamdPath({ packaged, resourcesPath, appPath, platform }: Bina
   return packaged ? path.join(resourcesPath, "bin", file) : path.join(appPath, "resources", "bin", file);
 }
 
+/**
+ * The demo clips (M2.7's layout): `<resources>/demo` when packaged,
+ * `test/fixtures/demo` in a checkout. Not passed to the server yet: how
+ * streamd is told the directory is M2.4's to define.
+ */
+export function demoClipsDir({ packaged, resourcesPath, appPath }: Omit<BinaryInputs, "platform">): string {
+  return packaged ? path.join(resourcesPath, "demo") : path.join(appPath, "test", "fixtures", "demo");
+}
+
 /** The binary, or null when it is not there (a dev checkout without Go). */
 export function findStreamd(inputs: BinaryInputs, exists: (file: string) => boolean = existsSync): string | null {
   const file = streamdPath(inputs);
@@ -64,7 +74,7 @@ export type StreamdHostOptions = {
 
 export type StreamdHost = {
   /** The stream server for a demo engine: the real one over `demo:` sources, or the simulated fallback. */
-  demoStreams(backend: DemoBackend): StreamServer;
+  demoStreams(backend: DemoBackend, settings?: () => Promise<AppSettings>): StreamServer;
   /** Every client handed out, running or not. */
   readonly clients: readonly StreamClient[];
   /** Stops every server handed out. Safe to call twice. */
@@ -91,11 +101,11 @@ export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
   const clients: StreamClient[] = [];
   return {
     clients,
-    demoStreams(backend) {
+    demoStreams(backend, settings) {
       if (!opts.command) return logOnFirstUse(createDemoStreams(backend), () => opts.log(`[cam-ui] ${MISSING_STREAMD}`));
       const client = createStreamClient({ ...opts.client, command: opts.command });
       clients.push(client);
-      return createDemoStreams(backend, { server: client });
+      return createDemoStreams(backend, { server: client, ...(settings ? { settings } : {}) });
     },
     async stopAll() {
       await Promise.all(clients.map((c) => c.close().catch(() => {})));

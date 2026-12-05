@@ -51,6 +51,12 @@ export type RealStreamServer = StreamServer & Required<Pick<StreamServer, "setCa
 export type DemoStreamsOptions = {
   /** The real stream server. Without it, stream status is simulated and there is no video. */
   server?: RealStreamServer;
+  /**
+   * The engine's settings, so each camera's saved path and quality
+   * (`stream.path.set`, `stream.quality.set`) reach the stream server, also
+   * in a later process.
+   */
+  settings?: () => Promise<M.AppSettings>;
 };
 
 /**
@@ -108,11 +114,23 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
   /** The stream server's cameras: every demo camera that is online and on. */
   let synced: string | null = null;
   let syncing: { key: string; done: Promise<void> } | null = null;
+  /** Qualities set in this process: they win over settings, which `stream.quality.set` saves after calling us. */
+  const chosen = new Map<M.CameraId, M.Quality>();
+  /** Cameras whose path is pinned in settings (`stream.path.set`), as of the last sync. */
+  let pinned = new Set<M.CameraId>();
   const sync = async (real: RealStreamServer): Promise<void> => {
+    const prefs = opts.settings ? (await opts.settings()).cameras : {};
+    pinned = new Set(Object.keys(prefs).filter((id) => prefs[id]?.path));
     const cameras: StreamCamera[] = world
       .fixtures()
       .cameras.filter((dc) => dc.camera.online && dc.camera.on)
-      .map((dc) => ({ id: dc.camera.id, source: `demo:${DEMO_CLIPS[dc.scene]}`, path: DEMO_PATH, quality: dc.stream.quality }));
+      .map((dc) => ({
+        id: dc.camera.id,
+        source: `demo:${DEMO_CLIPS[dc.scene]}`,
+        // The saved override, else the brand's (the world's) choice; the saved quality, else the world's.
+        path: prefs[dc.camera.id]?.path ?? dc.camera.path.override ?? dc.stream.path ?? DEMO_PATH,
+        quality: chosen.get(dc.camera.id) ?? prefs[dc.camera.id]?.quality ?? dc.stream.quality,
+      }));
     const key = JSON.stringify(cameras);
     // Another list is on its way: let it land, then look at the world again.
     if (syncing && syncing.key !== key) {
@@ -148,9 +166,9 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     // Offline, off and a camera restart are the world's to say.
     if (simulated.state === "offline" || simulated.state === "off" || world.restartingUntil(dc.camera.id) !== null) return simulated;
     const r = live.get(dc.camera.id);
-    const reason = dc.stream.reason;
+    const reason = pinned.has(dc.camera.id) ? "override" : dc.stream.reason;
     if (!r) return { ...simulated, state: "connecting", route: null, codec: null, width: null, height: null, fps: null, kbps: null, lastError: null };
-    return { ...r, path: simulated.path, ...(reason ? { reason } : {}) };
+    return { ...r, path: r.path ?? simulated.path, ...(reason ? { reason } : {}) };
   };
 
   const realStatus = async (real: RealStreamServer, camera?: M.CameraId): Promise<M.StreamStatus[]> => {
@@ -210,6 +228,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       }
       playable(camera);
       dc.stream.quality = quality;
+      chosen.set(camera, quality);
       if (server) {
         // The camera list carries the quality; the quality call switches a running stream.
         await sync(server);

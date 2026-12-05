@@ -197,7 +197,9 @@ How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
 
 - Each demo camera that is online and on goes on the camera list as
   `demo:<clip>` (`demo:front-door`, `demo:living-room`, ...; the map is
-  `DEMO_CLIPS`), path `demo`, with the camera's quality. Turning a camera
+  `DEMO_CLIPS`). Its path is the one saved in settings, else the demo
+  world's; its quality is one set in this process, else the saved one,
+  else the world's. A pinned path reports `reason: "override"`. Turning a camera
   off or taking it offline drops it from the list; the demo world still
   reports `offline`, `off` and a camera restart, which the stream server
   cannot know. Everything else in `stream.status` (state, codec,
@@ -212,8 +214,10 @@ How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
   stream status and logs one line on the first stream call; never an error
   dialog. `pnpm dev` builds the binary first when it is missing and Go is
   there.
-- Where streamd finds the clips is M2.4's to define; the host does not
-  pass a clips directory yet.
+- The clips are in `test/fixtures/demo/` in a checkout and
+  `<resources>/demo/` when packaged (`demoClipsDir`). How streamd is told
+  that directory is M2.4's to define; the host does not pass it yet, since
+  streamd refuses flags it does not know.
 
 ## Building
 

@@ -5,8 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FAKE_STREAMD, seen } from "../../test/fake-streamd/server";
-import { createDemoBackend } from "../core/demo";
-import { createStreamdHost, findStreamd, MISSING_STREAMD, type StreamdHost, stopOnQuit, streamdPath } from "./streamd";
+import { createDemoBackend, createDemoStreams, type RealStreamServer } from "../core/demo";
+import type { AppSettings, CameraPrefs } from "../core/model";
+import type { StreamCamera } from "../core/streams";
+import { createStreamdHost, demoClipsDir, findStreamd, MISSING_STREAMD, type StreamdHost, stopOnQuit, streamdPath } from "./streamd";
 
 const ROOT = path.resolve(__dirname, "../..");
 /** The real binary, when this checkout has built it (pnpm streamd). */
@@ -52,6 +54,12 @@ describe("streamd binary", () => {
     expect(streamdPath({ packaged: true, resourcesPath: "C:/Cam UI/resources", appPath: "", platform: "win32" })).toBe(
       path.join("C:/Cam UI/resources", "bin", "cam-ui-streamd.exe"),
     );
+  });
+
+  it("finds the demo clips in test/fixtures/demo in a checkout and <resources>/demo when packaged", () => {
+    expect(demoClipsDir({ packaged: false, resourcesPath: "", appPath: ROOT })).toBe(path.join(ROOT, "test", "fixtures", "demo"));
+    expect(existsSync(path.join(demoClipsDir({ packaged: false, resourcesPath: "", appPath: ROOT }), "front-door.h264"))).toBe(true);
+    expect(demoClipsDir({ packaged: true, resourcesPath: "/opt/Cam UI/resources", appPath: "" })).toBe(path.join("/opt/Cam UI/resources", "demo"));
   });
 
   it("is null when missing", () => {
@@ -247,5 +255,63 @@ describe("a child that dies with the app", () => {
       expect(["connecting", "live"]).toContain(s?.state);
     }
     expect(host.clients[0]?.process.status).toBe("running");
+  });
+});
+
+describe("demo cameras on the stream server's list", () => {
+  /** A stand-in server that lists exactly what it was sent. */
+  const stubServer = () => {
+    const lists: StreamCamera[][] = [];
+    let current: StreamCamera[] = [];
+    const server: RealStreamServer = {
+      setCameras: async (cameras) => {
+        lists.push(cameras);
+        current = cameras;
+      },
+      status: async () =>
+        current.map((c) => ({ camera: c.id, state: "connecting" as const, path: c.path, route: null, codec: null, width: null, height: null, fps: null, kbps: null, since: null, lastError: null })),
+      connect: async () => "v=0\r\n",
+      restart: async () => {},
+      setQuality: async () => {},
+    };
+    return { server, lists, last: () => lists.at(-1) ?? [] };
+  };
+  const settingsWith = (cameras: Record<string, CameraPrefs>) => async () => ({ cameras }) as unknown as AppSettings;
+
+  it("sends each camera's saved path and quality, so a choice from an earlier process applies", async () => {
+    const backend = createDemoBackend();
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on)!;
+    const { server, last } = stubServer();
+    const streams = createDemoStreams(backend, { server, settings: settingsWith({ [dc.camera.id]: { path: "webrtc", quality: "sd" } }) });
+    const all = await streams.status();
+    expect(last().find((c) => c.id === dc.camera.id)).toMatchObject({ source: expect.stringMatching(/^demo:/), path: "webrtc", quality: "sd" });
+    expect(all.find((s) => s.camera === dc.camera.id)).toMatchObject({ path: "webrtc", reason: "override" });
+    // Cameras without saved prefs keep the world's path and quality.
+    const other = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.id !== dc.camera.id)!;
+    expect(last().find((c) => c.id === other.camera.id)).toMatchObject({ path: other.camera.path.override ?? other.stream.path, quality: other.stream.quality });
+  });
+
+  it("a quality set in this process wins over the setting saved after it", async () => {
+    const backend = createDemoBackend();
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd)!;
+    const { server, last } = stubServer();
+    const streams = createDemoStreams(backend, { server, settings: settingsWith({ [dc.camera.id]: { quality: "hd" } }) });
+    await streams.setQuality(dc.camera.id, "sd");
+    expect(last().find((c) => c.id === dc.camera.id)?.quality).toBe("sd");
+  });
+
+  it("a saved path change resends the list", async () => {
+    const backend = createDemoBackend();
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on)!;
+    const { server, lists } = stubServer();
+    let saved: Record<string, CameraPrefs> = {};
+    const streams = createDemoStreams(backend, { server, settings: async () => ({ cameras: saved }) as unknown as AppSettings });
+    await streams.status();
+    const before = lists.length;
+    await streams.status();
+    expect(lists.length).toBe(before);
+    saved = { [dc.camera.id]: { path: (dc.camera.path.override ?? dc.stream.path) === "tutk" ? "webrtc" : "tutk" } };
+    await streams.status();
+    expect(lists.length).toBe(before + 1);
   });
 });

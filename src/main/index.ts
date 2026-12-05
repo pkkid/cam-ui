@@ -153,11 +153,13 @@ type EngineMode = "demo" | "live";
 function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let backends: Backend[];
   let streams: StreamServer | undefined;
+  const settings = fileSettings(configPaths(dir).settings);
   if (mode === "demo") {
     // One demo world for the backend and the stream server, so writes show in stream status.
     const demo = createDemoBackend();
     backends = [demo];
-    streams = streamd.demoStreams(demo);
+    // The stream server reads each camera's saved path and quality from the same settings.
+    streams = streamd.demoStreams(demo, () => settings.get());
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
     backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
@@ -165,7 +167,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   return createEngine({
     backends,
     ...(streams ? { streams } : {}),
-    settings: fileSettings(configPaths(dir).settings),
+    settings,
     surface,
     host: {
       version: appVersion,
