@@ -103,14 +103,13 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const failed = new Set<Backend>();
     for (const backend of opts.backends) {
       let sources: StreamSource[];
-      const want = fresh.get(backend);
       try {
         if (!(await backend.status()).signedIn) continue;
+        // Asked once: a failed read retries under the brand's normal cache rules.
+        const want = fresh.get(backend);
         fresh.delete(backend);
         sources = await (want ? backend.sources({ fresh: [...want] }) : backend.sources());
       } catch {
-        // Still wanted: the next read asks again.
-        if (want) fresh.set(backend, new Set([...want, ...(fresh.get(backend) ?? [])]));
         // One brand failing leaves the others streaming, and its own cameras as last sent; the next call tries again.
         // The error could name a host: never log it.
         log(`[cam-ui] ${backend.label} stream sources could not be read`);
