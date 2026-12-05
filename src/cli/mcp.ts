@@ -10,8 +10,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { version as appVersion } from "../../package.json";
 import { allows, FULL_GRANT, type Grant } from "../core/access";
-import { createDemoBackend, createDemoStreams } from "../core/demo";
-import { createEngine, type Engine } from "../core/engine";
+import type { Engine } from "../core/engine";
 import type { Effect } from "../core/model";
 import type { CommandInfo, JsonSchema } from "../core/registry";
 import { needsConfirm } from "../core/spec";
@@ -241,26 +240,18 @@ export type McpEngine = { engine: Engine; grant?: () => Promise<Grant> };
 
 /**
  * Builds the engine for a run: `runCli` passes the CLI host's engine for the
- * `mcp` surface. A live host wires `accessControl` and `auditHook` into it
- * and returns the grant with it; a bare engine (demo) is never limited.
- * null means there is no session host; a throw reaches `runCli`.
+ * `mcp` surface, so MCP gets the same backends and stream server as `run`
+ * (in demo, the real `cam-ui-streamd` under the Electron host). A live host
+ * wires `accessControl` and `auditHook` into it and returns the grant with
+ * it; a bare engine (demo) is never limited. null means there is no session
+ * host; a throw reaches `runCli`.
  */
 export type EngineFactory = (args: McpArgs) => Promise<Engine | McpEngine | null>;
 
 const isMcpEngine = (v: Engine | McpEngine): v is McpEngine => "engine" in v && typeof (v as McpEngine).engine?.execute === "function";
 
-/** Demo runs change nothing real, so they are neither limited nor audited. */
-const demoOnlyFactory: EngineFactory = async (args) =>
-  args.demo ? { engine: demoMcpEngine() } : null;
-
-/** A demo engine whose stream server shares the demo backend's world. */
-function demoMcpEngine(): Engine {
-  const backend = createDemoBackend();
-  return createEngine({ backends: [backend], streams: createDemoStreams(backend), surface: "mcp", host: { demo: true, version: appVersion } });
-}
-
-/** The `mcp` subcommand. Serves until stdin closes. */
-export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactory = demoOnlyFactory): Promise<number> {
+/** The `mcp` subcommand. Serves until stdin closes; the caller (cliMain) then stops the stream server. */
+export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactory): Promise<number> {
   let args: McpArgs;
   try {
     args = parseMcpArgs(argv);

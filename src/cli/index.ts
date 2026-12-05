@@ -5,8 +5,10 @@
  * See docs/architecture/cli-and-mcp.md.
  *
  * The host builds the engine: the Electron host owns the SecretStore and
- * config paths (the live backends, M1.3 and M3), while `nodeHost()` serves
- * tests and the dev launcher with the demo backend only.
+ * config paths (the live backends, M1.3 and M3) and the stream server
+ * (src/main/streamd.ts), while `nodeHost()` serves tests with the demo
+ * backend only. `nodeHost` is not a shipped surface: every `cam-ui` launcher
+ * (packaged, and scripts/cam-ui-dev.mjs) runs the Electron `--cli` host.
  *
  * Registration file: one-line edits by anyone.
  */
@@ -15,11 +17,13 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { version as packageVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
-import { createDemoBackend, createDemoStreams, isDemoBackend } from "../core/demo";
+import { createDemoBackend, createDemoStreams, type DemoBackend, isDemoBackend } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
 import type { ErrorCode } from "../core/errors";
+import type { AppSettings } from "../core/model";
 import { fileSettings } from "../core/settings";
 import type { AnyCommand, Surface } from "../core/spec";
+import type { StreamServer } from "../core/streams";
 import { type CliFlags, type Format, type ParsedArgs, parseArgs, USAGE } from "./args";
 import type { Style } from "./format";
 import { runCommands, runHelp, runLogin, runLogout, runRun, runStatus } from "./run";
@@ -48,6 +52,8 @@ export interface CliHost {
   readStdin(): Promise<string>;
   /** Asks one question on the terminal; null when input has ended. */
   prompt(question: string): Promise<string | null>;
+  /** Stops what the engines started (the stream server); cliMain awaits it before exit. */
+  close?(): Promise<void>;
 }
 
 /** What every subcommand gets besides argv. */
@@ -192,12 +198,27 @@ export type NodeHostOptions = {
   commands?: AnyCommand[];
   /** Demo backend override for tests; default the fixtures in src/core/demo. */
   demoBackend?: () => Backend;
+  /**
+   * The stream server host, injected so src/cli never imports src/main:
+   * `createStreamdHost` from src/main/streamd.ts fits. Given, demo engines
+   * stream through the real `cam-ui-streamd` (started on first need, or its
+   * simulated fallback with one log line when the binary is missing) and
+   * `close` stops it. Default: M1's simulated demo streams.
+   */
+  streams?: DemoStreamsHost;
+};
+
+/** The part of src/main/streamd.ts's `StreamdHost` the CLI uses. */
+export type DemoStreamsHost = {
+  demoStreams(backend: DemoBackend, settings?: () => Promise<AppSettings>): StreamServer;
+  stopAll(): Promise<void>;
 };
 
 export const NO_LIVE_BACKEND = "Wyze sign-in comes in a later milestone, so there is no live backend yet. Use --demo (or CAM_UI_DEMO=1).";
 
 export function nodeHost(opts: NodeHostOptions = {}): CliHost {
   let lines: AsyncIterator<string> | null = null;
+  const streamsHost = opts.streams;
   return {
     version: packageVersion,
     isTTY: process.stdout.isTTY === true,
@@ -205,13 +226,19 @@ export function nodeHost(opts: NodeHostOptions = {}): CliHost {
     createEngine({ mode, surface, userDataDir }) {
       if (mode !== "demo") throw new Error(NO_LIVE_BACKEND);
       const backend = (opts.demoBackend ?? createDemoBackend)();
+      // settings.json in the user data dir when one is given, else in memory.
+      const settings = userDataDir ? fileSettings(join(userDataDir, "settings.json")) : memorySettings();
+      // One demo world for both, so writes show in stream status.
+      const streams = !isDemoBackend(backend)
+        ? createDemoStreams()
+        : streamsHost
+          ? streamsHost.demoStreams(backend, () => settings.get())
+          : createDemoStreams(backend);
       return createEngine({
         backends: [backend],
-        // One demo world for both, so writes show in stream status.
-        streams: isDemoBackend(backend) ? createDemoStreams(backend) : createDemoStreams(),
+        streams,
         commands: opts.commands,
-        // settings.json in the user data dir when one is given, else in memory.
-        settings: userDataDir ? fileSettings(join(userDataDir, "settings.json")) : memorySettings(),
+        settings,
         surface,
         host: { version: packageVersion, configDir: userDataDir, demo: true },
       });
@@ -227,6 +254,7 @@ export function nodeHost(opts: NodeHostOptions = {}): CliHost {
       const next = await lines.next();
       return next.done ? null : next.value;
     },
+    ...(streamsHost ? { close: () => streamsHost.stopAll() } : {}),
   };
 }
 
@@ -235,12 +263,15 @@ export type CliExit = (code: number) => void;
 
 /**
  * Runs the CLI as a whole process: exit code from runCli, 130 on Ctrl C.
- * Waits for stdout to drain so piped output is never cut short, then calls
- * `exit` (process.exit by default).
+ * Stops what the host started (`host.close`, the stream server), waits for
+ * stdout to drain so piped output is never cut short, then calls `exit`
+ * (process.exit by default).
  */
 export async function cliMain(argv: string[], host?: CliHost, exit: CliExit = (code) => process.exit(code)): Promise<void> {
-  process.on("SIGINT", () => exit(EXIT.interrupted));
+  const close = () => host?.close?.().catch(() => undefined) ?? Promise.resolve();
+  process.on("SIGINT", () => void close().finally(() => exit(EXIT.interrupted)));
   const code = await runCli(argv, defaultIo, host);
+  await close();
   const drain = (stream: NodeJS.WriteStream) => new Promise<void>((resolve) => stream.write("", () => resolve()));
   await Promise.all([drain(process.stdout), drain(process.stderr)]);
   exit(code);
