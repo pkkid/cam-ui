@@ -76,6 +76,13 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
       } catch {
         throw fail("The stream server sent a status it could not read.", camera);
       }
+      // lastError comes from streamd and reaches surfaces: never let a secret or URL through.
+      for (const s of all) {
+        if (s.lastError) {
+          const msg = proc.redact(s.lastError.message);
+          s.lastError = { ...s.lastError, message: msg.includes("[redacted]") || msg.includes("://") ? "The stream failed." : msg };
+        }
+      }
       return camera === undefined ? all : all.filter((s) => s.camera === camera);
     },
 

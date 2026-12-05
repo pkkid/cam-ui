@@ -9,7 +9,8 @@
  * Modes, for tests only: `normal`; `crash` (exits 1 right after hello);
  * `no-ready` (never prints the ready line); `garbage` (prints a bad ready
  * line); `leaky` (writes the token and source URLs to stderr, to prove the
- * engine scrubs them).
+ * engine scrubs them, and puts them in each status lastError); `slow-hello`
+ * (applies stdin 300ms late).
  *
  * Test-only endpoints, behind the token like the rest: `GET /__fake/seen`
  * (argv, whether any secret reached the environment, what arrived on stdin,
@@ -47,7 +48,9 @@ function main(): void {
 
   const log = (msg: string, extra: Record<string, unknown> = {}) => process.stderr.write(`${JSON.stringify({ level: "info", msg, ...extra })}\n`);
 
-  createInterface({ input: process.stdin }).on("line", (line) => {
+  // slow-hello applies stdin late, as a busy server might, to prove the engine waits for the token.
+  const apply = (fn: () => void) => (mode === "slow-hello" ? setTimeout(fn, 300) : fn());
+  createInterface({ input: process.stdin }).on("line", (line) => apply(() => {
     let msg: { type?: string; token?: string; cameras?: Camera[] };
     try {
       msg = JSON.parse(line);
@@ -59,7 +62,7 @@ function main(): void {
       token = msg.token;
       log("hello");
       if (mode === "leaky") log(`token is ${token}`);
-      if (mode === "crash") setTimeout(() => process.exit(1), 20);
+      if (mode === "crash") setTimeout(() => process.exit(1), 300);
     } else if (msg.type === "cameras" && Array.isArray(msg.cameras)) {
       cameras = msg.cameras;
       log("cameras", { ids: cameras.map((c) => c.id) });
@@ -67,7 +70,7 @@ function main(): void {
     } else if (msg.type === "quit") {
       process.exit(0);
     }
-  });
+  }));
   process.stdin.on("end", () => process.exit(0));
 
   if (parentPid > 0) {
@@ -130,7 +133,7 @@ function main(): void {
             kbps: sd ? 300 : 1200,
             viewers: 0,
             since: started,
-            lastError: null,
+            lastError: mode === "leaky" ? { code: "connect_failed", message: `could not reach ${c.url}`, at: started } : null,
           };
         }),
       });

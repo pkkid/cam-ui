@@ -12,8 +12,10 @@
  * - stops it on close (stdin closed plus SIGTERM, or a `quit` line on
  *   Windows).
  *
- * Its stderr and our own lifecycle notes go to a 500-line log. Every line is
- * scrubbed of the token and source URLs before it is kept.
+ * It counts as ready once an authorized `GET /status` answers 200, since
+ * the ready line comes before `hello`. Its stderr and our own lifecycle
+ * notes go to a 500-line log, every line scrubbed of every token and
+ * source URL ever sent before it is kept.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -58,8 +60,8 @@ export class StreamdProcess {
   private state: State = "idle";
   private child: ChildProcess | null = null;
   private endpoint: Endpoint | null = null;
-  /** The current start's token, known before the ready line so early stderr is scrubbed too. */
-  private token: string | null = null;
+  /** Every token and source URL ever sent, so no log line from any child can carry one. */
+  private readonly secrets = new Set<string>();
   private pending: Promise<Endpoint> | null = null;
   private cameras: StreamCamera[] = [];
   private restarts: number[] = [];
@@ -116,6 +118,7 @@ export class StreamdProcess {
   /** Stores the camera list and sends it if the server is up. A later start sends it too. */
   setCameras(cameras: StreamCamera[]): void {
     this.cameras = cameras.map((c) => ({ ...c }));
+    for (const c of cameras) if (c.url) this.secrets.add(c.url);
     if (this.state === "running") this.send({ type: "cameras", cameras: this.cameras });
   }
 
@@ -128,13 +131,15 @@ export class StreamdProcess {
     const child = this.child;
     this.child = null;
     this.endpoint = null;
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    // A child that never spawned (pid undefined) emits no exit.
+    if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(kill);
         resolve();
       };
       child.once("exit", done);
+      child.once("close", done);
       const kill = setTimeout(() => child.kill("SIGKILL"), STOP_TIMEOUT_MS);
       try {
         if (process.platform === "win32") child.stdin?.write(encodeMessage({ type: "quit" }));
@@ -154,7 +159,7 @@ export class StreamdProcess {
   private spawnOnce(): Promise<Endpoint> {
     this.state = "starting";
     const token = randomBytes(32).toString("hex");
-    this.token = token;
+    this.secrets.add(token);
     const p = this.launch(token).then(
       (endpoint) => {
         if (this.state !== "starting") throw new BackendError("stream_error", "The stream server is stopped.");
@@ -197,18 +202,27 @@ export class StreamdProcess {
       };
       const timer = setTimeout(() => fail("stream server did not print its ready line in time"), this.opts.readyTimeoutMs ?? READY_TIMEOUT_MS);
       const stdout = createInterface({ input: child.stdout });
+      let gotReady = false;
       stdout.on("line", (line) => {
-        if (settled) return;
+        if (settled || gotReady) return;
         const ready = parseReadyLine(line);
         if (!ready) return fail("stream server printed something other than its ready line");
-        settled = true;
-        clearTimeout(timer);
+        gotReady = true;
         this.send({ type: "hello", token }, child);
         this.send({ type: "cameras", cameras: this.cameras }, child);
-        this.note("info", "stream server ready", { port: ready.port });
-        resolve({ port: ready.port, token });
+        // The ready line comes before hello, so wait until the server takes the token.
+        void this.untilAuthorized(ready.port, token, () => settled).then(() => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.note("info", "stream server ready", { port: ready.port });
+          resolve({ port: ready.port, token });
+        });
       });
-      child.once("error", () => fail("stream server could not be started"));
+      child.once("error", () => {
+        if (this.child === child) this.child = null;
+        fail("stream server could not be started");
+      });
       child.once("exit", (code, signal) => {
         if (!settled) return fail(`stream server exited before it was ready (${code ?? signal})`);
         if (this.child === child) {
@@ -219,6 +233,29 @@ export class StreamdProcess {
         }
       });
     });
+  }
+
+  /** Resolves once `GET /status` answers 200 with this token, or when `stop()` turns true. */
+  private async untilAuthorized(port: number, token: string, stop: () => boolean): Promise<void> {
+    while (!stop()) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/status`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1_000) });
+        await res.body?.cancel().catch(() => {});
+        if (res.ok) return;
+      } catch {
+        // not listening yet, or it died: the exit handler or the ready timeout ends this
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  /** Replaces every token and source URL ever sent (raw or JSON-escaped) with `[redacted]`. */
+  redact(text: string): string {
+    let safe = text;
+    for (const s of this.secrets) {
+      for (const form of new Set([s, JSON.stringify(s).slice(1, -1)])) safe = safe.split(form).join("[redacted]");
+    }
+    return safe;
   }
 
   /** It died: restart with backoff, or give up after too many restarts in the window. */
@@ -265,10 +302,7 @@ export class StreamdProcess {
 
   /** Scrubs a line of the token and every source URL, then keeps it. */
   private keep(line: string): void {
-    let safe = line;
-    const token = this.token;
-    const secrets = [...(token ? [token] : []), ...this.cameras.map((c) => c.url)].filter((s) => s.length > 0);
-    for (const s of secrets) safe = safe.split(s).join("[redacted]");
+    const safe = this.redact(line);
     this.log.push(safe);
     if (this.log.length > LOG_LINES) this.log.splice(0, this.log.length - LOG_LINES);
     this.opts.onLog?.(safe);

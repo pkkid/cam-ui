@@ -75,8 +75,7 @@ describe("StreamdProcess", () => {
     const proc = make(fakeOptions("crash", { onLog }));
     await proc.ready();
     await vi.waitFor(() => expect(proc.status).toBe("failed"), { timeout: 10_000, interval: 50 });
-    const readyLines = proc.logs().filter((l) => l.includes("stream server ready"));
-    expect(readyLines).toHaveLength(1 + MAX_RESTARTS);
+    expect(proc.logs().filter((l) => l.includes("stream server restarting"))).toHaveLength(MAX_RESTARTS);
     const err = await proc.ready().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BackendError);
     expect((err as BackendError).code).toBe("stream_error");
@@ -110,6 +109,30 @@ describe("StreamdProcess", () => {
     const proc = make({ command: resolve(__dirname, "no-such-streamd-M2.3"), backoffMs: () => 60_000 });
     const err = await proc.ready().catch((e: unknown) => e);
     expect((err as BackendError).code).toBe("stream_error");
+    await proc.close();
+    expect(proc.status).toBe("closed");
+  });
+
+  it("waits until the server has taken the token before it is ready", async () => {
+    const proc = make(fakeOptions("slow-hello"));
+    proc.setCameras(CAMERAS);
+    const ep = await proc.ready();
+    const res = await fetch(`http://127.0.0.1:${ep.port}/status`, { headers: { Authorization: `Bearer ${ep.token}` } });
+    expect(res.status).toBe(200);
+  });
+
+  it("redacts tokens from earlier starts and URLs no longer sent, raw or JSON-escaped", async () => {
+    const proc = make(fakeOptions());
+    proc.setCameras(CAMERAS);
+    const first = await proc.ready();
+    await crash(first);
+    await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+    await proc.ready();
+    proc.setCameras([]);
+    const quoted = { id: "cam-3", url: 'rtsp://user:p"w@192.0.2.12/live', path: null, quality: "hd" as const };
+    proc.setCameras([quoted]);
+    const line = `${first.token} ${CAMERAS[0]?.url} ${JSON.stringify({ u: quoted.url })}`;
+    expect(proc.redact(line)).toBe('[redacted] [redacted] {"u":"[redacted]"}');
   });
 
   it("stops the server on close and does not restart it", async () => {

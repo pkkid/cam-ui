@@ -60,6 +60,7 @@ describe("createStreamClient", () => {
     const ep = await client.process.ready();
     const requests = (await seen(ep)).requests.filter((r) => !r.path.startsWith("/__fake"));
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /status", // the readiness probe
       "GET /status",
       "POST /cameras/cam-1/webrtc",
       "POST /cameras/cam-1/restart",
@@ -91,6 +92,21 @@ describe("createStreamClient", () => {
     expect(unknown.code).toBe("stream_error");
     expect(unknown.detail).toEqual({ status: 404 });
     expectSafe(unknown, token);
+  });
+
+  it("is usable right after start even when the server applies stdin late", async () => {
+    const client = make("slow-hello");
+    await client.setCameras(CAMERAS);
+    // Without waiting for the token this first call would get a 401 (stream_error).
+    await expect(client.status()).resolves.toBeInstanceOf(Array);
+  });
+
+  it("never passes a source URL through lastError", async () => {
+    const client = make("leaky");
+    await client.setCameras(CAMERAS);
+    const all = await client.status();
+    expect(all[0]?.lastError).toMatchObject({ code: "connect_failed", message: "The stream failed." });
+    expect(JSON.stringify(all)).not.toContain("s3cr3t");
   });
 
   it("keeps working after the server crashes and restarts", async () => {
