@@ -17,6 +17,15 @@ into the docs they affect.
    a decoder, so likely bundling ffmpeg or using Wyze's cloud thumbnail),
    or grab a frame in the renderer from the `<video>` element when the app
    is open? The CLI and MCP need a path that works without a window.
+   **Answered (maintainer, 2026-12-05; built in M4.4):** no new binary.
+   The window grabs the frame from its own playing `<video>` at full
+   quality. A CLI or MCP run asks the open window for that frame over a
+   local connection (127.0.0.1, random port, a bearer token in
+   `window-frames.json`, mode 600, answered only while Allow camera images
+   is on); with no window playing the camera it falls back to the brand's
+   latest cloud thumbnail (Wyze: `camera_thumbnails` from the device list,
+   fetched by core). The result says `source: "live"` or `"thumbnail"` and
+   its age. `streamd` has no snapshot route.
 4. **Pan and tilt:** which K-commands does go2rtc support today, and is the
    Pan v3 fix upstream yet? Presets and motion tracking: local or cloud?
    **Partly answered (code, M4.6):** go2rtc v1.10.0 sends no pan or tilt

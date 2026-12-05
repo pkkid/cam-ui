@@ -211,15 +211,20 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 | `POST /cameras/{id}/restart` | Reconnects that camera |
 | `POST /cameras/{id}/quality` | `{"quality":"hd"\|"sd"}` |
 | `POST /cameras/{id}/ptz` | `{"direction":"left","steps":1}`, `{"pan":90,"tilt":10}` or `{"home":true}`, for a camera whose source has `ptz=true`. See [Pan and tilt](#pan-and-tilt) |
-| `GET /cameras/{id}/snapshot` | A JPEG from the latest keyframe (needs ffmpeg or a Go JPEG path, see open questions) |
 
 Only the engine calls this API. The renderer never gets the port or token.
+
+There is no snapshot route: the stream server never decodes video, so
+`camera.snapshot` takes the frame from the window's own `<video>` (the CLI
+and MCP ask the open window for it) or the brand's cloud thumbnail. See
+open question 3 and `src/main/snapshot.ts`.
 
 Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
 `not_found` for an unknown route or camera id, 501 `not_supported` for a
-camera whose source was refused (`unsupported`), for a camera that cannot
-pan on `ptz`, and, for now, for every camera on `snapshot`.
+camera whose source was refused (`unsupported`) and for a camera that
+cannot pan on `ptz`. (`GET /cameras/{id}/snapshot` is a leftover 501 stub
+to delete; nothing calls it.)
 
 `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
 application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the

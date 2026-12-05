@@ -53,6 +53,7 @@ import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
+import { type FrameServer, frameClient, framesFile, startFrameServer, windowLive } from "./snapshot";
 import { createStreamdHost, demoClipsDir, findStreamd, stopOnQuit } from "./streamd";
 import { fitWindowState, readWindowState, trackWindowState, writeWindowState } from "./window-state";
 
@@ -155,6 +156,18 @@ function windowActions(): HostActions {
 
 type EngineMode = "demo" | "live";
 
+/** Where snapshots go until a folder is chosen: "Cam UI" in the OS Pictures folder. */
+function defaultSnapshotDir(): string {
+  try {
+    return path.join(app.getPath("pictures"), "Cam UI");
+  } catch {
+    return path.join(app.getPath("home"), "Pictures", "Cam UI");
+  }
+}
+
+/** The window grabs its own `<video>`; a CLI or MCP run asks the open window (src/main/snapshot.ts). */
+const windowFrames = windowLive(() => mainWindow?.webContents ?? null);
+
 /**
  * The engine for any surface. Demo never opens the SecretStore. Every surface
  * shares settings.json in the config dir. Only the window gets host actions.
@@ -190,6 +203,10 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
       keychainName: mode === "demo" ? null : keychainName(safeStorage, process.platform),
       demo: mode === "demo",
       ...(surface === "ui" ? { actions: windowActions() } : {}),
+      images: {
+        live: surface === "ui" ? windowFrames : frameClient({ file: framesFile(dir), demo: mode === "demo" }),
+        defaultDir: defaultSnapshotDir(),
+      },
     },
   });
   // A session that ended on its own (an expired refresh token) resends the list too.
@@ -345,6 +362,17 @@ if (isCli) {
       onWithheld: (what, field) => console.error(`[cam-ui] withheld ${what}: it held a secret field (${field})`),
     });
     createWindow();
+    // CLI and MCP runs get this window's live frames, only while Allow camera images is on.
+    const frameServer: Promise<FrameServer | null> = startFrameServer({
+      file: framesFile(configDir),
+      demo: isDemo,
+      live: windowFrames,
+      allowImages: async () => (await fileSettings(paths.settings).get()).allowImages === true,
+    }).catch((err: unknown) => {
+      console.error(`[cam-ui] snapshot frames for the command line are off: ${err instanceof Error ? err.message : "error"}`);
+      return null;
+    });
+    app.on("will-quit", () => void frameServer.then((s) => s?.close()));
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

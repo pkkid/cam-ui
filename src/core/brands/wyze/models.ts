@@ -47,7 +47,7 @@ export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
 };
 
 /** What a supported camera can do in M3: only what the stream server provides. */
-const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path"];
+const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
 
 /** The model's entry; an unknown model is named by its id and not supported. */
 export function modelInfo(model: string): WyzeModel {

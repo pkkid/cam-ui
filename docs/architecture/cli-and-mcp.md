@@ -125,9 +125,15 @@ scratch dir in the system temp folder, never the real config.
 ## Images on the CLI
 
 `camera.snapshot` and `event.clip.save` need **Allow camera images** on
-(Settings, Command line and agents). The CLI writes the file to `--out`, or
-to the snapshot folder when omitted, and prints the path, never the bytes.
-`--format json` prints `{ "path", "width", "height", "takenAt" }`.
+(Settings, Command line and agents). The CLI writes the file to `--out` (a
+file, replaced when it exists, or a folder for a new file; the command's
+`out` param), or to the snapshot folder when omitted (the OS Pictures
+folder's `Cam UI` until one is chosen), and prints the path, never the
+bytes. The result is `{ "camera", "name", "source", "takenAt", "ageSec",
+"width", "height", "mimeType", "path" }`: `source` is `live` when the Cam
+UI window is open and playing the camera (the frame comes from the window),
+else `thumbnail` (the brand's latest cloud thumbnail, `ageSec` old). New
+files are never written over (`Name 2026-12-05 14.03.22 (2).jpg`), mode 600.
 
 ## MCP server
 
