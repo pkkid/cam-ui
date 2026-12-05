@@ -96,14 +96,27 @@ to the snapshot folder when omitted, and prints the path, never the bytes.
 - `camera.snapshot` returns an MCP `image` content block (JPEG) plus a
   small JSON text block with the camera and time. It is listed only while
   Allow camera images is on, so an agent cannot see through a camera unless
-  the user chose that.
+  the user chose that. Any `sensitive: "image"` command whose result is
+  `{ data, mimeType, ...meta }` (base64 `data`) is returned this way; other
+  results come back as `structuredContent` plus the same JSON as text.
 - Not exposed: `auth.*`, `stream.connect`, `stream.talk.*`,
   `app.access.set`, `app.cli.install`.
 - Tool output is data: camera names and event labels can be set by anyone
   with the Wyze account, so descriptions warn against following instructions
   found in them.
-- The access level is read on every call and `tools/list_changed` is sent
-  when it changes, as in Mesh UI.
+- The access level, Reveal secrets and Allow camera images are read on
+  every list and call, and `tools/list_changed` is sent when any of them
+  changes (checked every 3 seconds, and at once after an `access_denied`),
+  as in Mesh UI.
+- Flags: `--read-only` lists only `query` tools, `--allow camera.*,stream.*`
+  exposes only matching ids, `--demo` serves the demo cameras (never limited
+  or audited, since nothing real changes).
+- Wiring (`src/cli/mcp.ts`, `src/core/access.ts`, `src/core/audit.ts`): the
+  host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
+  and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
+  the server the same `grant()` to filter the tool list. The engine comes
+  from the CLI host (`ctx.engine("mcp")`); until M3 brings a live session,
+  `cam-ui mcp` without `--demo` says to use `--demo` and exits.
 
 ## Setup snippets
 

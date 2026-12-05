@@ -95,7 +95,10 @@ Two switches apply at every level, both off by default:
 
 `audit.jsonl` as in Mesh UI: one line per CLI or MCP call (time, surface,
 command id, params with secrets removed, outcome), never results, capped
-and rotated. Shown in Settings, Command line and agents.
+and rotated (newest 1000 lines, mode 600). Param keys that look like a
+password, code, token, API key, Key ID, `enr` or `p2pId` are written as
+`[removed]`. Live runs only: the window and demo runs are not audited.
+Shown in Settings, Command line and agents.
 
 ## Logging
 

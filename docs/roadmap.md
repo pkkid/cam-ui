@@ -118,7 +118,7 @@ there for every later command test).
 - scope: Port Mesh UI's CLI: `cam-ui commands`, `run <id> --params '{...}' | @file | -`, `run script.jsonl` (stop on failure, `--keep-going`, per-line confirm), `status`, `help`, `--version`, `--demo`; JSON and table output, `--quiet`, `--no-color`, `--confirm`; exit codes as Mesh UI plus `7` (`not_supported`) and `8` (`stream_error`, `camera_offline`). `login` and `logout` print that Wyze sign-in comes in a later milestone. `--out` for image results is parsed but no image command exists yet. A dev launcher runs the CLI through the local Electron binary headless.
 - done when: CLI tests spawn the built CLI with `--demo` and a temp user data dir and cover each format, exit code and the script rules; `pnpm -s cam-ui --demo run camera.list` prints a table once M1.7 lands (until then, `app.settings.get`).
 
-### M1.5 MCP surface ☐
+### M1.5 MCP surface ✅ (#18)
 - after: M1.1
 - docs: architecture/cli-and-mcp.md (MCP server), architecture/security.md (access levels)
 - files: src/cli/mcp.ts, src/core/access.ts, src/core/access.test.ts, src/core/audit.ts, src/core/audit.test.ts, test/mcp/mcp.test.ts
