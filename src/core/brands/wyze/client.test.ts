@@ -279,6 +279,21 @@ describe("token refresh", () => {
     await list(c);
   });
 
+  it("a refresh that succeeds after a new sign-in does not replay the old request under the new session", async () => {
+    const c = await signedIn();
+    wyze.expireAccessTokens();
+    wyze.refreshDelayMs = 50;
+    const pending = list(c);
+    while (wyze.count(PATHS.refresh) === 0) await new Promise((r) => setTimeout(r, 2));
+    const r = await login(c);
+    const fresh = { accessToken: r.access_token, refreshToken: r.refresh_token };
+    await c.setTokens(fresh);
+    const lists = wyze.count(PATHS.objectList);
+    expect(await failure(pending)).toMatchObject({ code: "not_signed_in", message: MESSAGES.sessionEnded });
+    expect(wyze.count(PATHS.objectList)).toBe(lists);
+    expect(c.tokenLog.at(-1)).toEqual(fresh);
+  });
+
   it("logout forgets the tokens", async () => {
     const c = await signedIn();
     await c.logout();
@@ -316,6 +331,13 @@ describe("rate limits", () => {
     expect(a).toMatchObject({ code: "rate_limited", detail: { status: 429, retryAfterSec: 30 } });
     expect(b).toMatchObject({ code: "rate_limited", detail: { retryAfterSec: 30 } });
     expect(wyze.requests.length).toBe(sent + 1);
+  });
+
+  it("an answer is rate limited when either code field says so", async () => {
+    const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 400, headers: { "Retry-After": "7" } });
+    const c = client({ fetch: async () => answer({ code: "1", errorCode: 1015 }) });
+    expect(await failure(login(c))).toMatchObject({ code: "rate_limited", detail: { retryAfterSec: 7 } });
+    expect(c.limiter.pausedFor()).toBe(7_000);
   });
 
   it("Wyze's rate-limit code on sign-in is rate_limited too", async () => {

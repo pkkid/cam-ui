@@ -171,7 +171,10 @@ export class WyzeClient {
   private readonly onLog: WyzeClientOptions["onLog"];
 
   private tokens: WyzeTokens | null;
-  private refreshing: Promise<void> | null = null;
+  /** The refresh in flight and the session it belongs to. */
+  private refreshing: { session: number; promise: Promise<void> } | null = null;
+  /** Bumped by every sign-in and sign-out (not by a refresh): a request never outlives its session. */
+  private session = 0;
 
   constructor(options: WyzeClientOptions = {}) {
     this.hosts = { auth: checkHost(options.hosts?.auth ?? WYZE_HOSTS.auth), app: checkHost(options.hosts?.app ?? WYZE_HOSTS.app) };
@@ -193,6 +196,12 @@ export class WyzeClient {
 
   /** Adopts tokens (after sign-in, or loaded from the SecretStore). null signs out locally. */
   async setTokens(tokens: WyzeTokens | null): Promise<void> {
+    this.session++;
+    await this.adopt(tokens);
+  }
+
+  /** Same session, new tokens (a refresh). */
+  private async adopt(tokens: WyzeTokens | null): Promise<void> {
     this.tokens = tokens;
     await this.onTokens?.(tokens);
   }
@@ -267,7 +276,10 @@ export class WyzeClient {
   private async appWithRetries<T>(req: AppRequest, effect: RequestEffect): Promise<T> {
     let retries = 0;
     let refreshed = false;
+    const session = this.session;
     for (;;) {
+      // Signed out or in again since this request started: never replay it under another session.
+      if (this.session !== session) throw notSignedIn(MESSAGES.sessionEnded);
       const tokens = this.tokens;
       if (!tokens) throw notSignedIn();
       const started = this.clock();
@@ -327,12 +339,16 @@ export class WyzeClient {
 
   /** Single flight: concurrent 2001s share one refresh; a request whose token was already replaced just replays. */
   private refresh(used: WyzeTokens): Promise<void> {
-    if (this.refreshing) return this.refreshing;
+    if (this.refreshing?.session === this.session) return this.refreshing.promise;
     if (this.tokens !== used) return this.tokens ? Promise.resolve() : Promise.reject(notSignedIn(MESSAGES.sessionEnded));
-    this.refreshing = this.runRefresh(used).finally(() => {
-      this.refreshing = null;
-    });
-    return this.refreshing;
+    const flight = {
+      session: this.session,
+      promise: this.runRefresh(used).finally(() => {
+        if (this.refreshing === flight) this.refreshing = null;
+      }),
+    };
+    this.refreshing = flight;
+    return flight.promise;
   }
 
   private async runRefresh(used: WyzeTokens): Promise<void> {
@@ -368,7 +384,7 @@ export class WyzeClient {
     this.log("app", path, answer.status, code, started, "ok");
     // Signed out or signed in again meanwhile: this pair belongs to a session that is gone.
     if (this.tokens !== used) return;
-    await this.setTokens({ accessToken: access, refreshToken: refresh });
+    await this.adopt({ accessToken: access, refreshToken: refresh });
   }
 
   /** Ends the session that `used` belongs to; a newer session (signed in again meanwhile) is kept. */
@@ -486,8 +502,10 @@ function isOk(status: number): boolean {
 function isRateLimit(answer: Answer): boolean {
   if (answer.status === 429) return true;
   const obj = asObject(answer.json);
-  const code = obj ? codeOf(obj.code ?? obj.errorCode) : null;
-  return code !== null && RATE_LIMIT_CODES.has(code);
+  return !!obj && [obj.code, obj.errorCode].some((v) => {
+    const code = codeOf(v);
+    return code !== null && RATE_LIMIT_CODES.has(code);
+  });
 }
 
 function asObject(v: unknown): Record<string, unknown> | null {

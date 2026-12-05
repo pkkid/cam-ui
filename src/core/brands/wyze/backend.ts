@@ -133,8 +133,7 @@ const stub = (story: string): BackendError =>
   new BackendError("not_supported", `Wyze ${story === "M3.6" ? "sign-in" : "cameras"} are not built yet.`, { brand: BRAND });
 
 export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
-  const ctx = createWyzeContext(deps);
-  void ctx;
+  // M3.6 adds `const ctx = createWyzeContext(deps);` here for the methods it fills.
 
   return {
     brand: BRAND,
