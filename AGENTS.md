@@ -1,5 +1,9 @@
 # Cam UI
 
+> **Project board:** story issues live on
+> [github.com/users/pkkid/projects/7](https://github.com/users/pkkid/projects/7).
+> Every story is a GitHub issue in `pkkid/cam-ui` added to this board.
+
 Cam UI is an Electron desktop app that shows every Wyze camera on one
 screen. It is a sibling of Mesh UI (`~/Projects/mesh-ui`) and inherits its
 architecture, UX rules and design system; its look follows T3 Code
@@ -16,8 +20,8 @@ the relevant docs before building a feature, and update them in the same
 change when behaviour or a command changes. When a doc says "as Mesh UI",
 read the matching Mesh UI doc or code and port it rather than inventing.
 
-**Status:** design. No app code yet. The plan is `docs/roadmap.md`; M0 is
-a proof of concept against real cameras that the maintainer runs.
+**Status:** M1 (skeleton, demo mode only) is built; no Wyze client or real
+video yet. The plan is `docs/roadmap.md`.
 
 ## Scope
 
@@ -200,6 +204,9 @@ The maintainer's cameras are real and watch a real home.
 
 As Mesh UI: milestones in `docs/roadmap.md`, each with a parent issue and
 story sub-issues in `pkkid/cam-ui`, story PRs into `milestone/M<n>`, a
-review in `docs/reviews/M<n>.md` with its Manual checks. Only plan a
+review in `docs/reviews/M<n>.md` with its Manual checks. The parent
+issue and every story are added to the
+[project board](https://github.com/users/pkkid/projects/7) (from M2 on; M1
+ran without it), and the lead keeps each item's board Status current. Only plan a
 milestone when the maintainer asks. Never merge a milestone PR into `main`;
 the maintainer does.
