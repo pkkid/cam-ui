@@ -179,9 +179,10 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       if (built.signedIn === 0 && server.stop) {
         // The last account signed out: no server until one signs in again. Before any list, nothing ran.
         if (sent) {
-          sent = false;
-          await server.setCameras([]);
+          // The empty list is tidiness (stop forgets the list anyway): its failure must not skip the stop.
+          await server.setCameras([]).catch(() => {});
           await server.stop();
+          sent = false;
         }
         current = built;
         return built;
@@ -271,7 +272,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const resync = async (): Promise<void> => {
     dirty = true;
     // Only a server already serving needs the new list now; otherwise the next stream call builds it.
-    if (current || sent) await sync().catch(() => {});
+    if (current || sent || syncing) await sync().catch(() => {});
   };
 
   return {

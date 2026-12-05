@@ -190,6 +190,39 @@ describe("createLiveStreams", () => {
     expect(calls).toEqual(["stop"]);
   });
 
+  it("stops the server even when the empty list cannot be sent", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls } = fakeServer();
+    const setCameras = server.setCameras;
+    server.setCameras = async (cameras) => (cameras.length ? setCameras(cameras) : Promise.reject(new Error("settings unreadable")));
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("a sign-out during the first list's build still stops the server it starts", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists, calls } = fakeServer();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const sources = a.backend.sources.bind(a.backend);
+    let building = false;
+    a.backend.sources = async (o) => ((building = true), await gate, sources(o));
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    const first = live.status();
+    await vi.waitFor(() => expect(building).toBe(true));
+    a.state.signedIn = false;
+    const out = live.resync();
+    release();
+    await first;
+    await out;
+    expect(lists[0]?.map((c) => c.id)).toEqual(["wyze:A"]);
+    expect(calls).toEqual(["stop"]);
+  });
+
   it("a sign-out while another account stays signed in resends the shorter list and keeps the server", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
     const b = fakeBackend([src("other:B", "192.0.2.20")], "other");
