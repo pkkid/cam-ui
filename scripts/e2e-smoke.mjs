@@ -399,7 +399,8 @@ function stageWithStreamdLog(root, dir, log) {
   const real = join(root, "resources/bin", STREAMD);
   if (existsSync(real)) {
     const bin = join(staged, "resources/bin", STREAMD);
-    writeFileSync(bin, `#!/bin/bash\nexec ${JSON.stringify(real)} "$@" 2> >(tee -a ${JSON.stringify(log)} >&2)\n`);
+    const q = (p) => `'${p.replaceAll("'", "'\\''")}'`;
+    writeFileSync(bin, `#!/bin/bash\nexec ${q(real)} "$@" 2> >(tee -a ${q(log)} >&2)\n`);
     chmodSync(bin, 0o755);
   }
   return staged;
@@ -411,7 +412,8 @@ function streamdCameraCount(log) {
   for (const line of (existsSync(log) ? readFileSync(log, "utf8") : "").split("\n")) {
     try {
       const e = JSON.parse(line);
-      if (e.event === "cameras") count = e.count ?? 0;
+      // streamd always writes the count (0 included); anything else is not a count.
+      if (e.event === "cameras") count = Number.isInteger(e.count) && e.count >= 0 ? e.count : NaN;
     } catch {}
   }
   return count;
