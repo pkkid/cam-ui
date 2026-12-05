@@ -15,7 +15,7 @@
  * rate limit as a countdown with the button disabled until it ends. Values
  * live in this component's state only and are cleared when it closes.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { navigate } from "~/app/router";
 import { execute, invalidate } from "~/app/useCommand";
@@ -65,9 +65,17 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
   const [codeProblem, setCodeProblem] = useState<CodeProblem | null>(null);
   const [found, setFound] = useState<Found>(NO_FOUND);
   const [now, setNow] = useState(() => Date.now());
+  // When a rate limit ends (epoch ms). Kept apart from the error lines so Back cannot lift it.
+  const [lockUntil, setLockUntil] = useState<number | null>(null);
+  // Bumped on each opening and closing: a reply that arrives after it changed belongs to an old dialog and is dropped.
+  const generation = useRef(0);
 
-  // Each opening starts empty; closing forgets what was typed.
+  // Each opening starts empty, and a closed dialog forgets what was typed (reset at the next opening, so the
+  // closing animation keeps its step).
   useEffect(() => {
+    generation.current++;
+    if (account === null) return;
+    setLockUntil(null);
     setStep({ kind: "form", index: 0 });
     setValues({});
     setBusy(false);
@@ -78,16 +86,19 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
     setFound(NO_FOUND);
   }, [account?.brand, account === null]);
 
-  // A rate limit counts down once a second until it ends.
-  const retryAt = step.kind === "code" ? (codeProblem?.retryAt ?? null) : (problem?.retryAt ?? null);
+  // A rate limit counts down once a second until it ends, on every step; then the lock lifts.
   useEffect(() => {
-    if (retryAt === null) return;
+    if (lockUntil === null) return;
     setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => {
+      const at = Date.now();
+      setNow(at);
+      if (at >= lockUntil) setLockUntil(null);
+    }, 1000);
     return () => clearInterval(t);
-  }, [retryAt]);
-  const left = secondsLeft(retryAt, now);
-  const waiting = retryAt !== null ? countdownText(left) : null;
+  }, [lockUntil]);
+  const left = secondsLeft(lockUntil, now);
+  const waiting = lockUntil !== null && left > 0 ? countdownText(left) : null;
 
   if (!row) return null;
   const brand = row.brand;
@@ -97,6 +108,7 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
   const formProblem = step.kind === "form" && problem?.step === step.index ? problem : null;
 
   const loadCameras = async () => {
+    const gen = generation.current;
     setFound({ ...NO_FOUND, loading: true });
     const status = await execute<AuthStatus>("auth.status");
     const memoryOnly = status.ok && new Map(status.result.brands.map((s) => [s.brand, s.storage])).get(brand) === "memory";
@@ -104,6 +116,7 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
     let res = await execute<unknown>("camera.import", { brand });
     if (!res.ok && res.error.code === "unknown_command") res = await execute<unknown>("camera.list");
     invalidate();
+    if (gen !== generation.current) return;
     setFound(
       res.ok
         ? { cameras: foundCameras(res.result), loading: false, error: null, memoryOnly }
@@ -123,12 +136,15 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
       setStep({ kind: "form", index: step.index + 1 });
       return;
     }
+    const gen = generation.current;
     setBusy(true);
     const res = await execute<LoginOutcome>("auth.login.start", { brand, fields: values });
+    if (gen !== generation.current) return;
     setBusy(false);
     if (!res.ok) {
       const p = loginProblem(res.error, label, steps.length, Date.now());
       setProblem(p);
+      if (p.retryAt !== null) setLockUntil(p.retryAt);
       setStep({ kind: "form", index: p.step });
       return;
     }
@@ -145,11 +161,15 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
 
   const submitCode = async (value = digits.join("")) => {
     if (value.length !== CODE_LENGTH || busy || left > 0) return;
+    const gen = generation.current;
     setBusy(true);
     const res = await execute<LoginOutcome>("auth.login.verify", { brand, code: value });
+    if (gen !== generation.current) return;
     setBusy(false);
     if (!res.ok) {
-      setCodeProblem(verifyProblem(res.error, label, Date.now()));
+      const p = verifyProblem(res.error, label, Date.now());
+      setCodeProblem(p);
+      if (p.retryAt !== null) setLockUntil(p.retryAt);
       return;
     }
     signedIn();
@@ -183,7 +203,7 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
     },
     busy,
     error: formProblem ? formProblem.message : null,
-    waiting: formProblem?.retryAt !== null && formProblem ? waiting : null,
+    waiting,
   };
 
   return (
@@ -212,7 +232,7 @@ export function SignInDialog({ account, onClose, demo }: { account: AccountRow |
                 busy={busy}
                 error={codeProblem?.message ?? null}
                 wrong={codeProblem?.wrong ?? false}
-                waiting={codeProblem?.retryAt != null ? waiting : null}
+                waiting={waiting}
                 sandboxHint={demo ? "Demo mode: no code is sent. Enter 123456." : null}
               />
             )}

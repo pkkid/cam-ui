@@ -271,6 +271,17 @@ describe("Sign-in errors", () => {
     expect(out).toContain("Wyze is limiting sign-in attempts. Try again in 4:59.");
   });
 
+  it("keeps the countdown out of the alert, so a screen reader does not read it every second", () => {
+    const [, keys] = formSteps(WYZE_SETUP);
+    const markup = html(
+      createElement(KeyStep, { label: "Wyze", fields: keys ?? [], values: {}, onChange: noop, busy: false, error: "Wyze is limiting sign-in attempts.", waiting: countdownText(299), onBack: noop }),
+    );
+    const alert = markup.match(/<p role="alert"[\s\S]*?<\/p>/)?.[0] ?? "";
+    expect(alert).toContain("limiting");
+    expect(alert).not.toContain("Try again");
+    expect(markup).toMatch(/data-slot="countdown" aria-live="off"[^>]*>Try again in 4:59\./);
+  });
+
   it("a network failure and a timed-out code have their own words", () => {
     expect(loginProblem(err("network_error", "fetch failed"), "Wyze", 2, 0).message).toBe("Could not reach Wyze. Check your connection and try again.");
     expect(verifyProblem(err("bad_params", "No Wyze sign-in is waiting for a code. Start with auth.login.start."), "Wyze", 0).message).toBe("This sign-in timed out. Go back and sign in again.");

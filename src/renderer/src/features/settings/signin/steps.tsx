@@ -49,6 +49,15 @@ export function ErrorLine({ children }: { children: ReactNode }) {
   );
 }
 
+/** The rate-limit countdown, outside the alert so a screen reader does not read it out every second. */
+export function Countdown({ children }: { children: ReactNode }) {
+  return (
+    <p data-slot="countdown" aria-live="off" className="-mt-2 ps-5 text-muted-foreground text-xs tabular-nums">
+      {children}
+    </p>
+  );
+}
+
 /** A dim line with an icon at the foot of a step. */
 export function FootNote({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return <p className="flex items-center gap-1.5 text-muted-foreground/70 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0">{icon}{children}</p>;
@@ -61,7 +70,7 @@ type FormStepProps = {
   onChange: (name: string, value: string) => void;
   busy: boolean;
   error: string | null;
-  /** The rate limit line, "Wyze is limiting sign-in attempts. Try again in 4:59." */
+  /** While a rate limit lasts: "Try again in 4:59." */
   waiting: string | null;
   onBack?: () => void;
 };
@@ -112,12 +121,8 @@ function FormBody({ fields, values, onChange, busy, error, waiting }: Omit<FormS
   return (
     <>
       <SetupForm fields={fields} values={values} onChange={onChange} disabled={busy} invalid={!!error && !waiting} />
-      {error && (
-        <ErrorLine>
-          {error}
-          {waiting && <span className="tabular-nums"> {waiting}</span>}
-        </ErrorLine>
-      )}
+      {error && <ErrorLine>{error}</ErrorLine>}
+      {waiting && <Countdown>{waiting}</Countdown>}
     </>
   );
 }
@@ -221,12 +226,8 @@ export function CodeStep({
         </div>
         {sandboxHint && <p className="text-muted-foreground text-xs">{sandboxHint}</p>}
       </div>
-      {error && (
-        <ErrorLine>
-          {error}
-          {waiting && <span className="tabular-nums"> {waiting}</span>}
-        </ErrorLine>
-      )}
+      {error && <ErrorLine>{error}</ErrorLine>}
+      {waiting && <Countdown>{waiting}</Countdown>}
       <FootNote icon={<Info />}>Only asked when your account uses two-step verification.</FootNote>
     </>
   );
