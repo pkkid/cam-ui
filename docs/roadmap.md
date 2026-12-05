@@ -437,7 +437,7 @@ edits by anyone).
 - scope: Sign-in lives in Settings, not on a front page, so more camera providers can sit side by side. The section becomes **Camera accounts**: one row per registered brand. A signed-in brand shows its account from `account.get` and `auth.status` (email, Key ID last 4 in mono, signed in since, plan read only) and **Sign out…** (confirm: camera keys are forgotten on this computer). A brand not signed in shows **Sign in…**, which opens a dialog. Wyze's dialog carries the steps from sign-in.md and the 05 mockup (account, API key with the developer console link opened in the browser, the six-digit code when Wyze asks, Cameras found from `camera.import`, then Open the wall); any other brand gets a generic form built from its `SetupSpec`. Errors as sign-in.md says, a countdown while rate limited, and the memory-only notice without a keychain. Rewrite sign-in.md and settings.md for this, and note that mockup 05 is now the dialog's content. Built and screenshotted against the demo `signed_out` scenario.
 - done when: component tests cover the section signed in and out, each dialog step, each error, the countdown and the sign-out confirm; `ui:shot` of the section and every dialog step in light and dark is in the PR.
 
-### M3.9 No-account wall and Re-import ☐
+### M3.9 No-account wall and Re-import ✅ (#73)
 - issue: [#63](https://github.com/pkkid/cam-ui/issues/63)
 - after: M3.2
 - docs: ux/overview.md (routes and the shell), ux/pages/wall.md (empty states), ux/pages/settings.md (Cameras)

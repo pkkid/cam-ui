@@ -90,6 +90,8 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: `wall-video-1x1-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1x1" } }), wait: 7000 },
     { out: `wall-video-no-names-${theme}.png`, theme, before: wallSettings({ showNames: false, showBadge: false }), hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
   ]),
+  /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
+  "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
   palette: [
     palette("dark", "front", "front"),

@@ -3,8 +3,10 @@
  * camera in wall order (`camera.list`, hidden cameras included) with a drag
  * handle, status dot, name, model muted, group dropdown, Show on wall switch
  * and a row menu (Rename…, Move up, Move down, Stream path, Reconnect).
- * Header tools: **Edit groups…** and **Re-import cameras** (`camera.import`,
- * disabled until sign-in lands in M3).
+ * Header tools: **Edit groups…** and **Re-import from <brand>**
+ * (`camera.import`; the brand's label comes from `account.get`, so the
+ * button never names a brand itself). Re-import is disabled while no
+ * account is signed in, or while the engine does not offer `camera.import`.
  *
  * Every change is `app.cameras.set` (local to this computer, never sent to
  * the brand): group, hidden, a local name, and the wall order. A drag (or
@@ -17,7 +19,7 @@
 import { Check, Download, Ellipsis, GripVertical, Layers } from "lucide-react";
 import { type DragEvent, useEffect, useState } from "react";
 
-import { affectedBy, execute, invalidate, useQuery } from "~/app/useCommand";
+import { affectedBy, execute, invalidate, useCommands, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { Card, Empty, Section } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
@@ -26,7 +28,7 @@ import { cameraStatus, StatusDot } from "~/components/ui/status";
 import { Switch } from "~/components/ui/switch";
 import { toast } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import type { AppSettings, CameraView } from "../../../../core/model";
+import type { AccountSummary, AppSettings, CameraView } from "../../../../core/model";
 import { GroupsDialog } from "./GroupsDialog";
 import { camerasSummary, LATER, moveItem, orderWrites } from "./logic";
 import { ChoiceSelect, FormDialog, useSettingsWrite } from "./parts";
@@ -51,6 +53,34 @@ async function saveOrder(cameras: ReadonlyArray<CameraView>, ids: ReadonlyArray<
   invalidate(affectedBy("app.cameras.set"));
 }
 
+export type Reimport = { label: string; params: { brand?: string }; blocked: string | null };
+
+/**
+ * The Re-import button: "Re-import from Wyze" with one signed-in account
+ * (`brand` passed), "Re-import cameras" with several (every brand). Blocked,
+ * with the reason as its tooltip, when nothing is signed in or the engine
+ * does not offer `camera.import`.
+ */
+export function reimportButton(accounts: ReadonlyArray<AccountSummary> | undefined, offered: boolean): Reimport {
+  const signedIn = (accounts ?? []).filter((a) => a.signedIn);
+  const one = signedIn.length === 1 ? signedIn[0] : undefined;
+  const label = one ? `Re-import from ${one.label}` : "Re-import cameras";
+  const params = one ? { brand: one.brand } : {};
+  const blocked = !offered ? LATER("M3.7", "Re-importing cameras") : signedIn.length === 0 ? "Sign in to a camera account first" : null;
+  return { label, params, blocked };
+}
+
+/** Runs `camera.import` and refetches everything it can change (cameras, streams, the account's count). */
+async function reimport(r: Reimport): Promise<void> {
+  const res = await execute("camera.import", r.params);
+  if (!res.ok) {
+    toast.error("Couldn't re-import the cameras", { detail: res.error.message });
+    return;
+  }
+  invalidate();
+  toast.success("Cameras re-imported");
+}
+
 export function CamerasSection({ id }: { id?: string }) {
   const list = useQuery<CameraView[]>("camera.list", undefined, { poll: true });
   const settings = useQuery<AppSettings>("app.settings.get");
@@ -58,6 +88,10 @@ export function CamerasSection({ id }: { id?: string }) {
   const groups = settings.data?.groups ?? [];
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [renaming, setRenaming] = useState<CameraView | null>(null);
+  const accounts = useQuery<AccountSummary[]>("account.get");
+  const commands = useCommands();
+  const reimporter = reimportButton(accounts.data, commands?.some((c) => c.id === "camera.import") === true);
+  const [importing, setImporting] = useState(false);
 
   // The order on screen: the wall order, or the one being dragged.
   const [ids, setIds] = useState<string[]>([]);
@@ -106,10 +140,17 @@ export function CamerasSection({ id }: { id?: string }) {
             <Layers />
             Edit groups…
           </Button>
-          <span title={LATER("M3", "Re-importing from the camera account")} className="inline-flex">
-            <Button variant="outline" disabled>
+          <span title={reimporter.blocked ?? undefined} className="inline-flex">
+            <Button
+              variant="outline"
+              disabled={reimporter.blocked !== null || importing}
+              onClick={() => {
+                setImporting(true);
+                void reimport(reimporter).finally(() => setImporting(false));
+              }}
+            >
               <Download />
-              Re-import cameras
+              {importing ? "Re-importing…" : reimporter.label}
             </Button>
           </span>
         </>

@@ -6,6 +6,9 @@
  * are view state in localStorage; the order, hiding and groups are
  * `app.cameras.set`, the same command Settings uses.
  *
+ * With no camera account signed in (`auth.status`), the wall is the
+ * no-account state instead (shell/NoBrandYet.tsx): no grid, no tools.
+ *
  * In full screen (F11) the topbar slides away after 3s without pointer
  * movement and the grid takes the freed height (`data-kiosk` on the root,
  * styled in index.css); moving the pointer brings it back.
@@ -17,8 +20,9 @@ import type { PageProps } from "~/app/routes";
 import { affectedBy, execute, invalidate, useCommands, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { toast } from "~/components/ui/toast";
+import { ACCOUNTS_SECTION, NoAccountWall, needsAccount } from "~/features/shell/NoBrandYet";
 import { TopBarSubtitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
-import type { AppSettings, CameraView, StreamStatus } from "../../../../core/model";
+import type { AppSettings, AuthStatus, CameraView, StreamStatus } from "../../../../core/model";
 import { CameraTile } from "./CameraTile";
 import { stateOf, tileLook, wallSubtitle } from "./cameraState";
 import { ALL_GROUPS, currentGroup, type LayoutId, swapWrites } from "./layout";
@@ -71,6 +75,14 @@ async function write(id: string, params: Record<string, unknown>, failure: strin
 }
 
 export function WallView(_props: PageProps) {
+  const auth = useQuery<AuthStatus>("auth.status");
+  // Wait for the first answer, so a window with no account does not flash "No cameras on this account".
+  if (!auth.data && !auth.error) return <div className="flex-1" />;
+  if (auth.data && needsAccount(auth.data)) return <NoAccountWall auth={auth.data} onOpenSettings={() => navigate(pathFor("settings", { section: ACCOUNTS_SECTION }))} />;
+  return <Wall />;
+}
+
+function Wall() {
   const list = useQuery<CameraView[]>("camera.list", undefined, { poll: true });
   const streams = useQuery<StreamStatus[]>("stream.status", undefined, { poll: true });
   // Polled: the CLI or an agent may change the groups meanwhile.
