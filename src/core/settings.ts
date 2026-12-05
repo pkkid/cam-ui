@@ -29,6 +29,7 @@ function cleanPrefs(raw: unknown): CameraPrefs | null {
   if ((typeof raw.order === "number" && Number.isFinite(raw.order)) || raw.order === null) out.order = raw.order;
   if (typeof raw.name === "string" || raw.name === null) out.name = raw.name;
   if (typeof raw.path === "string" || raw.path === null) out.path = raw.path;
+  if (raw.quality === "hd" || raw.quality === "sd") out.quality = raw.quality;
   return out;
 }
 

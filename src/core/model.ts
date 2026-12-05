@@ -91,7 +91,8 @@ export type Camera = {
     statusLight: boolean | null;
     flipped: boolean | null;
   };
-  path: { preferred: StreamPath | null; override: StreamPath | null };
+  /** `offered`: the paths `stream.path.set` can pin this camera to (none without `stream_path`). */
+  path: { preferred: StreamPath | null; override: StreamPath | null; offered?: StreamPath[] };
   /** ISO time of the brand's latest thumbnail. */
   thumbnailAt: Iso | null;
 };
@@ -217,6 +218,8 @@ export type CameraPrefs = {
   name?: string | null;
   /** Stream path override (`stream.path.set`); null for automatic. */
   path?: StreamPath | null;
+  /** Stream quality (`stream.quality.set`); unset streams HD. */
+  quality?: Quality;
 };
 
 export type AppSettings = {

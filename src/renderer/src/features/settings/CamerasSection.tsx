@@ -10,16 +10,18 @@
  * the brand): group, hidden, a local name, and the wall order. A drag (or
  * Move up and down) gives every camera whose place changed its new index as
  * `order`, so the order is explicit from then on and survives a restart.
- * Stream path and Reconnect are disabled until the stream server lands in M2.
+ * Stream path (`stream.path.set`: Auto or a path the camera offers, kept on
+ * this computer) shows only for cameras with `stream_path`; Reconnect
+ * (`stream.restart`) is disabled while the camera is off or offline.
  */
-import { Download, Ellipsis, GripVertical, Layers } from "lucide-react";
+import { Check, Download, Ellipsis, GripVertical, Layers } from "lucide-react";
 import { type DragEvent, useEffect, useState } from "react";
 
 import { affectedBy, execute, invalidate, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { Card, Empty, Section } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "~/components/ui/menu";
 import { cameraStatus, StatusDot } from "~/components/ui/status";
 import { Switch } from "~/components/ui/switch";
 import { toast } from "~/components/ui/toast";
@@ -30,6 +32,10 @@ import { camerasSummary, LATER, moveItem, orderWrites } from "./logic";
 import { ChoiceSelect, FormDialog, useSettingsWrite } from "./parts";
 
 const NO_GROUP = "__none";
+
+/** How stream path names read in the menu; an unknown name shows as it is. */
+const PATH_LABELS: Record<string, string> = { tutk: "TUTK", webrtc: "WebRTC", rtsp: "RTSP" };
+const pathLabel = (path: string | null): string => (path === null ? "Auto" : (PATH_LABELS[path] ?? path));
 
 /** Saves a new wall order: one `app.cameras.set` per camera that moved, then one refetch. */
 async function saveOrder(cameras: ReadonlyArray<CameraView>, ids: ReadonlyArray<string>): Promise<void> {
@@ -172,6 +178,11 @@ function CameraRow({
   onRename: () => void;
 }) {
   const write = useSettingsWrite<{ camera: string; group?: string | null; hidden?: boolean }>("app.cameras.set", `Couldn't change ${camera.displayName}`);
+  const setPath = useSettingsWrite<{ camera: string; path: string }>("stream.path.set", `Couldn't change ${camera.displayName}'s stream path`);
+  const reconnect = useSettingsWrite<{ camera: string }>("stream.restart", `Couldn't reconnect ${camera.displayName}`);
+  const paths = camera.capabilities.includes("stream_path") ? (camera.path.offered ?? []) : null;
+  const override = camera.path.override;
+  const idle = camera.state === "off" || camera.state === "offline";
   const look = cameraStatus(camera.state);
   const options = [{ value: NO_GROUP, label: "No group" }, ...groups.map((g) => ({ value: g, label: g }))];
   const detail = camera.localName ? `${camera.modelName} · named ${camera.name} in the account` : camera.modelName;
@@ -236,10 +247,29 @@ function CameraRow({
             Move down
           </MenuItem>
           <MenuSeparator />
-          <MenuItem disabled title={LATER("M2", "Choosing the stream path")}>
-            Stream path: Auto
-          </MenuItem>
-          <MenuItem disabled title={LATER("M2", "Reconnecting")}>
+          {paths && (
+            <MenuSub>
+              <MenuSubTrigger disabled={setPath.running}>Stream path: {pathLabel(override)}</MenuSubTrigger>
+              <MenuSubPopup>
+                {[null, ...paths].map((p) => (
+                  <MenuItem
+                    key={p ?? "auto"}
+                    onClick={() => {
+                      if (p !== override) void setPath.run({ camera: camera.id, path: p ?? "auto" }, `${camera.displayName} streams over ${pathLabel(p)}`);
+                    }}
+                  >
+                    <Check className={cn(p === override ? "opacity-100" : "opacity-0")} />
+                    {pathLabel(p)}
+                  </MenuItem>
+                ))}
+              </MenuSubPopup>
+            </MenuSub>
+          )}
+          <MenuItem
+            disabled={idle || reconnect.running}
+            title={idle ? `${camera.displayName} is ${camera.state === "off" ? "off" : "offline"}` : undefined}
+            onClick={() => void reconnect.run({ camera: camera.id }, `Reconnecting ${camera.displayName}`)}
+          >
             Reconnect
           </MenuItem>
         </MenuPopup>
