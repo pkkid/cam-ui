@@ -578,4 +578,3 @@ func TestRefusedCameraQualityChange(t *testing.T) {
 		t.Errorf("bad: %+v %+v", c, c.LastError)
 	}
 }
-
