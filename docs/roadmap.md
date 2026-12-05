@@ -132,7 +132,7 @@ there for every later command test).
 - scope: Port Mesh UI's theming exactly (tokens in `index.css`, the palettes with Gruvbox Hard as default, light, dark and system, VS Code themes, the theme library and the theme editor) and the primitives Cam UI uses, unchanged except for imports. Add the camera state tokens and the one new primitive, `video-chip` (the translucent chip used over video), from design-system.md. A dev-only gallery route shows every primitive.
 - done when: themes switch live and persist; the theme editor opens and edits a theme; `vscodeTheme` and theme editor tests pass as in Mesh UI; gallery screenshots in Gruvbox Hard light and dark are in the PR.
 
-### M1.7 Camera, stream, account and app commands ☐
+### M1.7 Camera, stream, account and app commands ✅ (#23)
 - after: M1.2
 - docs: architecture/commands.md (account, camera, stream, app), architecture/data-model.md
 - files: src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/commands/stream.ts, src/core/commands/stream.test.ts, src/core/commands/account.ts, src/core/commands/account.test.ts, src/core/commands/app.ts, src/core/commands/app.test.ts, src/core/commands/demo.ts, src/core/commands/auth.ts, src/core/commands/auth.test.ts, src/core/settings.ts, src/core/settings.test.ts
