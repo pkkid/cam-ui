@@ -82,7 +82,8 @@ logs an error. `--help` lists the options. The ones used most:
 
 ## Packaging and CI
 
-Packaging checks run locally: `pnpm dist:dir`, then `pnpm dist:smoke` (the
+Packaging checks run locally: `pnpm streamd:all`, `pnpm dist:dir`, then
+`pnpm dist:smoke` (the packaged stream server answers its ready line, the
 packaged CLI and an offscreen demo window), and on Linux
 `pnpm test:keychainless` (`--password-store=basic` selects `basic_text` and
 no `session.json` is written). CI is only the smoke in

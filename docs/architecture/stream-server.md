@@ -179,15 +179,20 @@ invented scenes we render ourselves), and the stream server loops it as if
 it were live. The clips are raw H.264 Annex B at 15 fps, a keyframe every
 second, SPS and PPS before every keyframe, so looping is replaying the file
 from the start at 15 frames a second; no transcoding and no ffmpeg at
-runtime. Format details: `test/fixtures/demo/README.md`. Same API, same WebRTC
+runtime. Format details: `test/fixtures/demo/README.md`. Packaged apps
+carry the clips as `<resources>/demo/<name>.h264` (`process.resourcesPath`,
+through electron-builder `extraResources`); in dev they are read from
+`test/fixtures/demo/`. Same API, same WebRTC
 path, so the window behaves exactly as it does with real cameras.
 
 ## Building
 
 `pnpm streamd` runs `go build` for the host into `resources/bin/`
 (`CGO_ENABLED=0`, `-trimpath`); `pnpm streamd:test` runs `go vet` and
-`go test ./...` and is part of `pnpm check`; `pnpm streamd:all` (with the
-packaging work) builds every release target. Releases build all targets
+`go test ./...` and is part of `pnpm check`; `pnpm streamd:all` builds
+every release target into `resources/bin/<os>-<arch>/` (macOS universal),
+which electron-builder ships as `<resources>/bin/`
+([build and release](../platform/build-and-release.md#building-the-stream-server)). Releases build all targets
 in one job and the per-OS packaging jobs download them. Go is pinned in
 `streamd/go.mod` (`go 1.26`, as go2rtc requires).
 

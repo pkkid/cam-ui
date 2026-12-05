@@ -1,6 +1,8 @@
 # Cross-platform smoke (docs/platform/build-and-release.md#ci), as Mesh UI.
 # Light on purpose: the real test signal is local (`pnpm check`). No UI,
 # packaging, keychain-less or Wyze jobs run here, and no secrets are used.
+# The stream server is vetted, tested, cross-compiled for every target and
+# the host's binary run to its ready line (universal on macOS).
 # Milestone branches are included so story PRs get the smoke too.
 name: CI
 
@@ -36,7 +38,14 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: streamd/go.mod
+          cache-dependency-path: streamd/go.sum
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm streamd:test
+      - run: pnpm streamd:all
+      - run: pnpm streamd:smoke
