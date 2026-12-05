@@ -278,7 +278,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: Main resolves the binary (`resources/bin` in dev, `<resources>/bin` when packaged), starts it on first need through M2.3's client and stops it on quit; the CLI and MCP start it only for commands that need it and stop it on exit. In demo mode the engine sends each demo camera as a `demo:` source, so demo video flows through the real stream server; when the binary is missing (a dev checkout without Go), demo falls back to M1's simulated status with a log line, never an error dialog. `pnpm dev` builds `streamd` if it is missing.
 - done when: host tests cover binary resolution, start on first need, stop on quit, the missing-binary fallback, and that streamd is a child that dies with the app; `cam-ui --demo run stream.status` shows real fps from the stream server.
 
-### M2.6 Stream commands ☐
+### M2.6 Stream commands ✅ (#45)
 - issue: [#35](https://github.com/pkkid/cam-ui/issues/35)
 - after: M2.3
 - docs: architecture/commands.md (stream), ux/pages/settings.md (Cameras), ux/pages/wall.md

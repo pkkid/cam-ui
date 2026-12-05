@@ -1,13 +1,32 @@
 /**
- * stream: the local stream server. M1 has `stream.status`; connect, restart,
- * quality and path land with the stream server in M2. Local only: no brand
- * calls. See docs/architecture/commands.md#stream.
+ * stream: the local stream server. Status, WebRTC signaling for the window's
+ * player, reconnect, and the per-camera quality and path choices (kept in
+ * settings.json, so they survive a restart; the host builds each camera's
+ * `StreamCamera` from them). Local only: no brand calls.
+ * See docs/architecture/commands.md#stream.
  */
 
 import { z } from "zod";
-import type { StreamStatus } from "../model";
+import { CommandError } from "../errors";
+import type { AppSettings, CameraId, CameraPrefs, Quality, StreamPath, StreamStatus } from "../model";
 import { POLL } from "../poll";
-import { type AnyCommand, defineCommand, ref } from "../spec";
+import { type AnyCommand, cameraParam, type CommandContext, defineCommand, ref } from "../spec";
+
+/** `stream.path.set`'s value for the brand's own choice. */
+export const AUTO_PATH = "auto";
+
+/** The largest SDP offer accepted; real offers are a few KB. */
+export const MAX_OFFER = 64 * 1024;
+
+/** Saves one camera's stream prefs (`path`, `quality`), leaving its other prefs alone. */
+async function savePrefs(ctx: CommandContext, camera: CameraId, patch: Pick<CameraPrefs, "path" | "quality">): Promise<AppSettings> {
+  const settings = await ctx.settings.get();
+  const prefs: CameraPrefs = { ...settings.cameras[camera], ...patch };
+  return ctx.settings.update({ cameras: { ...settings.cameras, [camera]: prefs } });
+}
+
+export type StreamQualityResult = { camera: CameraId; quality: Quality };
+export type StreamPathResult = { camera: CameraId; path: StreamPath | null };
 
 export const commands: AnyCommand[] = [
   defineCommand({
@@ -27,6 +46,92 @@ export const commands: AnyCommand[] = [
       // Only cameras the brands still list: the stream server may know a camera an account dropped.
       const known = new Set((await ctx.cameras()).map((c) => c.id));
       return (await ctx.streams.status()).filter((s) => known.has(s.camera));
+    },
+  }),
+
+  defineCommand({
+    id: "stream.connect",
+    label: "Connect to stream",
+    description: "WebRTC signaling for the window's player: an SDP offer in, the stream server's SDP answer out.",
+    icon: "play",
+    params: z.object({
+      camera: cameraParam,
+      offer: z.string().trim().min(1).max(MAX_OFFER).describe("The player's SDP offer."),
+    }),
+    effect: "query",
+    needs: null,
+    // Only the window plays video; the CLI and MCP never get an SDP answer.
+    surfaces: ["ui"],
+    run: async (ctx, p): Promise<{ answer: string }> => {
+      const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      return { answer: await ctx.streams.connect(camera.id, p.offer) };
+    },
+  }),
+
+  defineCommand({
+    id: "stream.restart",
+    label: "Reconnect stream",
+    description: "Reconnects one camera's stream on the local stream server. The camera itself keeps running.",
+    icon: "refresh-cw",
+    params: z.object({ camera: cameraParam }),
+    effect: "write",
+    needs: null,
+    invalidates: ["streams"],
+    run: async (ctx, p): Promise<{ camera: CameraId }> => {
+      const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      await ctx.streams.restart(camera.id);
+      return { camera: camera.id };
+    },
+  }),
+
+  defineCommand({
+    id: "stream.quality.set",
+    label: "Set stream quality",
+    description: "Streams one camera in HD or SD. Kept per camera on this computer.",
+    icon: "gauge",
+    params: z.object({
+      camera: cameraParam,
+      quality: z.enum(["hd", "sd"]).describe("hd or sd."),
+    }),
+    effect: "write",
+    needs: "quality",
+    invalidates: ["streams", "settings"],
+    run: async (ctx, p): Promise<StreamQualityResult> => {
+      const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      // The stream server first: a camera it cannot switch keeps its old choice.
+      await ctx.streams.setQuality(camera.id, p.quality);
+      await savePrefs(ctx, camera.id, { quality: p.quality });
+      return { camera: camera.id, quality: p.quality };
+    },
+  }),
+
+  defineCommand({
+    id: "stream.path.set",
+    label: "Set stream path",
+    description: 'Overrides how one camera streams: "auto" for the brand\'s own choice, or a path its brand offers (Wyze: tutk, webrtc). Kept per camera on this computer.',
+    icon: "route",
+    params: z.object({
+      camera: cameraParam,
+      path: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .min(1)
+        .describe('"auto", or a path the camera\'s brand offers.'),
+    }),
+    effect: "write",
+    needs: "stream_path",
+    invalidates: ["cameras", "streams", "settings"],
+    run: async (ctx, p): Promise<StreamPathResult> => {
+      const camera = ctx.camera ?? (await ctx.resolve(p.camera));
+      const offered = camera.path.offered ?? [];
+      if (p.path !== AUTO_PATH && !offered.includes(p.path)) {
+        const choices = [AUTO_PATH, ...offered].join(", ");
+        throw new CommandError("bad_params", `${camera.name} has no stream path "${p.path}". Choose one of: ${choices}.`);
+      }
+      const path = p.path === AUTO_PATH ? null : p.path;
+      await savePrefs(ctx, camera.id, { path });
+      return { camera: camera.id, path };
     },
   }),
 ];

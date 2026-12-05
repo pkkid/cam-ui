@@ -57,8 +57,16 @@ stays in `/status` as `unsupported` with `lastError.code: "stream_error"`. `exec
 
 ## Wyze paths per camera
 
-The Wyze backend picks the path from the model; `stream.path.set`
+The Wyze backend picks the path from the model and lists the ones a
+camera can be pinned to in `Camera.path.offered`; `stream.path.set`
 overrides it. Other brands may define their own paths or none.
+
+`stream.path.set` and `stream.quality.set` keep the choice in settings
+(`cameras[id].path`, `cameras[id].quality`). The host builds each
+`StreamCamera` from them (`path`: the override, else the brand's choice;
+`quality`: the saved one, else `hd`) and resends the camera list when they
+change. `stream.quality.set` also calls the running server's quality
+endpoint, so the change shows without a restart.
 
 | Path | Models (from public compatibility reports, to be confirmed) | Needs the internet while streaming |
 | --- | --- | --- |

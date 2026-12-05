@@ -49,7 +49,8 @@ type Camera = {
     statusLight: boolean | null;
     flipped: boolean | null;
   };
-  path: { preferred: StreamPath | null; override: StreamPath | null };
+  // offered: the paths stream.path.set can pin it to (none without stream_path)
+  path: { preferred: StreamPath | null; override: StreamPath | null; offered?: StreamPath[] };
   thumbnailAt: string | null; // ISO time of the brand's latest thumbnail
 };
 
