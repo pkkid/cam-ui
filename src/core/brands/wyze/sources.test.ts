@@ -1,7 +1,7 @@
 /**
  * Wyze sources against the fake: `wyze://` URLs in go2rtc v1.10.0's shape,
  * only for supported cameras, `get_iotc_info` only where the list lacks the
- * details (and again after an hour).
+ * details (and again after an hour, or at once for a camera asked fresh).
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { DEVICES, EXPECTATIONS, iotcInfo, PLAIN } from "../../../../test/fake-wy
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { BrandSecrets } from "../../backend";
 import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backend";
-import { cameraId } from "./cameras";
+import { cameraId, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { IOTC_TTL_MS, listSources, sourceUrl } from "./sources";
 
@@ -105,6 +105,33 @@ describe("Wyze sources", () => {
     now += IOTC_TTL_MS;
     await listSources(ctx);
     expect(wyze.count(PATHS.iotcInfo)).toBe(2);
+  });
+
+  it("asks get_iotc_info again at once for a camera asked fresh, and only that camera", async () => {
+    const { ctx, secrets } = await signedIn();
+    const nursery = cameraId("02AA00000007");
+    await listSources(ctx);
+    // Cached keys well inside the hour, which the camera no longer takes.
+    const stored = (await ctx.load()).cameras ?? {};
+    await ctx.save({ cameras: { ...stored, [nursery]: { ...(stored[nursery] as WyzeConnection), enr: "staleEnr", iotcAt: now } } });
+    const enrOf = (list: { camera: string; url: string }[]) => new URL(list.find((s) => s.camera === nursery)?.url ?? "").searchParams.get("enr");
+
+    // A normal read within the hour trusts the cache.
+    expect(enrOf(await listSources(ctx))).toBe("staleEnr");
+    expect(wyze.count(PATHS.iotcInfo)).toBe(1);
+
+    // Asked fresh: one get_iotc_info, for that camera, and its new keys.
+    const fresh = await listSources(ctx, [nursery]);
+    expect(wyze.count(PATHS.iotcInfo)).toBe(2);
+    expect(wyze.requests.filter((r) => r.path === PATHS.iotcInfo).at(-1)?.body).toMatchObject({ device_mac: "02AA00000007" });
+    expect(enrOf(fresh)).toBe(iotcInfo(DEVICES.find((d) => d.mac === "02AA00000007") as (typeof DEVICES)[number]).enr);
+
+    // Through the backend too.
+    const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+    await backend.sources();
+    expect(wyze.count(PATHS.iotcInfo)).toBe(2);
+    await backend.sources({ fresh: [nursery] });
+    expect(wyze.count(PATHS.iotcInfo)).toBe(3);
   });
 
   it("keeps every other source when Wyze refuses one camera's details, and does not ask again within the hour", async () => {

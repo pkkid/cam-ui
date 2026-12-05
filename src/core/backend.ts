@@ -75,8 +75,12 @@ export interface Backend {
   logout(): Promise<void>;
   status(): Promise<M.BrandStatus>;
   cameras(): Promise<M.Camera[]>;
-  /** Secret: for the stream server client only. */
-  sources(): Promise<M.StreamSource[]>;
+  /**
+   * Secret: for the stream server client only. `fresh`: cameras whose
+   * stream server reported `auth`; the brand reads their connection details
+   * again even when its cached copy is still in date.
+   */
+  sources(opts?: { fresh?: readonly M.CameraId[] }): Promise<M.StreamSource[]>;
 
   // Optional: only what the brand really supports, matched by capabilities
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;

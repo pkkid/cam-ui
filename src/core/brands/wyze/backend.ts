@@ -158,6 +158,6 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     // get_object_list mapped to Camera, cameras only; stores their connection details.
     cameras: () => listCameras(ctx),
     // wyze:// URLs for supported cameras, from the stored connection details.
-    sources: () => listSources(ctx),
+    sources: (opts) => listSources(ctx, opts?.fresh),
   };
 }
