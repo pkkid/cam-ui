@@ -462,7 +462,7 @@ edits by anyone).
 - scope: Compare the captured shapes with the fake and the mappers; fix what differs; add "checked" dates to the endpoints doc; answer open questions 8, 9 and 11 as far as the capture shows.
 - done when: every endpoint M3 uses is checked, the fake matches the captured shapes (a test loads both), and the doc answers are in.
 
-### M3.12 Sign-in end to end on the fake ☐
+### M3.12 Sign-in end to end on the fake ✅ (#79)
 - issue: [#66](https://github.com/pkkid/cam-ui/issues/66)
 - after: M3.8, M3.10
 - docs: testing.md (main and streamd together)
