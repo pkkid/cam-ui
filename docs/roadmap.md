@@ -262,7 +262,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: The TypeScript side of the contract, written against the doc so it can run beside M2.1. `process.ts` spawns the binary with no secret in argv or env, reads the ready line, writes `hello` and `cameras` on stdin, restarts with backoff when it dies (at most 3 times a minute, then `stream_error`), stops it on close. `client.ts` implements `StreamServer` over the HTTP API with the token, maps failures to `stream_error` with `detail.path`, and resends the camera list when cameras change. `test/fake-streamd/server.ts` is a small Node stand-in that speaks the same contract for tests. Extend the `StreamServer` interface only additively.
 - done when: tests against the fake cover start, ready, token on every call, restart after a crash, give up after repeated crashes, and that no token or source URL appears in errors or logs.
 
-### M2.4 Demo source and WebRTC in streamd ☐
+### M2.4 Demo source and WebRTC in streamd ✅ (#48)
 - issue: [#33](https://github.com/pkkid/cam-ui/issues/33)
 - after: M2.1, M2.2
 - docs: architecture/stream-server.md (HTTP API, demo mode), architecture/security.md (media on loopback)

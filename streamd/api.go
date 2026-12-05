@@ -5,82 +5,177 @@ import (
 	"errors"
 	"net/http"
 	"sync"
-	"time"
+	"sync/atomic"
+
+	"github.com/AlexxIT/go2rtc/pkg/core"
+	"github.com/AlexxIT/go2rtc/pkg/webrtc"
 )
 
-// LastError is a camera's most recent failure.
-type LastError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	At      string `json:"at"`
-}
-
-// CameraStatus is one camera in GET /status. Field names follow
-// StreamStatus in docs/architecture/data-model.md.
-type CameraStatus struct {
-	ID        string     `json:"id"`
-	State     string     `json:"state"`
-	Path      *string    `json:"path"`
-	Route     *string    `json:"route"`
-	Codec     *string    `json:"codec"`
-	Width     *int       `json:"width"`
-	Height    *int       `json:"height"`
-	FPS       *float64   `json:"fps"`
-	Kbps      *float64   `json:"kbps"`
-	Viewers   int        `json:"viewers"`
-	Since     *string    `json:"since"`
-	LastError *LastError `json:"lastError"`
-}
-
+// camera is one configured camera and, once it plays, its video. recv is
+// the camera's one go2rtc receiver: it outlives restarts and quality
+// switches, so viewers stay attached to it while the player behind it
+// changes.
 type camera struct {
-	cfg    CameraConfig
-	status CameraStatus
+	cfg     CameraConfig
+	clip    string // demo clip name; "" when the source was refused
+	status  CameraStatus
+	viewers map[*webrtc.Conn]struct{}
+
+	recv *core.Receiver
+	// feed serializes frames into recv with viewers attaching to and
+	// detaching from it: go2rtc's nodes do not lock their child list.
+	feed sync.Mutex
+
+	stop chan struct{} // closes the running player
+	done chan struct{} // closed when that player has returned
+
+	// Touched only by the running player; players never overlap.
+	ts          uint32
+	bytesPerSec atomic.Int64 // last second's bytes, -1 until measured
 }
 
 // Server holds the camera list and answers the HTTP API.
 type Server struct {
 	auth    Auth
 	log     *Logger
+	demoDir string
 	mu      sync.RWMutex
 	cameras map[string]*camera
 	order   []string
 }
 
-func NewServer(log *Logger) *Server {
-	return &Server{log: log, cameras: map[string]*camera{}}
+func NewServer(log *Logger, demoDir string) *Server {
+	return &Server{log: log, demoDir: demoDir, cameras: map[string]*camera{}}
 }
 
 var errBadCamera = errors.New("camera needs an id")
 
-// SetCameras replaces the camera list. A camera whose source is refused
-// stays listed as unsupported with a stream_error, so the engine sees why.
+// SetCameras replaces the camera list. A camera resent with the same
+// source and path keeps playing (and keeps its viewers); a changed quality
+// switches its clip. A camera whose source is refused stays listed as
+// unsupported with a stream_error, so the engine sees why.
 func (s *Server) SetCameras(list []CameraConfig) {
+	s.mu.Lock()
 	next := map[string]*camera{}
 	var order []string
-	now := time.Now().UTC().Format(time.RFC3339)
+	var drop []func()
 	for _, c := range list {
 		if c.ID == "" || next[c.ID] != nil {
 			s.log.Warn("camera", Entry{Code: "bad_camera", Msg: errBadCamera.Error()})
 			continue
 		}
-		st := CameraStatus{ID: c.ID, State: "connecting"}
-		if c.Path != "" {
-			p := c.Path
-			st.Path = &p
+		if c.Quality != "sd" {
+			c.Quality = "hd"
 		}
-		if _, err := checkSource(c.Source); err != nil {
-			st.State = "unsupported"
-			st.LastError = &LastError{Code: "stream_error", Message: err.Error(), At: now}
-			s.log.Warn("source_refused", Entry{Camera: c.ID, Code: "stream_error", Msg: err.Error()})
-		}
-		next[c.ID] = &camera{cfg: c, status: st}
 		order = append(order, c.ID)
+		if old := s.cameras[c.ID]; old != nil && old.cfg.Source == c.Source && old.cfg.Path == c.Path {
+			next[c.ID] = old
+			if old.cfg.Quality != c.Quality {
+				old.cfg.Quality = c.Quality
+				s.restart(old)
+			}
+			continue
+		}
+		cam := &camera{cfg: c, status: CameraStatus{ID: c.ID, State: "connecting"}, viewers: map[*webrtc.Conn]struct{}{}}
+		if c.Path != "" {
+			cam.status.Path = ptr(c.Path)
+		}
+		if err := s.accept(cam); err != nil {
+			cam.status.setFailed("unsupported", "stream_error", err.Error())
+			s.log.Warn("source_refused", Entry{Camera: c.ID, Code: "stream_error", Msg: err.Error()})
+		} else {
+			s.restart(cam)
+		}
+		next[c.ID] = cam
 	}
-	s.mu.Lock()
+	for id, old := range s.cameras {
+		if next[id] != old {
+			drop = append(drop, s.retire(old))
+		}
+	}
 	s.cameras, s.order = next, order
 	s.mu.Unlock()
+	for _, closeViewers := range drop {
+		closeViewers()
+	}
 	n := len(order)
 	s.log.Info("cameras", Entry{Count: &n})
+}
+
+// accept checks a camera's source against the allowlist and reads what the
+// player needs from it.
+func (s *Server) accept(cam *camera) error {
+	if _, err := checkSource(cam.cfg.Source); err != nil {
+		return err
+	}
+	name, err := demoClipName(cam.cfg.Source) // demo is the only scheme today
+	if err != nil {
+		return err
+	}
+	cam.clip = name
+	return nil
+}
+
+// restart stops the camera's player, if any, and starts it again at the
+// camera's quality. Viewers stay attached. Caller holds s.mu.
+func (s *Server) restart(cam *camera) {
+	cam.halt()
+	cam.status.State, cam.status.Since = "connecting", nil
+	c, err := loadClip(s.demoDir, cam.clip, cam.cfg.Quality)
+	if err != nil {
+		cam.status.setFailed("offline", "stream_error", err.Error())
+		s.log.Warn("stream_error", Entry{Camera: cam.cfg.ID, Code: "stream_error", Msg: err.Error()})
+		return
+	}
+	if cam.recv == nil {
+		media := &core.Media{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{c.codec}}
+		cam.recv = core.NewReceiver(media, c.codec)
+	}
+	cam.status.setLive("h264", c.width, c.height, demoFPS)
+	cam.bytesPerSec.Store(-1)
+	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
+	go cam.play(c, cam.stop, cam.done)
+	s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: cam.cfg.Quality})
+}
+
+// halt stops the player and waits for it, so two never feed the receiver.
+func (cam *camera) halt() {
+	if cam.stop == nil {
+		return
+	}
+	close(cam.stop)
+	<-cam.done
+	cam.stop, cam.done = nil, nil
+}
+
+// retire stops a camera that left the list and returns a func that closes
+// its viewers, for the caller to run outside the lock. Caller holds s.mu.
+func (s *Server) retire(cam *camera) func() {
+	cam.halt()
+	conns := make([]*webrtc.Conn, 0, len(cam.viewers))
+	for conn := range cam.viewers {
+		conns = append(conns, conn)
+	}
+	clear(cam.viewers)
+	return func() {
+		for _, conn := range conns {
+			cam.detach(conn)
+		}
+	}
+}
+
+// Close stops every camera and closes every viewer.
+func (s *Server) Close() {
+	s.mu.Lock()
+	var drop []func()
+	for _, cam := range s.cameras {
+		drop = append(drop, s.retire(cam))
+	}
+	s.cameras, s.order = map[string]*camera{}, nil
+	s.mu.Unlock()
+	for _, closeViewers := range drop {
+		closeViewers()
+	}
 }
 
 // Status returns every camera's status in the order the engine sent them.
@@ -89,15 +184,24 @@ func (s *Server) Status() []CameraStatus {
 	defer s.mu.RUnlock()
 	out := make([]CameraStatus, 0, len(s.order))
 	for _, id := range s.order {
-		out = append(out, s.cameras[id].status)
+		out = append(out, s.cameras[id].snapshot())
 	}
 	return out
 }
 
-func (s *Server) has(id string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cameras[id] != nil
+// lookup finds a camera for a /cameras/{id}/... route, answering 404 for an
+// unknown one and 501 for one whose source was refused. Caller holds s.mu.
+func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *camera {
+	cam := s.cameras[r.PathValue("id")]
+	if cam == nil {
+		writeError(w, http.StatusNotFound, "not_found", "unknown camera")
+		return nil
+	}
+	if cam.clip == "" {
+		writeError(w, http.StatusNotImplemented, "not_supported", "camera source is not supported")
+		return nil
+	}
+	return cam
 }
 
 // Handler is the HTTP API; every route needs the bearer token. No CORS
@@ -107,20 +211,46 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"cameras": s.Status()})
 	})
-	notYet := func(w http.ResponseWriter, r *http.Request) {
-		if !s.has(r.PathValue("id")) {
-			writeError(w, http.StatusNotFound, "not_found", "unknown camera")
+	mux.HandleFunc("POST /cameras/{id}/webrtc", s.handleWebRTC)
+	mux.HandleFunc("POST /cameras/{id}/restart", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if cam := s.lookup(w, r); cam != nil {
+			s.log.Info("restart", Entry{Camera: cam.cfg.ID})
+			s.restart(cam)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	mux.HandleFunc("POST /cameras/{id}/quality", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Quality string `json:"quality"`
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		cam := s.lookup(w, r)
+		if cam == nil {
 			return
 		}
-		writeError(w, http.StatusNotImplemented, "not_supported", "not implemented yet")
+		if err != nil || (body.Quality != "hd" && body.Quality != "sd") {
+			writeError(w, http.StatusBadRequest, "bad_request", `quality must be "hd" or "sd"`)
+			return
+		}
+		if cam.cfg.Quality != body.Quality {
+			cam.cfg.Quality = body.Quality
+			s.restart(cam)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	notYet := func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if s.lookup(w, r) != nil {
+			writeError(w, http.StatusNotImplemented, "not_supported", "not implemented yet")
+		}
 	}
-	for _, p := range []string{
-		"POST /cameras/{id}/webrtc", "POST /cameras/{id}/restart",
-		"POST /cameras/{id}/quality", "POST /cameras/{id}/ptz",
-		"GET /cameras/{id}/snapshot",
-	} {
-		mux.HandleFunc(p, notYet)
-	}
+	mux.HandleFunc("POST /cameras/{id}/ptz", notYet)
+	mux.HandleFunc("GET /cameras/{id}/snapshot", notYet)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})

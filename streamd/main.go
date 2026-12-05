@@ -16,10 +16,6 @@ import (
 	"strconv"
 	"syscall"
 	"time"
-
-	// go2rtc is the stream server's media stack. The producers, WebRTC and
-	// codecs arrive with the next stories; this pins the module now.
-	_ "github.com/AlexxIT/go2rtc/pkg/core"
 )
 
 func main() {
@@ -35,6 +31,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	fs.SetOutput(io.Discard) // stderr carries JSON lines only
 	listen := fs.String("listen", "127.0.0.1:0", "loopback address to listen on")
 	parentPID := fs.Int("parent-pid", 0, "exit when this process exits")
+	demoDir := fs.String("clips", "", "folder of demo clips (default: found next to the binary)")
 	if err := fs.Parse(args); err != nil {
 		log.Error("args", Entry{Code: "bad_args", Msg: "invalid arguments"}) // never echo values
 		return 2
@@ -52,7 +49,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	srv := NewServer(log)
+	srv := NewServer(log, findDemoDir(*demoDir))
 	hs := &http.Server{
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -88,6 +85,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	shut, done := context.WithTimeout(context.Background(), 2*time.Second)
 	defer done()
 	_ = hs.Shutdown(shut)
+	srv.Close()
 	log.Info("exit", Entry{})
 	return 0
 }

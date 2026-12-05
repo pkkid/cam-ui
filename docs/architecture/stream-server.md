@@ -128,6 +128,14 @@ later improvement ([open questions](../open-questions.md)).
 - **Listen:** `--listen` takes a loopback IP literal and port only
   (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
   with code 2 before binding.
+- **Demo clips:** `--clips <folder>` names the clip folder. Without it
+  the server looks beside its own binary (symlinks resolved): first
+  `<bin>/../demo` (packaged: `<resources>/bin/cam-ui-streamd` next to
+  `<resources>/demo/`), then `<bin>/../../test/fixtures/demo` (dev:
+  `pnpm streamd` builds into `resources/bin/` in the repo). The host may
+  pass `--clips` to be explicit (`path.join(process.resourcesPath,
+  "demo")` packaged, `test/fixtures/demo` in dev). With no folder found,
+  demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
   backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
   camera list. After 3 restarts inside a minute it gives up, and every call
@@ -140,8 +148,11 @@ later improvement ([open questions](../open-questions.md)).
   Each line has `time`, `level` (`info`, `warn`, `error`), `event` and only
   the fixed fields `camera`, `code`, `msg`, `count` and `port`; `msg` is
   scrubbed of anything shaped like a source URL. Events today: `ready`,
-  `hello`, `cameras`, `source_refused`, `stdin`, `stdin_closed`, `quit`,
-  `parent_exited`, `exit`.
+  `hello`, `cameras`, `source_refused`, `live` (a camera started playing;
+  `msg` is its quality), `stream_error` (a camera could not play),
+  `restart`, `viewer_joined` and `viewer_left` (`count` is the camera's
+  viewers after the change), `webrtc` (an offer was refused, `code`
+  `bad_offer`), `stdin`, `stdin_closed`, `quit`, `parent_exited`, `exit`.
 
 ## HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
 
@@ -158,12 +169,32 @@ Only the engine calls this API. The renderer never gets the port or token.
 
 Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
-`not_found` for an unknown route or camera id. Until video lands, the
-`/cameras/{id}/...` routes answer 501 `not_supported` for a known camera.
-Once video lands, `POST /cameras/{id}/webrtc` takes the offer as
-`Content-Type: application/sdp` and answers 200 or 201 with the answer SDP
-as the body (WHEP-style, the one non-JSON response), and `restart`,
-`quality` and `ptz` answer 204. The engine (`src/core/streams/client.ts`)
+`not_found` for an unknown route or camera id, 501 `not_supported` for a
+camera whose source was refused (`unsupported`) and, for now, for every
+camera on `ptz` and `snapshot`.
+
+`POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
+application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the
+body (WHEP-style, the one non-JSON response). The answer is complete: all
+of its ICE candidates are inside, so there is no trickle. Candidates are
+UDP host candidates on `127.0.0.1` only, with no STUN or TURN, so video
+never leaves the machine. Each call is one more viewer of the camera; any
+number may watch at once, and a viewer is dropped when its connection
+disconnects, fails or closes. Video is the camera's own H.264, sent as is
+(an offered Baseline, packetization-mode 1 codec is preferred). Errors:
+415 `bad_request` for another content type, 400 `bad_request` for a
+missing or oversized body, 400 `bad_offer` for an offer that is not SDP or
+has no H.264 video to receive, 503 `stream_error` while the camera is not
+`live`.
+
+`restart` stops the camera's producer and starts it again; `quality`
+(`{"quality":"hd"|"sd"}`, else 400 `bad_request`) switches it to that
+quality. Both answer 204 once the camera is playing again (or has failed,
+which `/status` then shows), and keep every viewer connected: viewers
+are attached to the camera, not to one producer run, so the picture
+carries on, at the new resolution after a quality switch. A camera list
+that resends a camera with the same source and path leaves it running;
+one with a new quality switches it the same way. The engine (`src/core/streams/client.ts`)
 never shows an error body: any failure becomes `stream_error` with
 `detail.path` and `detail.status`, except 501, which becomes
 `not_supported`.
@@ -171,7 +202,11 @@ never shows an error body: any failure becomes `stream_error` with
 `GET /status` returns the cameras in the order the engine sent them, with
 the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`
 for `camera`, plus `viewers`). Unknown values are `null`; a camera with no
-producer yet is `connecting`. Source URLs never appear.
+producer yet is `connecting`. A playing camera is `live` with its codec,
+width and height (from the stream's SPS), fps and `kbps` (measured over the
+last second; `null` for the first second), and `since` (when it started
+playing). A camera that cannot play is `offline` with `lastError`
+(`stream_error`). Source URLs never appear.
 
 ```json
 {"cameras":[{"id":"front","state":"connecting","path":"demo","route":null,
@@ -190,7 +225,15 @@ from the start at 15 frames a second; no transcoding and no ffmpeg at
 runtime. Format details: `test/fixtures/demo/README.md`. Packaged apps
 carry the clips as `<resources>/demo/<name>.h264` (`process.resourcesPath`,
 through electron-builder `extraResources`); in dev they are read from
-`test/fixtures/demo/`. Same API, same WebRTC
+`test/fixtures/demo/` (see `--clips` under [Process contract](#process-contract)).
+
+The source is `demo:<clip>`: `<clip>.h264` for HD, `<clip>-sd.h264` for SD.
+A clip name is lowercase letters and digits in dash-separated words
+(`front-door`, at most 64 characters), so it can never name a file outside
+the folder; anything after `?` is ignored, and any other name leaves the
+camera `unsupported`. The clip is read into memory and its frames are sent
+in order at 15 a second (RTP timestamps 6000 ticks apart, continuing across
+loops, restarts and quality switches). Same API, same WebRTC
 path, so the window behaves exactly as it does with real cameras.
 
 How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):

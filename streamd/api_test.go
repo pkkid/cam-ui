@@ -74,7 +74,7 @@ func (h *harness) status() (statusBody, string) {
 }
 
 func TestStatusFromCameraList(t *testing.T) {
-	h := start(t)
+	h := startDemo(t)
 	h.hello()
 	if s, raw := h.status(); len(s.Cameras) != 0 || !strings.Contains(raw, `"cameras":[]`) {
 		t.Fatalf("empty list: %s", raw)
@@ -89,7 +89,7 @@ func TestStatusFromCameraList(t *testing.T) {
 		t.Errorf("status leaks the source: %s", raw)
 	}
 	front, back := s.Cameras[0], s.Cameras[1]
-	if front.ID != "front" || front.State != "connecting" || front.Path == nil || *front.Path != "demo" || front.LastError != nil {
+	if front.ID != "front" || front.State != "live" || front.Path == nil || *front.Path != "demo" || front.LastError != nil {
 		t.Errorf("front: %+v", front)
 	}
 	if back.ID != "back" || back.State != "unsupported" || back.LastError == nil || back.LastError.Code != "stream_error" {
@@ -102,7 +102,11 @@ func TestStatusFromCameraList(t *testing.T) {
 	}
 	// A new list replaces the old one.
 	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "back", Source: "demo:back"}}})
-	h.eventually(func() bool { s, _ := h.status(); return len(s.Cameras) == 1 && s.Cameras[0].State == "connecting" })
+	// "back" names no clip: listed, but offline with the reason.
+	h.eventually(func() bool {
+		s, _ := h.status()
+		return len(s.Cameras) == 1 && s.Cameras[0].State == "offline" && s.Cameras[0].LastError != nil && s.Cameras[0].LastError.Code == "stream_error"
+	})
 }
 
 func TestCameraRoutesNotYet(t *testing.T) {
