@@ -29,7 +29,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
-| M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
+| M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | planned |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
@@ -493,3 +493,141 @@ Carried from M3 (to M4 unless the review says otherwise):
 - Demo `camera.import` reports Shed (RTSP) as ready.
 - Stale wording: "later milestone" in `src/core/streams.ts` `noStreams`, "no-brand screen" in `scripts/ui-shot.mjs` and `AppIcon.tsx`.
 - Still open from M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.
+
+## M4: Camera view and controls
+
+Goal: open any camera on the Camera view and use every control it has:
+motion detection, notifications, night vision, status light, flip,
+spotlight or floodlight, siren, power and restart (with the confirms from
+mockup 07), pan and tilt on Pan models, and snapshots, from the window, the
+CLI and MCP alike. Camera ids stop carrying the MAC.
+In: the camera control and PTZ commands (`camera.rename`, `camera.on`,
+`camera.off`, `camera.restart`, `camera.motion_detection.set`,
+`camera.notifications.set`, `camera.night_vision.set`,
+`camera.status_light.set`, `camera.flip.set`, `camera.spotlight.set`,
+`camera.floodlight.set`, `camera.siren.start` and `.stop`,
+`camera.ptz.move`, `.goto`, `.home`, `camera.snapshot`), the demo backend
+applying them, Wyze `set_property` and `run_action` with a property map
+built from the M3 capture, camera settings read from `property_list`,
+`streamd` pan and tilt (K-commands over the camera session) and snapshots,
+the Camera view (mockup 02), the wall's tools and tile menu enabled,
+opaque camera ids, an e2e run on the fake, and the M3 carry-overs.
+Out: events and the today strip (M5), Talk, PTZ presets and tracking,
+firmware update, SD card (later), the WebRTC (KVS) path.
+
+Preflight: none. Agents never run a write against a real camera (AGENTS.md):
+every control is built and tested on the demo backend and the fake Wyze, and
+the maintainer checks the real cameras at M4.R. The M3 capture saw only
+`HL_CAM4` and `WYZE_CAKP2JFUS`; controls for other models follow public
+clients and stay hidden where the property map has no evidence.
+
+Done when:
+- `pnpm check` passes; every new command has tests through
+  `engine.execute` on demo, including `bad_params`, `needs_confirm`,
+  `confirmWhen` and `not_supported`, and the Wyze writes are tested against
+  `test/fake-wyze/`.
+- `pnpm dev:demo` and `pnpm dev:fake` open the Camera view from the wall
+  (double-click, `Enter`, the palette, `1`-`9`) with video, the control
+  bar, Controls, Pan and tilt on Pan models, Details and Actions, each
+  disruptive action confirming first (`ui:shot` light and dark).
+- `camera.snapshot` works from the window (saved to the snapshots folder),
+  the CLI (writes a file) and MCP (an image, only with Allow camera images
+  on); nothing else writes a picture to disk.
+- Camera ids no longer contain the MAC; settings saved under the old ids
+  carry over (test).
+- The e2e test opens the Camera view on the fake, changes night vision,
+  pans, restarts with a confirm and takes a snapshot.
+- Manual checks list every control on the maintainer's real cameras.
+
+Parallelism: 3 waves (6, 3, 2, R); critical path M4.6 > M4.8 > M4.11 >
+M4.R (M4.1 and M4.5 also gate M4.7 and M4.8). Hotspots: `src/core/model.ts`, `src/core/demo/backend.ts` (M4.1, then
+M4.8), `src/core/brands/wyze/backend.ts` (M4.2; M4.3 small edits),
+`test/fake-wyze/server.ts` and `fixtures.ts` (M4.2 owns; M4.3 small edits),
+`streamd/api.go` and `src/core/streams/client.ts` (M4.4 and M4.6 each add
+one route and one method), `src/core/commands/index.ts`,
+`src/core/settings.ts` (M4.3, then M4.10),
+`src/renderer/src/features/camera/CameraView.tsx` (M4.5 owns; M4.7 and M4.8
+each add one section), `src/cli/format.ts`,
+`test/ui-shots/shots.ts`, `docs/architecture/commands.md`, `package.json`
+(small edits by anyone).
+
+### M4.1 Camera control commands and the demo ☐
+- after: M3.R
+- docs: architecture/commands.md (camera, effects, confirmation), architecture/backends.md, architecture/data-model.md, architecture/cli-and-mcp.md
+- files: src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/demo/backend.ts, src/core/demo/backend.test.ts, src/core/demo/fixtures.ts, src/core/demo/scenario.ts, src/core/model.ts, src/cli/format.ts, docs/architecture/commands.md
+- scope: Add `camera.rename`, `camera.on`, `camera.off`, `camera.restart`, `camera.motion_detection.set`, `camera.notifications.set`, `camera.night_vision.set`, `camera.status_light.set`, `camera.flip.set`, `camera.spotlight.set`, `camera.floodlight.set`, `camera.siren.start` and `camera.siren.stop` as the catalogue says (effects, `needs`, `confirmMessage`, `confirmWhen` for motion detection and notifications off, `invalidates`), each calling the backend's `setProperty` or `runAction`. The demo applies every write to its fixtures (restart passes through `reconnecting`, off shows Camera off, the siren stops itself after 30 s on the demo clock) and keeps one camera per scenario that lacks each capability. `Camera.settings` gains `spotlight` and `floodlight`.
+- done when: tests through `engine.execute` on demo cover each command's success, `bad_params`, `needs_confirm` (and `confirmWhen` only when turning off), `not_supported` and the demo state after the write; `cam-ui --demo run camera.night_vision.set` and `camera.off --confirm` work from the CLI with the format tested.
+
+### M4.2 Wyze writes and camera settings ☐
+- after: M3.R
+- docs: wyze-api/endpoints.md (property ids, actions, the capture notes), architecture/wyze-client.md, architecture/brands.md, wyze-api/captures.md
+- files: src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md, docs/wyze-api/endpoints.md
+- scope: The Wyze backend's `setProperty` (`set_property`, `pid` and `pvalue`) and `runAction` (`run_action`: power, restart, siren, spotlight, floodlight), writes never retried. A property map per model from public clients checked against the M3 capture (`test/fixtures/wyze/`): a capability is granted only where the capture or a named public client shows the property for that model, so nothing is guessed silently. `cameras()` fills `Camera.settings` from `get_device_Info`'s `property_list` (one request per camera, inside the limiter, cached as `sources()` caches keys). The fake applies `set_property` and `run_action` to its state and answers the envelope and error codes M3 uses.
+- done when: tests against the fake cover each property and action per model, a refused write mapping to `brand_error`, no retry on any write, settings read back after a write, and no capability granted without a map entry; endpoints.md rows for `set_property` and `run_action` say "not captured (writes are never run by agents)" with the public sources named.
+
+### M4.3 Opaque camera ids ☐
+- after: M3.R
+- docs: architecture/data-model.md (ids), architecture/security.md, reviews/M3.md (question 2)
+- files: src/core/brands/wyze/cameras.ts, src/core/brands/wyze/cameras.test.ts, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, src/core/settings.ts, src/core/settings.test.ts, docs/architecture/data-model.md, docs/architecture/security.md
+- scope: Wyze camera ids become `wyze:<10 hex chars>`, a stable keyed hash of the MAC (the key is per install, kept in the brand's secrets), so ids in settings, results, the audit log and `streamd` logs no longer reveal the MAC; the MAC stays in the secrets section. Settings and wall order saved under `wyze:<MAC>` move to the new id once, on the first camera list after the upgrade. Demo ids are unchanged.
+- done when: tests show the id is stable across restarts, differs from the MAC and from another install's, never contains it, and that saved quality, path, name, group and order follow a camera from the old id to the new one; a scan of `camera.*` and `stream.status` results finds no MAC.
+
+### M4.4 Snapshots ☐
+- after: M3.R
+- docs: architecture/stream-server.md (snapshot), architecture/security.md (images), open-questions.md (3), architecture/cli-and-mcp.md
+- files: streamd/snapshot.go, streamd/snapshot_test.go, streamd/api.go, src/core/streams/client.ts, src/core/streams/client.test.ts, src/core/commands/snapshot.ts, src/core/commands/snapshot.test.ts, src/cli/format.ts, docs/architecture/stream-server.md, docs/open-questions.md
+- scope: `camera.snapshot` (`query`, `sensitive: "image"`, needs `snapshot`) as open question 3's answer at plan approval decides. Recommended: `streamd` keeps each live camera's latest H.264 keyframe and `GET /cameras/{id}/snapshot` returns it as JPEG through a decoder that needs no new binary, or, if none is good enough, the window grabs the frame from its `<video>` and the CLI and MCP fall back to the brand's latest thumbnail (marked `source: "thumbnail"` with its age). The window saves to the snapshots folder; the CLI writes a file; MCP returns an image only with Allow camera images on. No picture is cached on disk.
+- done when: tests take a snapshot of a demo camera on each surface, MCP refuses it with images off, the audit records the call and never the image, and no file appears outside the chosen folder.
+
+### M4.5 Camera view ☐
+- after: M3.R
+- docs: ux/pages/camera.md, mockups/02-camera.html, ux/overview.md (routes), design/design-system.md
+- files: src/renderer/src/features/camera/CameraView.tsx, src/renderer/src/features/camera/VideoPane.tsx, src/renderer/src/features/camera/ControlBar.tsx, src/renderer/src/features/camera/DetailsSection.tsx, src/renderer/src/features/camera/CameraSwitcher.tsx, src/renderer/src/features/camera/camera.test.ts, src/renderer/src/app/router.tsx, src/renderer/src/app/routes.ts, test/ui-shots/shots.ts
+- scope: Route `#/camera/:id` in place of the Coming soon page: crumbs with the camera switcher, subtitle, Prev and Next (`[` and `]`), the video at the largest 16:9 size reusing the wall's `useWebRtc` player at HD, the control bar (state and latency, Mute and volume, Quality, Snapshot disabled until M4.4 lands, Full screen), the 340px panel shell with the Details section from `camera.get` and `stream.status`, and the Camera off and Not supported states. Controls, Pan and tilt and Actions are empty sections that M4.7 and M4.8 fill.
+- done when: component tests cover the route, the switcher, Prev and Next, each state and Details; `ui:shot` of the view in light and dark on demo, and at 1000px width with the panel under the video.
+
+### M4.6 Pan and tilt in streamd ☐
+- after: M3.R
+- docs: architecture/stream-server.md (ptz, Wyze paths), open-questions.md (4), m0-proof-of-concept.md
+- files: streamd/ptz.go, streamd/ptz_test.go, streamd/api.go, streamd/wyze.go, streamd/demo.go, streamd/PATCHES.md, src/core/streams/client.ts, src/core/streams/client.test.ts, docs/architecture/stream-server.md, docs/open-questions.md
+- scope: `POST /cameras/{id}/ptz` (`direction` with `steps`, `pan` and `tilt`, or `home`) sent as K-commands over the camera's TUTK session from go2rtc's `pkg/wyze` (read go2rtc's MIT code and the Pan v3 fix; a needed patch is a `replace` to a fork listed in PATCHES.md). Demo cameras with `ptz` move a virtual position reported in `/status`. Other sources answer 501. The stream client gets `ptz()`. Answer open question 4 as far as the code shows.
+- done when: Go tests send each request shape to a stub camera session and see the right K-command bytes, demo moves and reports position, a non-Pan or unknown camera answers 501, and nothing about the camera reaches the logs; a MANUAL line covers a real Pan camera.
+
+### M4.7 Controls and Actions on the Camera view ☐
+- after: M4.1, M4.5
+- docs: ux/pages/camera.md (Panel), mockups/02-camera.html, mockups/07-confirms.html, design/design-system.md
+- files: src/renderer/src/features/camera/ControlsSection.tsx, src/renderer/src/features/camera/ActionsSection.tsx, src/renderer/src/features/camera/controls.test.ts, src/renderer/src/features/camera/CameraView.tsx, test/ui-shots/shots.ts
+- scope: The Controls section (switch rows for Motion detection, Notifications, Status light, Flip; Night vision dropdown; Spotlight or Floodlight switch) and the Actions section (Sound siren…, Restart camera…, Turn off camera…, apart from the rest with the Disruptive label), only for capabilities the camera has, through the existing confirm dialog for `needs_confirm`, with optimistic state and rollback on error. Camera off dims Controls with the reason and shows **Turn on camera** in the video box.
+- done when: component tests on demo cover each control, the confirm for each disruptive action and for motion detection and notifications off, a failed write rolling back, hidden controls for a camera without them, and Turn on; `ui:shot` of the panel and of each confirm, light and dark.
+
+### M4.8 Pan and tilt commands and controls ☐
+- after: M4.1, M4.5, M4.6
+- docs: architecture/commands.md (ptz), ux/pages/camera.md (Pan and tilt), mockups/02-camera.html
+- files: src/core/commands/ptz.ts, src/core/commands/ptz.test.ts, src/core/demo/backend.ts, src/renderer/src/features/camera/PtzSection.tsx, src/renderer/src/features/camera/usePtz.ts, src/renderer/src/features/camera/ptz.test.ts, src/renderer/src/features/camera/CameraView.tsx
+- scope: `camera.ptz.move`, `camera.ptz.goto` and `camera.ptz.home` (write, needs `ptz`) through `ctx.streams.ptz`. The Pan and tilt section: a round D-pad with Home that repeats while held, arrow keys and a drag on the video with a faint crosshair, rate limited to the camera's step pace.
+- done when: tests through `engine.execute` on demo for each command (`bad_params`, `not_supported`, `camera_offline`); component tests for the D-pad repeat, keys and drag; `ui:shot` of the section.
+
+### M4.9 Wall tools and tile menu ☐
+- after: M4.1, M4.4
+- docs: ux/pages/wall.md (tools, tile menu), mockups/01-wall.html
+- files: src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/WallTools.tsx, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/tileMenu.test.ts, docs/ux/pages/wall.md
+- scope: Enable what M2 and M3 left disabled: Snapshot on the tile menu and tools, Turn on camera on a Camera off tile, Spotlight on tiles whose camera has one, and Restart camera… in the tile menu with its confirm. Remove the "comes in a later milestone" tooltips they replace.
+- done when: tests on demo cover each item, its confirm and its hidden or disabled state without the capability; no "later milestone" tooltip is left on the wall for a built command; `ui:shot` of the tile menu.
+
+### M4.10 M3 carry-overs ☐
+- after: M4.3, M4.4, M4.8
+- docs: reviews/M3.md (open items), architecture/stream-server.md
+- files: src/core/settings.ts, src/core/settings.test.ts, src/core/session.ts, src/core/session.test.ts, src/core/streams.ts, src/core/demo/backend.ts, streamd/status.go, streamd/status_test.go, src/core/streams/client.test.ts, scripts/ui-shot.mjs, src/renderer/src/components/cam/AppIcon.tsx
+- scope: Settings re-read when the file changes, so the window sees what the CLI saved. A supported camera with missing connection details reports its own state ("Missing connection details") instead of `connecting`. `streamd` stops calling a camera `live` when its video stops but audio keeps coming. Harden `client.test.ts`'s `GET /status` count (failed once on Windows). Demo `camera.import` reports Shed by its real path. Fix the stale "later milestone" and "no-brand screen" wording. (It runs after M4.8 for `demo/backend.ts` and after M4.4 for `client.test.ts`.)
+- done when: a test saves a setting from the CLI engine and the window engine sees it; tests for the missing-details state and the video-stopped case; `client.test.ts` passes 20 runs in a row; the wording grep is clean.
+
+### M4.11 Camera view end to end on the fake ☐
+- after: M4.2, M4.7, M4.8, M4.9
+- docs: testing.md (main and streamd together)
+- files: test/e2e/camera-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
+- scope: Extend the e2e harness's `--fake` run: sign in, open a camera from the wall, change night vision and see the fake's property change, pan a Pan camera, restart with the confirm and see the tile come back, take a snapshot into a temp folder. Runs in `pnpm test:e2e`.
+- done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when a control, the confirm or the snapshot breaks.
+
+### M4.R Review ☐
+- owner: maintainer
+- after: M4.1, M4.2, M4.3, M4.4, M4.5, M4.6, M4.7, M4.8, M4.9, M4.10, M4.11
