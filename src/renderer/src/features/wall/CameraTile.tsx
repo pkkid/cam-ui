@@ -1,29 +1,38 @@
 /**
  * One wall tile (docs/ux/pages/wall.md, Tile; design-system.md, Video tiles):
- * the picture (PlaceholderVideo until M2's <video>), or the state in its
+ * the live picture (CameraVideo over `useWebRtc`), or the state in its
  * place (TileState), with chips on the one `videoChip` surface:
  *
  * - bottom left, the name chip: status dot then the name, plus "Motion" in
  *   the warning colour for 30s after an event;
- * - top left on hover, the stream badge ("HD · LAN");
- * - top right on hover and focus, the tools: Mute, Snapshot and Spotlight
- *   (each only when the camera can, and disabled until there is video and
- *   writes), then Open.
+ * - top left on hover, the stream badge ("HD · LAN"), unless Settings hides it;
+ * - top right on hover and focus, the tools: Mute or unmute, Snapshot and
+ *   Spotlight (each only when the camera can, and disabled until their
+ *   commands land), then Open.
+ *
+ * The tile streams while its camera is live, it is in view and the window
+ * has not been hidden for 30s (`streamWanted`); a stopped tile keeps its
+ * last frame. Connecting and Reconnecting follow the real connection. With
+ * no saved quality, the tile asks the stream server for the quality its
+ * width calls for (`qualityFor`), without saving it.
  *
  * The tile is focusable; Enter or a double-click opens Camera, right-click
- * opens the tile menu, and dragging it onto another tile swaps them. Hover
+ * opens the tile menu, M mutes or unmutes, and dragging it onto another tile swaps them. Hover
  * never changes the border; focus and a drop target show the ring outside it.
  */
-import { Camera, Lightbulb, Maximize2, VolumeX } from "lucide-react";
-import { type CSSProperties, type DragEvent, type KeyboardEvent, useState } from "react";
+import { Camera, Lightbulb, Maximize2, Volume2, VolumeX } from "lucide-react";
+import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { execute } from "~/app/useCommand";
 import { StatusDot, cameraStatus } from "~/components/ui/status";
 import { VideoChip, VideoChipButton } from "~/components/ui/video-chip";
 import { cn } from "~/lib/utils";
-import type { CameraView, StreamStatus } from "../../../../core/model";
+import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
+import { CameraVideo } from "./CameraVideo";
 import { streamBadge, type TileLook } from "./cameraState";
-import { PlaceholderVideo } from "./PlaceholderVideo";
 import { TileState } from "./TileState";
+import { playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
+import type { WallSettings } from "./useWallPrefs";
 
 /** The drag payload type: a camera id. */
 export const DRAG_TYPE = "application/x-cam-ui-camera";
@@ -47,19 +56,43 @@ type Props = {
   turnOnTitle?: string;
   /** Another tile was dropped on this one. */
   onSwap: (fromId: string) => void;
+  /** Settings' Wall options (names, badge, small-tile quality, background streams). */
+  wall: WallSettings;
+  /** The camera's saved quality (`stream.quality.set`), if any. */
+  savedQuality: Quality | undefined;
+  muted: boolean;
+  onToggleMute: () => void;
+  /** Bumped by Reconnect: starts a fresh connection. */
+  epoch: number;
 };
 
-export function CameraTile({ camera, stream, look, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap }: Props) {
+/** Waits this long after a resize before switching quality. */
+const QUALITY_SETTLE_MS = 800;
+
+export function CameraTile(props: Props) {
+  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch } = props;
   const [dropping, setDropping] = useState(false);
-  const status = cameraStatus(look.look);
-  const badge = streamBadge(stream);
   const can = (c: string) => camera.capabilities.includes(c as CameraView["capabilities"][number]);
+
+  const tile = useRef<HTMLDivElement>(null);
+  const inView = useInView(tile);
+  const hidden = useHiddenTooLong(wall.keepStreams);
+  const playable = props.look.picture === "live";
+  const keepFrame = useRef<(() => void) | null>(null);
+  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame);
+  const look = withConnection(props.look, rtc.state, camera.displayName);
+  const status = cameraStatus(look.look);
+  const badge = wall.showBadge ? streamBadge(stream) : null;
+  useTileQuality(camera, stream, width, savedQuality, wall.smallQuality, rtc.state === "live");
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
       e.preventDefault();
       onOpen();
+    } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey && look.picture === "live") {
+      e.preventDefault();
+      onToggleMute();
     }
   };
   const onDragStart = (e: DragEvent<HTMLDivElement>) => {
@@ -83,11 +116,13 @@ export function CameraTile({ camera, stream, look, index, width, height, fill, s
 
   return (
     <div
+      ref={tile}
       role="button"
       tabIndex={0}
       aria-label={look.label}
       data-camera={camera.id}
       data-state={look.look}
+      data-rtc={rtc.state}
       draggable
       onDoubleClick={onOpen}
       onKeyDown={onKeyDown}
@@ -103,7 +138,9 @@ export function CameraTile({ camera, stream, look, index, width, height, fill, s
         dropping && "ring-2 ring-ring ring-offset-2 ring-offset-background",
       )}
     >
-      {look.picture !== "none" && <PlaceholderVideo camera={camera} fit={fill ? "contain" : "cover"} dim={look.picture === "dim"} index={index} />}
+      {look.picture !== "none" && (
+        <CameraVideo camera={camera} stream={rtc.stream} rtc={rtc.state} muted={muted} fit={fill ? "contain" : "cover"} dim={look.picture === "dim"} index={index} keepFrame={keepFrame} />
+      )}
       <TileState look={look} width={width} onRetry={onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
 
       {badge && (
@@ -113,8 +150,8 @@ export function CameraTile({ camera, stream, look, index, width, height, fill, s
       )}
 
       <div className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100">
-        <VideoChipButton aria-label="Unmute" title={`Unmute (M), audio ${LATER}`} disabled>
-          <VolumeX />
+        <VideoChipButton aria-label={muted ? "Unmute" : "Mute"} aria-pressed={!muted} title={muted ? "Unmute (M)" : "Mute (M)"} onClick={onToggleMute} disabled={look.picture !== "live"}>
+          {muted ? <VolumeX /> : <Volume2 />}
         </VideoChipButton>
         {can("snapshot") && (
           <VideoChipButton aria-label="Snapshot" title={`Snapshot (S), ${LATER}`} disabled>
@@ -131,11 +168,29 @@ export function CameraTile({ camera, stream, look, index, width, height, fill, s
         </VideoChipButton>
       </div>
 
-      <VideoChip className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-20px)]">
-        {status.dot && <StatusDot tone={status.tone} />}
-        <span className="truncate">{camera.displayName}</span>
-        {look.motion && <span className="font-medium text-warning">Motion</span>}
-      </VideoChip>
+      {(wall.showNames || look.motion) && (
+        <VideoChip className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-20px)]">
+          {status.dot && <StatusDot tone={status.tone} />}
+          {wall.showNames && <span className="truncate">{camera.displayName}</span>}
+          {look.motion && <span className="font-medium text-warning">Motion</span>}
+        </VideoChip>
+      )}
     </div>
   );
+}
+
+/**
+ * With no saved quality, asks the stream server for the quality the tile's
+ * width calls for once the stream plays at another one, without saving it
+ * (`stream.quality.set` with `save: false`). Waits for resizes to settle.
+ */
+function useTileQuality(camera: CameraView, stream: StreamStatus | undefined, width: number, saved: Quality | undefined, small: Quality, playing: boolean): void {
+  const want = qualityFor(width, saved, small);
+  const current = stream?.state === "live" ? playingQuality(stream.height) : null;
+  const switchable = !saved && playing && width > 0 && camera.capabilities.includes("quality");
+  useEffect(() => {
+    if (!switchable || current === null || current === want) return;
+    const t = setTimeout(() => void execute("stream.quality.set", { camera: camera.id, quality: want, save: false }), QUALITY_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [switchable, current, want, camera.id]);
 }

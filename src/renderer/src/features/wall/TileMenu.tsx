@@ -8,7 +8,7 @@
  * shared menu items (components/ui/menu.tsx), so it looks like every menu.
  */
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { Camera, Check, EyeOff, Layers, Maximize2, RotateCw, Settings, VolumeX } from "lucide-react";
+import { Camera, Check, EyeOff, Layers, Maximize2, RotateCw, Settings, Volume2, VolumeX } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
@@ -30,10 +30,13 @@ export type TileMenuProps = {
   reconnectBlocked: string | null;
   onSnapshot?: () => void;
   onReconnect?: () => void;
+  /** Whether the tile's audio is muted, and the toggle (undefined while there is no video). */
+  muted: boolean;
+  onToggleMute?: () => void;
   children: ReactNode;
 };
 
-export function TileMenu({ camera, groups, onOpen, onHide, onMoveToGroup, onEditGroups, snapshotBlocked, reconnectBlocked, onSnapshot, onReconnect, children }: TileMenuProps) {
+export function TileMenu({ camera, groups, onOpen, onHide, onMoveToGroup, onEditGroups, snapshotBlocked, reconnectBlocked, onSnapshot, onReconnect, muted, onToggleMute, children }: TileMenuProps) {
   return (
     <ContextMenu.Root>
       {/* `contents`: the tile itself stays the grid item; the trigger only listens for the right click. */}
@@ -55,9 +58,9 @@ export function TileMenu({ camera, groups, onOpen, onHide, onMoveToGroup, onEdit
               <RotateCw />
               Reconnect
             </MenuItem>
-            <MenuItem disabled title="Audio comes with live video in a later milestone">
-              <VolumeX />
-              Unmute
+            <MenuItem onClick={onToggleMute} disabled={!onToggleMute} title={onToggleMute ? undefined : "No video playing"}>
+              {muted ? <VolumeX /> : <Volume2 />}
+              {muted ? "Unmute" : "Mute"}
             </MenuItem>
             <MenuSeparator />
             <MenuItem onClick={onHide}>
