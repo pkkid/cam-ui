@@ -297,6 +297,9 @@ export class WyzeClient {
         continue;
       }
 
+      // An answer that comes back after a sign-out or a new sign-in belongs to a session that is gone.
+      if (this.session !== session) throw notSignedIn(MESSAGES.sessionEnded);
+
       const env = asObject(answer.json) as Envelope | null;
       const code = env ? codeOf(env.code) : null;
 

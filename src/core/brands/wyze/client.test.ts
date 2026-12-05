@@ -294,6 +294,24 @@ describe("token refresh", () => {
     expect(c.tokenLog.at(-1)).toEqual(fresh);
   });
 
+  it("an answer that arrives after logout is not returned", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const delayed: typeof fetch = async (input, init) => {
+      const res = await globalThis.fetch(input, init);
+      if (String(input).endsWith(PATHS.objectList)) await gate;
+      return res;
+    };
+    const c = await signedIn({ fetch: delayed });
+    const pending = list(c);
+    while (wyze.count(PATHS.objectList) === 0) await new Promise((r) => setTimeout(r, 2));
+    await c.logout();
+    release();
+    expect(await failure(pending)).toMatchObject({ code: "not_signed_in", message: MESSAGES.sessionEnded });
+  });
+
   it("logout forgets the tokens", async () => {
     const c = await signedIn();
     await c.logout();
