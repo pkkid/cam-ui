@@ -12,9 +12,9 @@ import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { CameraStatus } from "~/components/ui/status";
 import type { ExecuteResult } from "../../../../core/errors";
-import { DEMO_IDS } from "../../../../core/demo/fixtures";
-import { SCENE_IDS, type SceneId, sceneDataUrl } from "../../../../core/demo/scenes";
+import { sceneDataUrl } from "../../../../core/demo/scenes";
 import type { CameraView } from "../../../../core/model";
+import { sceneFor } from "~/features/wall/PlaceholderVideo";
 import { cn } from "~/lib/utils";
 import { EffectTag, Keys } from "./PaletteResults";
 import { type EntityOptions, ParamsForm } from "./ParamsForm";
@@ -229,25 +229,16 @@ function CommandPreview({ item, fields, values, chosen, onValuesChange, errors, 
   );
 }
 
-/** Demo cameras in fixture order match the scenes in order; any other camera gets one from its id. */
-const DEMO_SCENE = new Map<string, SceneId>(Object.values(DEMO_IDS).map((id, i) => [id, SCENE_IDS[i % SCENE_IDS.length] as SceneId]));
-
-/** The placeholder picture for a camera until real snapshots arrive (M2): its demo scene. */
-export function sceneFor(camera: Pick<CameraView, "id">): SceneId {
-  const demo = DEMO_SCENE.get(camera.id);
-  if (demo) return demo;
-  let h = 0;
-  for (const ch of camera.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return SCENE_IDS[h % SCENE_IDS.length] as SceneId;
-}
-
 const scenes = new Map<string, string>();
-/** Scene pictures are built once per camera and kept in memory, never per keystroke. */
+/**
+ * The camera's picture until snapshots arrive: the wall's placeholder scene (wall/PlaceholderVideo), still.
+ * Built once per camera and kept in memory, never per keystroke.
+ */
 function scenePicture(camera: CameraView): string {
   const key = `${camera.id}|${camera.settings.nightVision === "on" ? "n" : "d"}`;
   let url = scenes.get(key);
   if (!url) {
-    url = sceneDataUrl(sceneFor(camera), { night: camera.settings.nightVision === "on", label: camera.displayName });
+    url = sceneDataUrl(sceneFor(camera.id), { night: camera.settings.nightVision === "on", label: camera.displayName });
     scenes.set(key, url);
   }
   return url;
