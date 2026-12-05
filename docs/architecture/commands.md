@@ -226,6 +226,7 @@ Params are a union on `brand`: each brand's fields come from its
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
+| `app.info` | query | | Version, Electron version, OS and architecture, and demo or not, for Settings, About. Never a path or secret | v1 |
 | `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params` | v1 |
 | `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |
 | `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |
