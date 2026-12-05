@@ -65,7 +65,7 @@ never change, and never look.
 `pnpm test:e2e` runs `test/e2e/streamd-smoke.test.ts`, about 45 seconds,
 so it is not part of `pnpm check`; run it when a change touches main, the
 stream commands, `streamd/` or the wall player. It needs Go and runs on
-Linux and macOS.
+Linux (on macOS closing the last window does not quit the app).
 
 `scripts/e2e-smoke.mjs` is the check itself (`--help` lists its options).
 It builds `out/` and `resources/bin/cam-ui-streamd` when they are stale,

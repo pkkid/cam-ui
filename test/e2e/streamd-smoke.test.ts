@@ -6,8 +6,8 @@
  * pictures (clips cut down to their SPS and PPS).
  *
  * Slow (three app starts) and needs Go and a built app, so it runs only as
- * `pnpm test:e2e`, never in `pnpm test` or `pnpm check`. Linux and macOS
- * (the frameless stand-in is a shell script).
+ * `pnpm test:e2e`, never in `pnpm test` or `pnpm check`.
+ * Linux only: on macOS closing the window does not quit the app.
  */
 
 import { spawn } from "node:child_process";
@@ -23,7 +23,7 @@ const STREAMD = join(ROOT, "resources/bin/cam-ui-streamd");
 /** Only under `pnpm test:e2e` (or CAM_UI_E2E=1); plain `pnpm test` skips this file. */
 const enabled = process.env.npm_lifecycle_event === "test:e2e" || process.env.CAM_UI_E2E === "1";
 
-type Result = { ok: boolean; frames?: number; via?: string; streamd?: number[]; streamdExited?: boolean | null; problems: string[] };
+type Result = { ok: boolean; frames?: number; via?: string; connected?: boolean; streamd?: number[]; streamdExited?: boolean | null; problems: string[] };
 
 /** Runs the smoke script and returns its JSON result line and exit code. */
 function smoke(args: string[]): Promise<{ code: number | null; result: Result; output: string }> {
@@ -69,7 +69,7 @@ function parameterSetsOnly(clip: Buffer): Buffer {
   throw new Error("clip has no slice");
 }
 
-describe.skipIf(!enabled)("app and streamd together", () => {
+describe.skipIf(!enabled || process.platform !== "linux")("app and streamd together", () => {
   let scratch: string;
 
   beforeAll(() => {
@@ -79,7 +79,7 @@ describe.skipIf(!enabled)("app and streamd together", () => {
 
   it("plays decoded frames on the wall and stops streamd on quit", async () => {
     // Builds out/ and the binary when they are stale.
-    const { code, result, output } = await smoke(["--frames", "10"]);
+    const { code, result, output } = await smoke([]);
     expect(result.problems, output).toEqual([]);
     expect(code).toBe(0);
     expect(result.frames).toBeGreaterThanOrEqual(10);
@@ -109,8 +109,9 @@ describe.skipIf(!enabled)("app and streamd together", () => {
     chmodSync(bin, 0o755);
     const { code, result } = await smoke(["--root", root, "--timeout", "5000"]);
     expect(code).toBe(1);
-    // streamd ran and went live (stream.connect answered), and still nothing decoded.
+    // streamd ran, went live and the player connected, and still nothing decoded.
     expect(result.streamd?.length).toBeGreaterThan(0);
+    expect(result.connected).toBe(true);
     expect(result.frames ?? 0).toBe(0);
     expect(result.problems.join("\n")).toMatch(/decoded 0 frame/);
     expect(result.problems.join("\n")).not.toMatch(/stream\.connect|no camera is live/);

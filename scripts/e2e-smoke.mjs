@@ -15,8 +15,8 @@
  *   --build | --no-build
  *                      force or skip building out/ and resources/bin/ (default: build out/ when
  *                      src/ is newer, and streamd when it is missing). Only for the default root.
- *   --frames <n>       decoded frames required (default 10)
- *   --timeout <ms>     how long to wait for them (default 15000)
+ *   --timeout <ms>     how long to wait for FRAMES decoded frames once a player is connected
+ *                      (default 15000)
  *   --json             print one JSON result line at the end
  *
  * Frames are read the way a person would see them: from the wall's tile
@@ -41,6 +41,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const FRAMES = 10;
 const STREAMD = process.platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd";
 
 function log(msg) {
@@ -50,7 +51,7 @@ function log(msg) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function parseArgs(argv) {
-  const opts = { root: repo, frames: 10, timeout: 15_000 };
+  const opts = { root: repo, timeout: 15_000 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--build") opts.build = true;
@@ -58,10 +59,10 @@ function parseArgs(argv) {
     else if (arg === "--json") opts.json = true;
     else if (arg === "--help") opts.help = true;
     else if (arg === "--root") opts.root = resolve(argv[++i]);
-    else if (arg === "--frames") opts.frames = Number(argv[++i]);
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
     else throw new Error(`Unknown option ${arg}`);
   }
+  if (!(opts.timeout > 0)) throw new Error("--timeout must be a positive number of ms");
   return opts;
 }
 
@@ -251,7 +252,6 @@ function alive(pid) {
 const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const decoded = (v) => v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
-  const deadline = Date.now() + timeout;
   // Give the wall a moment to mount its players.
   let tiles = [];
   for (let t = Date.now() + 3000; Date.now() < t; await sleep(100)) {
@@ -259,6 +259,7 @@ const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
     if (tiles.length) break;
   }
   if (tiles.length) {
+    const deadline = Date.now() + timeout;
     let best = 0;
     while (Date.now() < deadline) {
       best = Math.max(0, ...tiles.map(decoded));
@@ -298,13 +299,16 @@ const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
     const res = await window.cam.execute("stream.connect", { camera, offer: pc.localDescription.sdp });
     if (!res.ok) return { via: "peer", camera, error: "stream.connect: " + JSON.stringify(res.error) };
     await pc.setRemoteDescription({ type: "answer", sdp: res.result.answer });
+    // The frame wait starts once signaling is done, so slow signaling cannot eat it.
+    const deadline = Date.now() + timeout;
     let frames = 0;
     while (Date.now() < deadline) {
       frames = decoded(video);
       if (frames >= want) break;
       await sleep(200);
     }
-    return { via: "peer", camera, frames, ice: pc.iceConnectionState, width: video.videoWidth };
+    const ice = pc.iceConnectionState;
+    return { via: "peer", camera, frames, ice, connected: ice === "connected" || ice === "completed", width: video.videoWidth };
   } finally {
     pc.close();
     video.remove();
@@ -340,7 +344,7 @@ async function main() {
     await waitForApp(session);
     // The wall is the start route; make sure of it.
     await evaluate(session, `location.hash = "#/"`);
-    const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: opts.frames, timeout: opts.timeout })})`);
+    const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: FRAMES, timeout: opts.timeout })})`);
     Object.assign(result, seen);
     log(`frames: ${JSON.stringify(seen)}`);
     result.streamd = streamdPids(app.child.pid);
@@ -351,6 +355,7 @@ async function main() {
     const quit = await Promise.race([app.exited, sleep(10_000).then(() => null)]);
     if (!quit) throw new Error("The app did not quit within 10s of closing its window");
     log(`app exited (${quit.signal ?? quit.code})`);
+    result.appExit = quit;
     const deadline = Date.now() + 5_000;
     while (result.streamd.some(alive) && Date.now() < deadline) await sleep(100);
     result.streamdExited = !result.streamd.some(alive);
@@ -363,7 +368,8 @@ async function main() {
   const problems = [];
   if (result.error) problems.push(result.error);
   if (!result.streamd.length) problems.push("no cam-ui-streamd process was running under the app");
-  if (result.frames < opts.frames) problems.push(`decoded ${result.frames} frame(s), wanted ${opts.frames}`);
+  if (result.frames < FRAMES) problems.push(`decoded ${result.frames} frame(s), wanted ${FRAMES}`);
+  if (result.appExit && (result.appExit.code !== 0 || result.appExit.signal)) problems.push(`the app exited with ${result.appExit.signal ?? result.appExit.code}, not 0`);
   if (result.streamd.length && !result.streamdExited) problems.push("cam-ui-streamd was still running 5s after the app quit");
   result.ok = problems.length === 0;
   result.problems = problems;
