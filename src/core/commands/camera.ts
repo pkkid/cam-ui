@@ -1,14 +1,15 @@
 /**
  * camera: the cameras every signed-in brand lists, with the app's local
  * choices (local name, wall order, group, hidden) and their stream state.
- * M1 has the reads, M3 `camera.import`; the writes (rename, power, night
- * vision, ...) land in M4.
+ * M1 has the reads, M3 `camera.import`, M4 the controls (rename, power,
+ * restart, the settings, lights and siren), each through the backend's
+ * `setProperty` or `runAction`.
  * See docs/architecture/commands.md#camera.
  */
 
 import { z } from "zod";
 import { CommandError } from "../errors";
-import type { AppSettings, BrandId, Camera, CameraId, CameraState, CameraView, StreamStatus } from "../model";
+import type { AppSettings, BrandId, Camera, CameraAction, CameraChange, CameraId, CameraProperty, Capability, CameraState, CameraView, StreamStatus } from "../model";
 import { POLL } from "../poll";
 import { type AnyCommand, type CommandContext, cameraParam, defineCommand } from "../spec";
 
@@ -73,6 +74,79 @@ function importSummary(cameras: ImportedCamera[]): string {
   const unsupported = cameras.length - ready;
   const parts = [`${ready} ready`, ...(unsupported ? [`${unsupported} not ready`] : [])];
   return `Imported ${cameras.length} camera${cameras.length === 1 ? "" : "s"}: ${parts.join(", ")}.`;
+}
+
+/** The camera a camera-scoped command resolved to. */
+const target = async (ctx: CommandContext, ref: string): Promise<Camera> => ctx.camera ?? (await ctx.resolve(ref));
+
+/** The name people know the camera by: the local name when set, else the brand's. */
+async function nameOf(ctx: CommandContext, camera: Camera): Promise<string> {
+  return (await ctx.settings.get()).cameras[camera.id]?.name ?? camera.name;
+}
+
+const unsupported = (camera: Camera) => new CommandError("not_supported", `${camera.name} does not support this.`);
+
+/** Writes one setting through the camera's backend. */
+async function setProperty(ctx: CommandContext, camera: Camera, prop: CameraProperty, value: unknown): Promise<void> {
+  const backend = await ctx.backendFor(camera.id);
+  if (!backend.setProperty) throw unsupported(camera);
+  await backend.setProperty(camera.id, prop, value);
+}
+
+/** Runs one action through the camera's backend. */
+async function runAction(ctx: CommandContext, camera: Camera, action: CameraAction): Promise<void> {
+  const backend = await ctx.backendFor(camera.id);
+  if (!backend.runAction) throw unsupported(camera);
+  await backend.runAction(camera.id, action);
+}
+
+/** A camera name's length limit, as the demo and Wyze accept. */
+const NAME_MAX = 64;
+
+const onOff = (v: boolean) => (v ? "on" : "off");
+
+type Toggle = {
+  id: string;
+  label: string;
+  description: string;
+  icon: string;
+  prop: CameraProperty;
+  needs: Capability;
+  /** The param name and the `Camera.settings` field. */
+  param: "enabled" | "flipped" | "on";
+  setting: string;
+  paramHelp: string;
+  /** "Motion detection on for Driveway." */
+  message(value: boolean, name: string): string;
+  /** confirmWhen: the needs_confirm message when this run turns it off. */
+  offWarning?(name: string): string;
+};
+
+/** A setting that is on or off: a write through `setProperty`. */
+function toggle(t: Toggle): AnyCommand {
+  const params: z.ZodObject = z.object({ camera: cameraParam, [t.param]: z.boolean().describe(t.paramHelp) });
+  type P = Record<string, unknown>;
+  const camOf = (ctx: CommandContext, p: P) => target(ctx, String(p.camera));
+  const valueOf = (p: P) => p[t.param] === true;
+  const offWarning = t.offWarning;
+  return defineCommand({
+    id: t.id,
+    label: t.label,
+    description: t.description,
+    icon: t.icon,
+    params,
+    effect: "write",
+    needs: t.needs,
+    invalidates: ["cameras"],
+    ...(offWarning ? { confirmWhen: async (ctx: CommandContext, p: P) => (valueOf(p) ? null : offWarning(await nameOf(ctx, await camOf(ctx, p)))) } : {}),
+    run: async (ctx, p: P): Promise<CameraChange> => {
+      const camera = await camOf(ctx, p);
+      const value = valueOf(p);
+      await setProperty(ctx, camera, t.prop, value);
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: t.setting, value, message: t.message(value, name) };
+    },
+  });
 }
 
 export const commands: AnyCommand[] = [
@@ -159,6 +233,212 @@ export const commands: AnyCommand[] = [
       out.sort((a, b) => a.name.localeCompare(b.name) || a.camera.localeCompare(b.camera));
       const message = importSummary(out) + errors.map((e) => ` ${e.message}`).join("");
       return { cameras: out, errors, message };
+    },
+  }),
+  defineCommand({
+    id: "camera.rename",
+    label: "Rename camera",
+    description:
+      "Renames a camera in the brand's account, so the brand's own app shows the new name too. A local name from app.cameras.set still wins on this computer.",
+    icon: "pencil",
+    params: z.object({ camera: cameraParam, name: z.string().trim().min(1).max(NAME_MAX).describe(`The new name, 1 to ${NAME_MAX} characters.`) }),
+    effect: "write",
+    needs: "rename",
+    invalidates: ["cameras"],
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      const before = await nameOf(ctx, camera);
+      await setProperty(ctx, camera, "name", p.name);
+      const name = await nameOf(ctx, { ...camera, name: p.name });
+      return { camera: camera.id, name, setting: "name", value: p.name, message: `Renamed ${before} to ${p.name}.` };
+    },
+  }),
+
+  defineCommand({
+    id: "camera.on",
+    label: "Turn on camera",
+    description: "Turns a camera back on after camera.off: it streams, records and detects motion again.",
+    icon: "power",
+    params: z.object({ camera: cameraParam }),
+    effect: "write",
+    needs: "power",
+    invalidates: ["cameras", "streams"],
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await setProperty(ctx, camera, "power", true);
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "on", value: true, message: `Turned on ${name}.` };
+    },
+  }),
+
+  defineCommand({
+    id: "camera.off",
+    label: "Turn off camera",
+    description: "Turns a camera off (privacy mode): it stops streaming, recording and detecting motion until camera.on. Needs confirm.",
+    icon: "power-off",
+    params: z.object({ camera: cameraParam }),
+    effect: "disruptive",
+    needs: "power",
+    invalidates: ["cameras", "streams"],
+    confirmMessage: async (ctx, p) =>
+      `Turns off ${await nameOf(ctx, await target(ctx, p.camera))}. It stops streaming, recording and detecting motion until you turn it back on.`,
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await setProperty(ctx, camera, "power", false);
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "on", value: false, message: `Turned off ${name}.` };
+    },
+  }),
+
+  defineCommand({
+    id: "camera.restart",
+    label: "Restart camera",
+    description: "Restarts a camera. It is offline for about a minute, then comes back on its own. Needs confirm.",
+    icon: "rotate-ccw",
+    params: z.object({ camera: cameraParam }),
+    effect: "disruptive",
+    needs: "restart",
+    invalidates: ["cameras", "streams"],
+    confirmMessage: async (ctx, p) =>
+      `Restarts ${await nameOf(ctx, await target(ctx, p.camera))}. It stops streaming and recording for about a minute, then comes back on its own.`,
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await runAction(ctx, camera, { kind: "restart" });
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "restart", value: null, message: `Restarting ${name}. It is back in about a minute.` };
+    },
+  }),
+
+  toggle({
+    id: "camera.motion_detection.set",
+    label: "Set motion detection",
+    description: "Turns motion detection on or off. Turning it off stops motion events and alerts, so it needs confirm.",
+    icon: "activity",
+    prop: "motion_detection",
+    needs: "motion_detection",
+    param: "enabled",
+    setting: "motionDetection",
+    paramHelp: "true to detect motion, false to stop.",
+    message: (v, name) => `Motion detection ${onOff(v)} for ${name}.`,
+    offWarning: (name) => `Turns off motion detection on ${name}. It stops recording motion events and alerting until you turn it back on.`,
+  }),
+
+  toggle({
+    id: "camera.notifications.set",
+    label: "Set notifications",
+    description: "Turns the brand's push notifications for this camera on or off. Turning them off needs confirm.",
+    icon: "bell",
+    prop: "notifications",
+    needs: "notifications",
+    param: "enabled",
+    setting: "notifications",
+    paramHelp: "true to send notifications, false to stop.",
+    message: (v, name) => `Notifications ${onOff(v)} for ${name}.`,
+    offWarning: (name) => `Turns off notifications for ${name}. Nobody is alerted to its events until you turn them back on.`,
+  }),
+
+  defineCommand({
+    id: "camera.night_vision.set",
+    label: "Set night vision",
+    description: "Sets night vision: auto (switches with the light), on or off.",
+    icon: "moon",
+    params: z.object({ camera: cameraParam, mode: z.enum(["auto", "on", "off"]).describe("auto, on or off.") }),
+    effect: "write",
+    needs: "night_vision",
+    invalidates: ["cameras"],
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await setProperty(ctx, camera, "night_vision", p.mode);
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "nightVision", value: p.mode, message: `Night vision ${p.mode} for ${name}.` };
+    },
+  }),
+
+  toggle({
+    id: "camera.status_light.set",
+    label: "Set status light",
+    description: "Turns the camera's status light on or off.",
+    icon: "lightbulb",
+    prop: "status_light",
+    needs: "status_light",
+    param: "enabled",
+    setting: "statusLight",
+    paramHelp: "true for the light on.",
+    message: (v, name) => `Status light ${onOff(v)} for ${name}.`,
+  }),
+
+  toggle({
+    id: "camera.flip.set",
+    label: "Flip picture",
+    description: "Rotates the camera's picture 180 degrees, for a camera mounted upside down.",
+    icon: "flip-vertical",
+    prop: "flip",
+    needs: "flip",
+    param: "flipped",
+    setting: "flipped",
+    paramHelp: "true to rotate the picture 180 degrees.",
+    message: (v, name) => `Picture ${v ? "flipped" : "upright"} for ${name}.`,
+  }),
+
+  toggle({
+    id: "camera.spotlight.set",
+    label: "Set spotlight",
+    description: "Turns the camera's spotlight on or off.",
+    icon: "flashlight",
+    prop: "spotlight",
+    needs: "spotlight",
+    param: "on",
+    setting: "spotlight",
+    paramHelp: "true for the light on.",
+    message: (v, name) => `Spotlight ${onOff(v)} for ${name}.`,
+  }),
+
+  toggle({
+    id: "camera.floodlight.set",
+    label: "Set floodlight",
+    description: "Turns the camera's floodlight on or off.",
+    icon: "lamp-ceiling",
+    prop: "floodlight",
+    needs: "floodlight",
+    param: "on",
+    setting: "floodlight",
+    paramHelp: "true for the light on.",
+    message: (v, name) => `Floodlight ${onOff(v)} for ${name}.`,
+  }),
+
+  defineCommand({
+    id: "camera.siren.start",
+    label: "Sound siren",
+    description: "Sounds the camera's siren. It is loud and stops by itself after about 30 seconds, or with camera.siren.stop. Needs confirm.",
+    icon: "siren",
+    params: z.object({ camera: cameraParam }),
+    effect: "disruptive",
+    needs: "siren",
+    invalidates: ["cameras"],
+    confirmMessage: async (ctx, p) =>
+      `Sounds the siren on ${await nameOf(ctx, await target(ctx, p.camera))}. It is loud and stops by itself after about 30 seconds.`,
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await runAction(ctx, camera, { kind: "siren", on: true });
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "siren", value: true, message: `Siren sounding on ${name}.` };
+    },
+  }),
+
+  defineCommand({
+    id: "camera.siren.stop",
+    label: "Stop siren",
+    description: "Stops the camera's siren.",
+    icon: "bell-off",
+    params: z.object({ camera: cameraParam }),
+    effect: "write",
+    needs: "siren",
+    invalidates: ["cameras"],
+    run: async (ctx, p): Promise<CameraChange> => {
+      const camera = await target(ctx, p.camera);
+      await runAction(ctx, camera, { kind: "siren", on: false });
+      const name = await nameOf(ctx, camera);
+      return { camera: camera.id, name, setting: "siren", value: false, message: `Siren stopped on ${name}.` };
     },
   }),
 ];

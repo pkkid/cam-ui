@@ -186,21 +186,31 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures. Answers each camera "Ready, local" (a stream source exists) or "Not supported", never a key | v1 |
 | `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
 | `camera.rename` | write | `camera`, `name` | `rename` | Renames in the brand's account (the Wyze app shows it too). Cameras without `rename` are renamed locally with `app.cameras.set` | v1 |
-| `camera.on` | write | `camera` | `power` | Turns a camera back on | v1 |
-| `camera.off` | disruptive | `camera` | `power` | Privacy mode: stops streaming, recording and detection | v1 |
+| `camera.on` | write | `camera` | `power` | Turns a camera back on. Works on a camera that is off; an offline one answers `camera_offline` | v1 |
+| `camera.off` | disruptive | `camera` | `power` | Privacy mode: stops streaming, recording and detection (and a sounding siren) | v1 |
 | `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
-| `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled` | `motion_detection` | | v1 |
-| `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled` | `notifications` | Wyze push notifications for this camera | v1 |
-| `camera.night_vision.set` | write | `camera`, `mode: auto\| `night_vision` |on\|off` | | v1 |
+| `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
+| `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
+| `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | | v1 |
 | `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | | v1 |
 | `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees | v1 |
-| `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight; which models, to be confirmed from the device list) | v1 |
-| `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | | v1 |
-| `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze stops it after about 30s | v1 |
+| `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight (which models: M4.2's property map). `settings.spotlight` | v1 |
+| `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | `settings.floodlight` | v1 |
+| `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze (and the demo) stop it after about 30s | v1 |
 | `camera.siren.stop` | write | `camera` | `siren` | | v1 |
 | `camera.firmware.update` | disruptive | `camera` | `firmware` | Restarts the camera | later |
 | `camera.sd.get` | query | `camera` | `sd_card` | Card size and free space | later |
 | `camera.sd.format` | destructive | `camera` | `sd_card` | Erases local recordings. Type-to-confirm the camera name | later |
+
+The controls from `camera.rename` to `camera.siren.stop` call the camera's
+backend (`setProperty` or `runAction`), invalidate `cameras` (and `streams`
+for power and restart), and answer a `CameraChange`: `{ camera, name,
+setting, value, message }`, where `setting` is the `Camera.settings` field
+(or `name`, `on`, `restart`, `siren`), `value` what was set (null for a
+restart) and `message` one line for people ("Night vision on for
+Driveway."), which the CLI's table output prints alone. An offline camera
+answers `camera_offline`; in the demo one that is off also does, except
+for `camera.on` and `camera.rename`. Messages and confirms use the local name when there is one.
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 
