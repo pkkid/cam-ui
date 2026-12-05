@@ -401,7 +401,7 @@ describe("demo stream server", () => {
   it("switches quality, restarts and refuses to stream off or offline cameras", async () => {
     const w = world();
     const live = async () => (await w.streams.status(DEMO_IDS.driveway))[0] as M.StreamStatus;
-    expect((await live()).height).toBe(1440);
+    expect((await live()).height).toBe(720);
     await w.streams.setQuality(DEMO_IDS.driveway, "sd");
     expect((await live()).height).toBe(360);
     await w.streams.restart(DEMO_IDS.driveway);
@@ -414,6 +414,19 @@ describe("demo stream server", () => {
     expect(await errorOf(w.streams.status("wyze:nope"))).toBe("bad_params");
   });
 
+  it("reports the demo clips' size and rate: HD 1280x720 and SD 640x360, at 15 fps", async () => {
+    const w = world();
+    const live = (await w.streams.status()).filter((s) => s.state === "live");
+    expect(live.length).toBeGreaterThan(0);
+    for (const s of live) {
+      expect(s, s.camera).toMatchObject({ width: 1280, height: 720 });
+      // The fps wanders one frame down now and then.
+      expect([14, 15], s.camera).toContain(s.fps);
+    }
+    await w.streams.setQuality(DEMO_IDS.driveway, "sd");
+    expect((await w.streams.status(DEMO_IDS.driveway))[0]).toMatchObject({ width: 640, height: 360 });
+  });
+
   it("wanders fps and kbps a little with the clock", async () => {
     const w = world();
     const seen = new Set<number>();
@@ -422,7 +435,7 @@ describe("demo stream server", () => {
       w.advance(3_000);
     }
     expect(seen.size).toBeGreaterThan(3);
-    for (const k of seen) expect(Math.abs(k - 1400)).toBeLessThan(1400 * 0.1);
+    for (const k of seen) expect(Math.abs(k - 900)).toBeLessThan(900 * 0.1);
   });
 });
 

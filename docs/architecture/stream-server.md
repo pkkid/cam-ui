@@ -132,9 +132,10 @@ later improvement ([open questions](../open-questions.md)).
   the server looks beside its own binary (symlinks resolved): first
   `<bin>/../demo` (packaged: `<resources>/bin/cam-ui-streamd` next to
   `<resources>/demo/`), then `<bin>/../../test/fixtures/demo` (dev:
-  `pnpm streamd` builds into `resources/bin/` in the repo). The host may
-  pass `--clips` to be explicit (`path.join(process.resourcesPath,
-  "demo")` packaged, `test/fixtures/demo` in dev). With no folder found,
+  `pnpm streamd` builds into `resources/bin/` in the repo). The host
+  passes `--clips` to be explicit (`demoClipsDir` in
+  `src/main/streamd.ts`: `<resources>/demo` packaged, `test/fixtures/demo`
+  in dev). With no folder found,
   demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
   backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
@@ -242,8 +243,11 @@ How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
 - Each demo camera that is online and on goes on the camera list as
   `demo:<clip>` (`demo:front-door`, `demo:living-room`, ...; the map is
   `DEMO_CLIPS`). Its path is the one saved in settings, else the demo
-  world's; its quality is one set in this process, else the saved one,
-  else the world's. A pinned path reports `reason: "override"`. Turning a camera
+  world's; its quality is the saved one, else the world's. The host
+  (`keepQuality` in `src/main/streamd.ts`) keeps a quality set in this
+  process without saving (the wall's tile-size choice) and puts it in every
+  list it sends, so a resend never undoes it; a saved quality that changes
+  after the choice wins again. A pinned path reports `reason: "override"`. Turning a camera
   off or taking it offline drops it from the list; the demo world still
   reports `offline`, `off` and a camera restart, which the stream server
   cannot know. Everything else in `stream.status` (state, codec,
