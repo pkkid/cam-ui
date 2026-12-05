@@ -19,8 +19,18 @@ checked against the live API by us yet.
   `needs_verification` with what Wyze offers (TOTP or SMS), and
   `auth.login.verify` finishes it with the code. The password is held in
   memory only between the two calls, then dropped.
+  Cam UI prefers TOTP when Wyze offers it; for SMS it asks Wyze to send the
+  code (`/user/login/sendSmsCode`) before answering. Between the two calls
+  only the password's hash is held, for 10 minutes; a wrong code or a rate
+  limit leaves the sign-in waiting, any other failure or sign-out drops it.
 - The result is an access token and a refresh token. They go to the
   `SecretStore` with the Key ID and API Key. The password never does.
+- `auth.status` reads the stored section only (no request): signed in when
+  it holds tokens, the email, the Key ID's last 4, and when the session
+  started. `accountInfo` reads `/app/user/get_user_info` for the name and
+  Cam Plus (the field is a placeholder until the capture shows it).
+- Sign-out forgets the tokens and clears the brand's whole section, camera
+  keys and the install's phone id included.
 - The login endpoint is tightly rate limited. A failed sign-in is never
   retried automatically.
 

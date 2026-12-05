@@ -413,7 +413,7 @@ edits by anyone).
 - scope: `pnpm wyze:capture`, run by the maintainer only: asks for email, password, Key ID, API Key and a code on the TTY, signs in once, calls only `get_object_list`, `get_device_Info` and `get_iotc_info` (one camera each of a few models), and writes the response shapes with every value replaced by its type, except enums Cam UI maps (product model, product type, property ids and their values, error codes, the second-factor kinds). Never writes tokens, names, MACs, IPs, ids or URLs; output goes to `test/fixtures/wyze/` for the maintainer to review and commit. Standalone (no app code), never run by tests or agents against Wyze.
 - done when: tests run the redaction over the fake's responses and a planted-secret fixture and find no planted value in the output; the script refuses to run without a TTY; `captures.md` says how to run and review it.
 
-### M3.6 Wyze sign-in ☐
+### M3.6 Wyze sign-in ✅ (#PR)
 - issue: [#60](https://github.com/pkkid/cam-ui/issues/60)
 - after: M3.1
 - docs: architecture/wyze-client.md (sign-in, tokens), ux/pages/sign-in.md (errors, storage), architecture/security.md, architecture/brands.md

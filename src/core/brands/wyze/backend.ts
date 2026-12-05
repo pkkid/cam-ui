@@ -2,22 +2,21 @@
  * The `wyze` backend: Cam UI's Backend over the Wyze client (client.ts).
  * See docs/architecture/backends.md#wyze and docs/architecture/wyze-client.md.
  *
- * SKELETON (M3.1). What is real here: the setup spec, the capabilities, the
- * shared context (client, secrets, clock) and the stored-section shape. The
- * methods marked `STUB(M3.6)` (sign-in, status, account) answer
- * `not_supported` until that story fills them with small edits. Cameras and
- * sources (M3.7) are in cameras.ts and sources.ts. Not registered in src/core/brands/index.ts yet: M3.6
- * registers `wyze`.
+ * The setup spec, the capabilities, the shared context (client, secrets,
+ * clock) and the stored-section shape live here; sign-in, status and the
+ * account are in auth.ts and account.ts (M3.6).
+ * Cameras and sources (M3.7) are in cameras.ts and sources.ts.
  *
- * Hotspot: M3.6 and M3.7 edit only their marked stubs.
+ * Hotspot: small edits by the Wyze stories.
  */
 
 import { randomUUID } from "node:crypto";
 
 import type { Backend, SetupSpec } from "../../backend";
-import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { BrandDeps } from "../index";
+import { wyzeAccountInfo, wyzeStatus } from "./account";
+import { createWyzeAuth } from "./auth";
 import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } from "./client";
 import { listCameras } from "./cameras";
 import { BRAND } from "./errors";
@@ -86,6 +85,8 @@ export type WyzeContext = {
   load(): Promise<WyzeStored>;
   /** Merges into the stored section and saves it. */
   save(patch: Partial<WyzeStored>): Promise<M.SessionStorageKind>;
+  /** Sign-out: ends the client's session, forgets the cached section and clears the stored one. */
+  reset(): Promise<void>;
 };
 
 export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
@@ -128,14 +129,20 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
     });
     return built;
   };
-  return { client, deps, clock, load, save };
+  const reset = async (): Promise<void> => {
+    const current = built;
+    built = null;
+    cache = null;
+    if (current) await (await current.catch(() => null))?.logout();
+    cache = null;
+    await deps.secrets.clear();
+  };
+  return { client, deps, clock, load, save, reset };
 }
-
-const stub = (story: string): BackendError =>
-  new BackendError("not_supported", `Wyze ${story === "M3.6" ? "sign-in" : "cameras"} are not built yet.`, { brand: BRAND });
 
 export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
   const ctx = createWyzeContext(deps);
+  const auth = createWyzeAuth(ctx);
 
   return {
     brand: BRAND,
@@ -143,32 +150,11 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     setup: WYZE_SETUP,
     capabilities: WYZE_CAPABILITIES,
 
-    // STUB(M3.6): sign in with the four fields (hashPassword, apiKey headers), answer needs_verification for TOTP or SMS.
-    login: async () => {
-      throw stub("M3.6");
-    },
-    // STUB(M3.6): finish the second factor with the code.
-    verify: async () => {
-      throw stub("M3.6");
-    },
-    // STUB(M3.6): forget tokens and camera keys (deps.secrets.clear()).
-    logout: async () => {
-      throw stub("M3.6");
-    },
-    // STUB(M3.6): signed in from the stored tokens, account label, Key ID last 4, since.
-    status: async () => ({
-      brand: BRAND,
-      signedIn: false,
-      pending: false,
-      account: null,
-      keyIdLast4: null,
-      since: null,
-      storage: await deps.secrets.storage(),
-    }),
-    // STUB(M3.6): email, name, Cam Plus (read only).
-    accountInfo: async () => {
-      throw stub("M3.6");
-    },
+    login: (fields) => auth.login(fields),
+    verify: (code) => auth.verify(code),
+    logout: () => auth.logout(),
+    status: () => wyzeStatus(ctx, auth.pending()),
+    accountInfo: () => wyzeAccountInfo(ctx),
     // get_object_list mapped to Camera, cameras only; stores their connection details.
     cameras: () => listCameras(ctx),
     // wyze:// URLs for supported cameras, from the stored connection details.
