@@ -249,3 +249,12 @@ func TestLogsAreJSONLines(t *testing.T) {
 		}
 	}
 }
+
+func TestBadArgsLogJSON(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"--parent-pid", "x"}, strings.NewReader(""), &out, &errOut)
+	var m map[string]any
+	if code != 2 || json.Unmarshal(errOut.Bytes(), &m) != nil || m["code"] != "bad_args" {
+		t.Errorf("code %d, stderr %q", code, errOut.String())
+	}
+}

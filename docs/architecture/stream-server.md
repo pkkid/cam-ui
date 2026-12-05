@@ -109,7 +109,11 @@ later improvement ([open questions](../open-questions.md)).
   `path` may be empty or null; `quality` is `hd` or `sd`. A camera with no
   id, or a repeated id, is skipped. Until a valid `hello` arrives every
   request gets 401. Bad lines are logged by code only (`bad_message`,
-  `bad_token`, `unknown_type`) and ignored.
+  `bad_token`, `unknown_type`) and ignored. Messages apply in order, and
+  the stderr log line is the acknowledgment: `hello` is logged once the
+  token is set and `cameras` once the new list is in `/status`, so a
+  client that needs the new state waits for that line before calling the
+  API.
 - **Listen:** `--listen` takes a loopback IP literal and port only
   (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
   with code 2 before binding.

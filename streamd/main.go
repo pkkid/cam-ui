@@ -32,10 +32,11 @@ func main() {
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	log := NewLogger(stderr)
 	fs := flag.NewFlagSet("cam-ui-streamd", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(io.Discard) // stderr carries JSON lines only
 	listen := fs.String("listen", "127.0.0.1:0", "loopback address to listen on")
 	parentPID := fs.Int("parent-pid", 0, "exit when this process exits")
 	if err := fs.Parse(args); err != nil {
+		log.Error("args", Entry{Code: "bad_args", Msg: err.Error()})
 		return 2
 	}
 	if err := checkListen(*listen); err != nil {
