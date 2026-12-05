@@ -58,7 +58,7 @@ func errorCode(err error) string {
 
 var (
 	wyzeUID   = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
-	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`) // as Wyze reports it; go2rtc hashes it as given
+	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`) // as Wyze reports it; go2rtc hashes it uppercased, so no other spelling
 	wyzeModel = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 	wyzeENR   = regexp.MustCompile(`^[!-~]{1,256}$`) // printable ASCII, no spaces
 )

@@ -104,7 +104,7 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 - **Checked on arrival:** an IPv4 literal (not unspecified, multicast or
   broadcast; no host names, user info, path or fragment), exactly one
   `uid` (letters and digits), `enr` (printable, no spaces), `mac` (12 hex
-  digits, as Wyze reports it; go2rtc hashes it as given), at most one `model`. Anything else malformed leaves
+  digits, as Wyze reports it; go2rtc uppercases it into the auth key), at most one `model`. Anything else malformed leaves
   the camera `unsupported` with `stream_error`. `dtls` missing or not
   `true` leaves it `unsupported` with `unsupported` (go2rtc plays DTLS
   firmware only).
