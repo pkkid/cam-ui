@@ -74,7 +74,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     const c = dc.camera;
     const s = dc.stream;
     const path = c.path.override ?? s.path;
-    const idle = { route: null, codec: null, width: null, height: null, fps: null, kbps: null } as const;
+    const idle = { route: null, codec: null, width: null, height: null, fps: null, kbps: null, viewers: null } as const;
     const lastError = s.lastError ? { ...s.lastError, at: iso(s.lastError.at) } : null;
 
     if (!c.online) return { camera: c.id, state: "offline", path, ...idle, since: iso(s.since), lastError };
@@ -106,6 +106,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       height: v.height,
       fps,
       kbps,
+      viewers: null,
       since: iso(s.since),
       lastError,
     };
@@ -164,10 +165,12 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
   const realStatusOf = (dc: DemoCamera, index: number, live: Map<M.CameraId, M.StreamStatus>): M.StreamStatus => {
     const simulated = statusOf(dc, index);
     // Offline, off and a camera restart are the world's to say.
-    if (simulated.state === "offline" || simulated.state === "off" || world.restartingUntil(dc.camera.id) !== null) return simulated;
     const r = live.get(dc.camera.id);
+    if (simulated.state === "offline" || simulated.state === "off" || world.restartingUntil(dc.camera.id) !== null) {
+      return { ...simulated, viewers: r?.viewers ?? 0 };
+    }
     const reason = pinned.has(dc.camera.id) ? "override" : dc.stream.reason;
-    if (!r) return { ...simulated, state: "connecting", route: null, codec: null, width: null, height: null, fps: null, kbps: null, lastError: null };
+    if (!r) return { ...simulated, state: "connecting", route: null, codec: null, width: null, height: null, fps: null, kbps: null, viewers: 0, lastError: null };
     return { ...r, path: r.path ?? simulated.path, ...(reason ? { reason } : {}) };
   };
 

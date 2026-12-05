@@ -43,7 +43,7 @@ describe("createStreamClient", () => {
     const all = await client.status();
     expect(all.map((s) => s.camera)).toEqual(["cam-1", "cam-2"]);
     expect(all[0]).toMatchObject({ state: "live", path: "tutk", route: "lan", codec: "h264", width: 1920, height: 1080, lastError: null });
-    expect(all[0]).not.toHaveProperty("viewers");
+    expect(all[0]).toMatchObject({ fps: 20, kbps: 1200, viewers: 0 });
     expect(await client.status("cam-2")).toHaveLength(1);
     expect(await client.status("cam-9")).toEqual([]);
   });

@@ -108,6 +108,8 @@ export type StreamStatus = {
   height: number | null;
   fps: number | null;
   kbps: number | null;
+  /** Viewers attached to the stream server for this camera; null when no stream server counts them. */
+  viewers: number | null;
   since: Iso | null;
   lastError: { code: string; message: string; at: Iso } | null;
 };

@@ -269,7 +269,7 @@ describe("demo cameras on the stream server's list", () => {
         current = cameras;
       },
       status: async () =>
-        current.map((c) => ({ camera: c.id, state: "connecting" as const, path: c.path, route: null, codec: null, width: null, height: null, fps: null, kbps: null, since: null, lastError: null })),
+        current.map((c) => ({ camera: c.id, state: "connecting" as const, path: c.path, route: null, codec: null, width: null, height: null, fps: null, kbps: null, viewers: 0, since: null, lastError: null })),
       connect: async () => "v=0\r\n",
       restart: async () => {},
       setQuality: async () => {},

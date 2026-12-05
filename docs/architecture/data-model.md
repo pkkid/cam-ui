@@ -63,6 +63,10 @@ type StreamStatus = {
   codec: "h264" | "h265" | null;
   width: number | null; height: number | null;
   fps: number | null; kbps: number | null;
+  // Players attached in the stream server; null when no stream server
+  // counts them (simulated demo status). kbps is the source's bitrate over
+  // the last second, null until first measured; it does not need a viewer.
+  viewers: number | null;
   since: string | null;
   lastError: { code: string; message: string; at: string } | null;
 };

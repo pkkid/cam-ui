@@ -201,10 +201,11 @@ never shows an error body: any failure becomes `stream_error` with
 
 `GET /status` returns the cameras in the order the engine sent them, with
 the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`
-for `camera`, plus `viewers`). Unknown values are `null`; a camera with no
+for `camera`). Unknown values are `null`; a camera with no
 producer yet is `connecting`. A playing camera is `live` with its codec,
-width and height (from the stream's SPS), fps and `kbps` (measured over the
-last second; `null` for the first second), and `since` (when it started
+width and height (from the stream's SPS), fps and `kbps` (what the source played over the
+last second, whether or not anyone watches; `null` for the first second),
+`viewers` (WebRTC players attached now), and `since` (when it started
 playing). A camera that cannot play is `offline` with `lastError`
 (`stream_error`). Source URLs never appear.
 

@@ -205,7 +205,7 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`), route (`lan`, `relay`), resolution, fps, kbps, uptime, last error. Local only, poll 2s | v1 |
+| `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`), route (`lan`, `relay`), codec, resolution, fps, kbps, viewers, uptime, last error. kbps is measured from what the source plays, not what viewers pull, so it is a number whether or not anyone watches; `null` until the first second of a camera's playing is measured (a one-shot `cam-ui run` usually lands in that second). `viewers` is the stream server's count of attached players; `null` when no stream server counts them (simulated demo status). Local only, poll 2s | v1 |
 | `stream.connect` | query | `camera`, `offer` (SDP, at most 64 KB, passed on unchanged: never trimmed, since an SDP ends in CRLF) | WebRTC signaling for the window's player: `{ answer }`, the stream server's SDP. `surfaces: ["ui"]`; not in the palette | v1 |
 | `stream.restart` | write | `camera` | Reconnects one camera's stream (the camera keeps running); `camera_offline` when it is off or offline | v1 |
 | `stream.quality.set` | write | `camera`, `quality: hd\|sd`, `save?` (default true) | Tells the stream server, then keeps it in settings (`cameras[id].quality`; unset is HD). `save: false` only switches the running stream, and does nothing for a camera with a saved quality: the wall's tile-size choice. Needs `quality` | v1 |
