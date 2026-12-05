@@ -11,6 +11,8 @@ export const SCENARIOS = {
   default: "The seven demo cameras as in the mockups: five live, Garage offline, Living room off.",
   all_live: "Every camera online, on and live, Driveway back on its preferred path.",
   reconnecting: "The default cameras, but Driveway's stream dropped and is reconnecting.",
+  states:
+    "One camera in each state, for the wall: Front door live with motion just now, Driveway reconnecting, Backyard connecting, Nursery waiting for the cloud, Garage offline, Living room off and Shed not supported.",
   empty: "Signed in to an account that has no cameras and no events.",
   slow: "The default fixtures, but every read and write takes a moment (about 1.5 s), to show loading states.",
   signed_out: "No session: the demo account lists no cameras until it signs in again.",
@@ -53,6 +55,27 @@ export function applyScenario(fx: DemoFixtures, name: ScenarioName, now: number)
         drive.stream.state = "reconnecting";
         drive.stream.since = now - 20_000;
         drive.stream.lastError = { code: "stream_error", message: "The stream stopped; reconnecting.", at: now - 20_000 };
+      }
+      return { signedIn: true, reads: "normal" };
+    }
+
+    case "states": {
+      const set = (id: string, state: DemoFixtures["cameras"][number]["stream"]["state"]) => {
+        const dc = findCamera(fx, id);
+        if (!dc) return;
+        dc.stream.state = state;
+        dc.stream.since = now - 20_000;
+      };
+      set(DEMO_IDS.driveway, "reconnecting");
+      set(DEMO_IDS.backyard, "connecting");
+      set(DEMO_IDS.nursery, "needs_cloud");
+      set(DEMO_IDS.shed, "unsupported");
+      // A motion event a few seconds ago, so Front door shows "Motion".
+      const door = findCamera(fx, DEMO_IDS.frontDoor);
+      if (door) {
+        const at = new Date(now - 4_000 - ((now - 4_000) % 1000)).toISOString();
+        fx.events.unshift({ id: "demo-ev-states-1", camera: door.camera.id, at, type: "motion", durationSec: 12, hasClip: true });
+        door.camera.thumbnailAt = at;
       }
       return { signedIn: true, reads: "normal" };
     }

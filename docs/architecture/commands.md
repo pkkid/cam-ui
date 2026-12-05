@@ -238,7 +238,7 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `demo.scenario.set` | write | `scenario` | Resets the demo fixtures to a scenario (`default`, `all_live`, `reconnecting`, `empty`, `slow`, `signed_out`), undoing every change. Registered only in demo mode | v1 |
+| `demo.scenario.set` | write | `scenario` | Resets the demo fixtures to a scenario (`default`, `all_live`, `reconnecting`, `states`, `empty`, `slow`, `signed_out`), undoing every change. Registered only in demo mode | v1 |
 
 Not commands: the wall layout, the group being viewed, mute, volume, full
 screen, theme and panel sizes. They are view state in the renderer, as

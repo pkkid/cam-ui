@@ -54,6 +54,7 @@ export const page = (load: () => Promise<Record<string, unknown>>, name: string)
 // Built pages, one per line, e.g.
 //   wall: page(() => import("~/features/wall/WallView"), "WallView"),
 export const PAGES: Partial<Record<RouteId, Page>> = {
+  wall: page(() => import("~/features/wall/WallView"), "WallView"),
   ...(import.meta.env.DEV ? { "dev-ui": page(() => import("~/features/gallery/UiGallery"), "UiGallery") } : {}),
 };
 

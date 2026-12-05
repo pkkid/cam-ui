@@ -245,6 +245,7 @@ describe("cameras and stream status agree", () => {
         default: { live: 5, offline: 1, off: 1 },
         all_live: { live: 7 },
         reconnecting: { live: 4, reconnecting: 1, offline: 1, off: 1 },
+        states: { live: 1, reconnecting: 1, connecting: 1, needs_cloud: 1, offline: 1, off: 1, unsupported: 1 },
         empty: {},
         slow: { live: 5, offline: 1, off: 1 },
       };
