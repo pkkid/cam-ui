@@ -1,12 +1,14 @@
 // Section cards from docs/design/design-system.md (Layout, Sections).
-// Ported from Mesh UI. Until the router (M1.8) and Places (M1.9) land, a
-// clickable card navigates by setting the hash, `CardLink` is a plain
-// anchor, and sections carry no `data-place` anchor or `when` rule; those
-// stories swap in `navigate`, `Link` and `placeAnchor` as Mesh UI has them.
+// Ported from Mesh UI. A clickable card navigates by setting the hash (the
+// router follows it) and `CardLink` is a plain anchor. A section renders
+// `data-place` from its title (lib/places.ts), the anchor the command
+// palette's Places jump to; `when` names its show-if rule
+// (features/palette/placeRules.ts) and is read only by scripts/places.ts.
 import type * as React from "react";
 
 import { ButtonSizeContext, SECTION_TOOL_SIZE } from "~/components/ui/button";
 import { SegmentedSizeContext } from "~/components/ui/segmented";
+import { placeAnchor } from "~/lib/places";
 import { cn } from "~/lib/utils";
 
 /** Clicks on these, inside a clickable card, do their own thing and never open the card's page. */
@@ -72,6 +74,8 @@ type SectionProps = Omit<React.ComponentProps<"section">, "title"> & {
   description?: React.ReactNode;
   /** Controls on the right of the heading: segmented toggle, small buttons, "See all" links. */
   tools?: React.ReactNode;
+  /** The show-if rule of a section shown only sometimes, for Places (features/palette/placeRules.ts). */
+  when?: string;
 };
 
 /**
@@ -86,9 +90,9 @@ type SectionProps = Omit<React.ComponentProps<"section">, "title"> & {
  * the title's line: buttons take `SECTION_TOOL_SIZE` and Segmented its `tool`
  * size from context, so callers leave `size` off.
  */
-function Section({ title, subtitle, description, tools, className, children, ...props }: SectionProps) {
+function Section({ title, subtitle, description, tools, when: _when, className, children, ...props }: SectionProps) {
   return (
-    <section data-slot="section" className={cn("flex flex-col", description ? "gap-5" : "gap-3", className)} {...props}>
+    <section data-slot="section" data-place={placeAnchor(title)} className={cn("flex flex-col", description ? "gap-5" : "gap-3", className)} {...props}>
       <div className={cn("flex min-h-7 min-w-0 gap-2.5", description ? "items-end" : "items-baseline")}>
         {description ? (
           <div className="flex min-w-0 flex-col">

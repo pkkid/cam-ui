@@ -64,4 +64,35 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: `wall-1plus5-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1+5" } }), wait: 2000 },
     { out: `wall-group-${theme}.png`, theme, before: WALL_GROUPS + wallView({ group: "Outside", layouts: {} }), wait: 2000 },
   ]),
+  /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
+  palette: [
+    palette("dark", "front", "front"),
+    palette("light", "front", "front"),
+    palette("dark", "", "empty"),
+    palette("dark", ">camera.", "ids"),
+    palette("dark", "list cameras", "command"),
+    palette("light", "settings", "places"),
+    // Enter runs camera.list and shows its result in the preview.
+    palette("dark", "list cameras", "run", true),
+  ],
 };
+
+/** Opens the palette from the topbar search and types `query` into it, as a person would; `enter` then presses Enter. */
+function palette(theme: "light" | "dark", query: string, name: string, enter = false): Shot {
+  const type = JSON.stringify(query);
+  const press = enter
+    ? `await new Promise((r) => setTimeout(r, 200));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`
+    : "";
+  return {
+    out: `palette-${name}-${theme}.png`,
+    route: "#/",
+    theme,
+    before: `document.querySelector('button[aria-label="Search or run a command"]').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const input = document.querySelector("[data-palette-input]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${type});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      ${press}`,
+  };
+}

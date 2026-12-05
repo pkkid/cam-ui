@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { RouterOutlet, useNavigationShortcuts } from "~/app/router";
 import { followHostEvents, useQuery } from "~/app/useCommand";
 import { Toaster } from "~/components/ui/toast";
+import { CommandPalette } from "~/features/palette/CommandPalette";
 import { NoBrandYet, shellMode } from "~/features/shell/NoBrandYet";
 import { TopBar, TopBarProvider } from "~/features/shell/TopBar";
 import { ThemeEditorHost } from "~/features/themeEditor/ThemeEditorHost";
@@ -38,6 +39,7 @@ function Shell({ demo }: { demo: boolean }) {
       <main aria-label="Cam UI" className="flex h-full min-w-0 flex-col bg-background">
         <TopBar demo={demo} />
         <RouterOutlet />
+        <CommandPalette />
       </main>
     </TopBarProvider>
   );
