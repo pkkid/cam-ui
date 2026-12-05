@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,11 +37,6 @@ func webrtcAPI() (*pion.API, error) {
 		})
 	})
 	return rtcAPI, rtcErr
-}
-
-func isLoopbackCandidate(c *pion.ICECandidate) bool {
-	ip := net.ParseIP(c.Address)
-	return ip != nil && ip.IsLoopback()
 }
 
 // handleWebRTC is POST /cameras/{id}/webrtc: an SDP offer in
@@ -123,6 +117,9 @@ func (s *Server) answer(offer string, cam *camera, recv *core.Receiver) (*webrtc
 	}
 	conn := webrtc.NewConn(pc)
 	conn.Mode = core.ModePassiveConsumer
+	// A viewer only receives. go2rtc would read any media the peer sends
+	// into shared receivers; ignore it instead.
+	pc.OnTrack(func(*pion.TrackRemote, *pion.RTPReceiver) {})
 	conn.Listen(func(msg any) {
 		if st, ok := msg.(pion.PeerConnectionState); ok && ended(st) {
 			s.dropViewer(cam, conn)
@@ -135,62 +132,75 @@ func (s *Server) answer(offer string, cam *camera, recv *core.Receiver) (*webrtc
 	if err := conn.SetOffer(offer); err != nil {
 		return fail("offer is not valid SDP")
 	}
-	attached := false
-	for _, media := range conn.GetMedias() {
-		if media.Kind != core.KindVideo || media.Direction != core.DirectionSendonly {
-			continue
-		}
-		if codec := pickH264(media); codec != nil {
-			cam.feed.Lock()
-			err := conn.AddTrack(media, codec, recv)
-			cam.feed.Unlock()
-			if err == nil {
-				attached = true
-				break
-			}
-		}
-	}
-	if !attached {
-		return fail("offer has no H.264 video to receive")
+	if !attachVideo(pc, conn, cam, recv) {
+		return fail("offer has no H.264 packetization-mode 1 video to receive")
 	}
 
-	type result struct {
-		sdp string
-		err error
+	gathered := pion.GatheringCompletePromise(pc)
+	if _, err := conn.GetAnswer(); err != nil {
+		return fail("could not answer the offer")
 	}
-	ch := make(chan result, 1)
-	go func() {
-		sdp, err := conn.GetCompleteAnswer(nil, isLoopbackCandidate)
-		ch <- result{sdp, err}
-	}()
 	select {
-	case res := <-ch:
-		if res.err != nil {
-			return fail("could not answer the offer")
-		}
-		return conn, pc, res.sdp, nil
+	case <-gathered: // the local description now holds every candidate
+		return conn, pc, pc.LocalDescription().SDP, nil
 	case <-time.After(answerTimeout):
 		return fail("timed out gathering candidates")
 	}
 }
 
-// pickH264 chooses the offered H.264 codec closest to the clips:
-// packetization-mode 1 and a Baseline profile first, then any H.264.
-func pickH264(media *core.Media) *core.Codec {
-	var fallback *core.Codec
-	for _, c := range media.Codecs {
-		if c.Name != core.CodecH264 {
+// attachVideo sends the camera to the offer's first video section that
+// offers H.264 with packetization-mode 1 (what go2rtc's packetizer sends),
+// Baseline first. The transceiver is pinned to that one codec, so the
+// answer carries exactly the payload type the sender writes.
+func attachVideo(pc *pion.PeerConnection, conn *webrtc.Conn, cam *camera, recv *core.Receiver) bool {
+	for _, media := range conn.GetMedias() {
+		if media.Kind != core.KindVideo || media.Direction != core.DirectionSendonly {
 			continue
 		}
-		fmtp := strings.ToLower(c.FmtpLine)
-		if strings.Contains(fmtp, "packetization-mode=1") && strings.Contains(fmtp, "profile-level-id=42") {
-			return c
+		var tr *pion.RTPTransceiver
+		for _, t := range pc.GetTransceivers() {
+			if t.Mid() == media.ID {
+				tr = t
+			}
 		}
-		if fallback == nil || (!strings.Contains(strings.ToLower(fallback.FmtpLine), "packetization-mode=1") && strings.Contains(fmtp, "packetization-mode=1")) {
-			fallback = c
+		if tr == nil {
+			continue
+		}
+		for _, codec := range h264Candidates(media) {
+			pref := pion.RTPCodecParameters{
+				RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: codec.FmtpLine},
+				PayloadType:        pion.PayloadType(codec.PayloadType),
+			}
+			if tr.SetCodecPreferences([]pion.RTPCodecParameters{pref}) != nil {
+				continue // not a codec Pion can negotiate
+			}
+			cam.feed.Lock()
+			err := conn.AddTrack(media, codec, recv)
+			cam.feed.Unlock()
+			if err == nil {
+				return true
+			}
 		}
 	}
-	return fallback
+	return false
+}
+
+// h264Candidates lists a media's H.264 codecs with packetization-mode 1,
+// Baseline profiles first.
+func h264Candidates(media *core.Media) []*core.Codec {
+	var base, other []*core.Codec
+	for _, c := range media.Codecs {
+		fmtp := strings.ToLower(c.FmtpLine)
+		if c.Name != core.CodecH264 || !strings.Contains(fmtp, "packetization-mode=1") {
+			continue
+		}
+		if strings.Contains(fmtp, "profile-level-id=42") {
+			base = append(base, c)
+		} else {
+			other = append(other, c)
+		}
+	}
+	return append(base, other...)
 }
 
 // dropViewer forgets a viewer and closes its connection.
@@ -206,10 +216,13 @@ func (s *Server) dropViewer(cam *camera, conn *webrtc.Conn) {
 	}
 }
 
-// detach closes a viewer's connection, unhooking its sender from the
-// camera's receiver under the feed lock.
+// detach unhooks a viewer's senders from the camera's receiver under the
+// feed lock, then closes its connection outside it.
 func (cam *camera) detach(conn *webrtc.Conn) {
 	cam.feed.Lock()
-	defer cam.feed.Unlock()
-	_ = conn.Stop()
+	for _, sender := range conn.Senders {
+		sender.Close()
+	}
+	cam.feed.Unlock()
+	_ = conn.Close()
 }

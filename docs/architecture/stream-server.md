@@ -128,12 +128,12 @@ later improvement ([open questions](../open-questions.md)).
 - **Listen:** `--listen` takes a loopback IP literal and port only
   (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
   with code 2 before binding.
-- **Demo clips:** `--demo-dir <folder>` names the clip folder. Without it
+- **Demo clips:** `--clips <folder>` names the clip folder. Without it
   the server looks beside its own binary (symlinks resolved): first
   `<bin>/../demo` (packaged: `<resources>/bin/cam-ui-streamd` next to
   `<resources>/demo/`), then `<bin>/../../test/fixtures/demo` (dev:
   `pnpm streamd` builds into `resources/bin/` in the repo). The host may
-  pass `--demo-dir` to be explicit (`path.join(process.resourcesPath,
+  pass `--clips` to be explicit (`path.join(process.resourcesPath,
   "demo")` packaged, `test/fixtures/demo` in dev). With no folder found,
   demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
@@ -225,7 +225,7 @@ from the start at 15 frames a second; no transcoding and no ffmpeg at
 runtime. Format details: `test/fixtures/demo/README.md`. Packaged apps
 carry the clips as `<resources>/demo/<name>.h264` (`process.resourcesPath`,
 through electron-builder `extraResources`); in dev they are read from
-`test/fixtures/demo/` (see `--demo-dir` under [Process contract](#process-contract)).
+`test/fixtures/demo/` (see `--clips` under [Process contract](#process-contract)).
 
 The source is `demo:<clip>`: `<clip>.h264` for HD, `<clip>-sd.h264` for SD.
 A clip name is lowercase letters and digits in dash-separated words

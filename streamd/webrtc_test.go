@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	pion "github.com/pion/webrtc/v4"
 )
@@ -42,14 +43,39 @@ type viewer struct {
 	stamps []uint32    // distinct RTP timestamps, in arrival order
 	times  []time.Time // when each first arrived
 	nals   map[byte]int
+	pts    map[uint8]bool // RTP payload types received
 	mime   string
+}
+
+// viewerOpts changes the client: its video codecs, in offer order, and
+// whether it also sends video (as a browser with a camera would).
+type viewerOpts struct {
+	codecs []pion.RTPCodecParameters
+	sends  bool
 }
 
 func newViewer(t *testing.T, h *harness, camera string) *viewer {
 	t.Helper()
+	v, res, body := offerFrom(t, h, camera, viewerOpts{})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("webrtc: %d %s", res.StatusCode, body)
+	}
+	return v
+}
+
+// offerFrom posts a Pion client's offer and applies the answer on 201.
+func offerFrom(t *testing.T, h *harness, camera string, o viewerOpts) (*viewer, *http.Response, string) {
+	t.Helper()
 	m := &pion.MediaEngine{}
-	if err := m.RegisterDefaultCodecs(); err != nil {
-		t.Fatal(err)
+	if o.codecs == nil {
+		if err := m.RegisterDefaultCodecs(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range o.codecs {
+		if err := m.RegisterCodec(c, pion.RTPCodecTypeVideo); err != nil {
+			t.Fatal(err)
+		}
 	}
 	se := pion.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(true)
@@ -61,8 +87,34 @@ func newViewer(t *testing.T, h *harness, camera string) *viewer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	v := &viewer{t: t, pc: pc, nals: map[byte]int{}}
-	if _, err := pc.AddTransceiverFromKind(pion.RTPCodecTypeVideo, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionRecvonly}); err != nil {
+	v := &viewer{t: t, pc: pc, nals: map[byte]int{}, pts: map[uint8]bool{}}
+	if o.sends {
+		stop := make(chan struct{})
+		t.Cleanup(func() { close(stop) })
+		for _, mt := range []string{pion.MimeTypeH264, pion.MimeTypeOpus} {
+			clock := uint32(90000)
+			if mt == pion.MimeTypeOpus {
+				clock = 48000
+			}
+			track, err := pion.NewTrackLocalStaticRTP(pion.RTPCodecCapability{MimeType: mt, ClockRate: clock}, mt, "client")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pc.AddTransceiverFromTrack(track, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionSendrecv}); err != nil {
+				t.Fatal(err)
+			}
+			go func() { // junk media toward the server
+				for seq := uint16(0); ; seq++ {
+					select {
+					case <-stop:
+						return
+					case <-time.After(2 * time.Millisecond):
+					}
+					_ = track.WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: seq, Timestamp: uint32(seq) * 450}, Payload: []byte{0x41, 1, 2, 3}})
+				}
+			}()
+		}
+	} else if _, err := pc.AddTransceiverFromKind(pion.RTPCodecTypeVideo, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionRecvonly}); err != nil {
 		t.Fatal(err)
 	}
 	pc.OnTrack(func(tr *pion.TrackRemote, _ *pion.RTPReceiver) {
@@ -77,6 +129,7 @@ func newViewer(t *testing.T, h *harness, camera string) *viewer {
 			}
 			annexb, _ := depack.Unmarshal(pkt.Payload)
 			v.mu.Lock()
+			v.pts[pkt.PayloadType] = true
 			if n := len(v.stamps); n == 0 || v.stamps[n-1] != pkt.Timestamp {
 				v.stamps = append(v.stamps, pkt.Timestamp)
 				v.times = append(v.times, time.Now())
@@ -99,8 +152,8 @@ func newViewer(t *testing.T, h *harness, camera string) *viewer {
 	}
 	<-gathered
 	res, body := h.post("/cameras/"+camera+"/webrtc", "application/sdp", pc.LocalDescription().SDP)
-	if res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusOK {
-		t.Fatalf("webrtc: %d %s", res.StatusCode, body)
+	if res.StatusCode != http.StatusCreated {
+		return v, res, body
 	}
 	if ct := res.Header.Get("Content-Type"); ct != "application/sdp" {
 		t.Errorf("answer content type %q", ct)
@@ -109,7 +162,7 @@ func newViewer(t *testing.T, h *harness, camera string) *viewer {
 	if err := pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: body}); err != nil {
 		t.Fatalf("answer: %v\n%s", err, body)
 	}
-	return v
+	return v, res, body
 }
 
 // frames waits until n distinct frames have arrived, with at least one IDR
@@ -302,3 +355,52 @@ func TestCameraRouteErrors(t *testing.T) {
 const audioOnlyOffer = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" +
 	"a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n" +
 	"m=audio 9 UDP/TLS/RTP/SAVPF 0\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:abcd\r\na=ice-pwd:abcdefghijklmnopqrstuvwx\r\na=setup:actpass\r\na=rtpmap:0 PCMU/8000\r\n"
+
+func h264Codec(pt uint8, fmtp string) pion.RTPCodecParameters {
+	return pion.RTPCodecParameters{
+		RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: fmtp},
+		PayloadType:        pion.PayloadType(pt),
+	}
+}
+
+// The answer carries exactly the payload type the video is sent with, even
+// when the offer lists other H.264 codecs first; an offer with only
+// packetization-mode 0 is refused.
+func TestWebRTCNegotiatedPayloadType(t *testing.T) {
+	h := demoCamera(t, CameraConfig{ID: "front", Source: "demo:shed", Quality: "sd"})
+	v, res, body := offerFrom(t, h, "front", viewerOpts{codecs: []pion.RTPCodecParameters{
+		h264Codec(112, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032"),
+		h264Codec(111, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"),
+	}})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("webrtc: %d %s", res.StatusCode, body)
+	}
+	v.frames(16, 10*time.Second)
+	v.mu.Lock()
+	pts := v.pts
+	v.mu.Unlock()
+	if len(pts) != 1 || !pts[111] {
+		t.Errorf("payload types %v, want only 111", pts)
+	}
+	if !strings.Contains(body, "a=rtpmap:111 H264/90000") || strings.Contains(body, "a=rtpmap:112 ") {
+		t.Errorf("answer codecs:\n%s", body)
+	}
+
+	_, res, body = offerFrom(t, h, "front", viewerOpts{codecs: []pion.RTPCodecParameters{
+		h264Codec(102, "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f"),
+	}})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("mode 0 only: %d %s", res.StatusCode, body)
+	}
+}
+
+// A peer that also sends media still gets video, and what it sends is
+// ignored (run with -race: go2rtc would read it into shared counters).
+func TestWebRTCIgnoresInboundMedia(t *testing.T) {
+	h := demoCamera(t, CameraConfig{ID: "front", Source: "demo:shed", Quality: "sd"})
+	v, res, body := offerFrom(t, h, "front", viewerOpts{sends: true})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("webrtc: %d %s", res.StatusCode, body)
+	}
+	v.frames(31, 10*time.Second)
+}

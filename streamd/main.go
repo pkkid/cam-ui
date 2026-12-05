@@ -31,7 +31,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	fs.SetOutput(io.Discard) // stderr carries JSON lines only
 	listen := fs.String("listen", "127.0.0.1:0", "loopback address to listen on")
 	parentPID := fs.Int("parent-pid", 0, "exit when this process exits")
-	demoDir := fs.String("demo-dir", "", "folder of demo clips (default: found next to the binary)")
+	demoDir := fs.String("clips", "", "folder of demo clips (default: found next to the binary)")
 	if err := fs.Parse(args); err != nil {
 		log.Error("args", Entry{Code: "bad_args", Msg: "invalid arguments"}) // never echo values
 		return 2

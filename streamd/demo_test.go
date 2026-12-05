@@ -15,7 +15,7 @@ var testDemoDir = filepath.Join("..", "test", "fixtures", "demo")
 // startDemo runs the server with the committed demo clips.
 func startDemo(t *testing.T) *harness {
 	t.Helper()
-	return start(t, "--listen", "127.0.0.1:0", "--demo-dir", testDemoDir)
+	return start(t, "--listen", "127.0.0.1:0", "--clips", testDemoDir)
 }
 
 func TestDemoClipName(t *testing.T) {
@@ -144,7 +144,7 @@ func TestFindDemoDir(t *testing.T) {
 
 // Without a clip folder a demo camera is listed offline with the reason.
 func TestDemoWithoutClips(t *testing.T) {
-	h := start(t, "--listen", "127.0.0.1:0", "--demo-dir", t.TempDir())
+	h := start(t, "--listen", "127.0.0.1:0", "--clips", t.TempDir())
 	h.hello()
 	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "front", Source: "demo:front-door"}}})
 	h.eventually(func() bool { s, _ := h.status(); return len(s.Cameras) == 1 })

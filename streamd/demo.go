@@ -57,7 +57,7 @@ func clipPath(dir, name, quality string) string {
 	return filepath.Join(dir, name+".h264")
 }
 
-// findDemoDir returns the clip folder: the --demo-dir flag when given,
+// findDemoDir returns the clip folder: the --clips flag when given,
 // else the first that exists of <binary dir>/../demo (packaged:
 // resources/bin next to resources/demo) and <binary dir>/../../test/fixtures/demo
 // (dev: resources/bin in the repo). Empty when none exists.
