@@ -1,14 +1,18 @@
 /**
  * The capture script's redaction, run over invented Wyze responses with a
- * planted value in every field that must not survive. Nothing here reaches
- * Wyze: the capture runs against an in-memory transport, and test/setup.ts
- * blocks any Wyze host besides. Every value below is invented.
+ * planted value in every field that must not survive, and over the fake
+ * Wyze's responses. Nothing here reaches Wyze: the capture runs against an
+ * in-memory transport or the loopback fake, and test/setup.ts blocks any
+ * Wyze host besides. Every value below is invented.
  */
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import { DEVICES, type FakeAccount, iotcInfo, PLAIN, SMS, TOTP } from "../test/fake-wyze/fixtures";
+import { type FakeWyze, startFakeWyze, wyzeHash } from "../test/fake-wyze/server";
 
 // @ts-expect-error: plain .mjs script, no types.
 import * as cap from "./wyze-capture.mjs";
@@ -384,4 +388,63 @@ describe("wyze-capture terminal input", () => {
     t.stdin.emit("data", "abc\u0003");
     await expect(p).rejects.toThrow("Stopped.");
   });
+});
+
+describe("wyze-capture against the fake Wyze", () => {
+  /**
+   * The capture's requests, sent over loopback to test/fake-wyze. The fake
+   * takes the second-factor code at /api/user/login with the developer keys,
+   * while the script sends it as wyze-sdk does (/user/login, app key); this
+   * adapter maps that one call. Which is right is for the real capture to
+   * show (M3.11).
+   */
+  function toFake(wyze: FakeWyze, account: FakeAccount) {
+    return (url: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const u = new URL(url);
+      expect(["auth-prod.api.wyze.com", "api.wyzecam.com"]).toContain(u.hostname);
+      if (u.pathname === "/user/login") {
+        u.pathname = "/api/user/login";
+        headers = { ...headers, keyid: account.keyId, apikey: account.apiKey };
+      }
+      return cap.httpPost(`${wyze.origin}${u.pathname}${u.search}`, body, headers);
+    };
+  }
+
+  for (const account of [PLAIN, TOTP, SMS]) {
+    it(`finds no account or device value in any file (${account.secondFactor})`, async () => {
+      const wyze = await startFakeWyze();
+      try {
+        const map: Record<string, string> = {
+          "Wyze email: ": account.email,
+          "Wyze password: ": account.password,
+          "Key ID: ": account.keyId,
+          "API Key: ": account.apiKey,
+          "Code: ": account.code,
+        };
+        const files: { name: string; text: string }[] = await cap.capture({ ask: async (q: string) => map[q], post: toFake(wyze, account), wait: async () => {} });
+        const all = files.map((f) => f.text).join("\n");
+        expect(files.map((f) => f.name)).toContain("get_iotc_info.HL_PAN3.json");
+        expect(wyze.count("/app/v2/device/get_device_Info")).toBe(cap.MAX_MODELS);
+
+        const secrets = [account.email, account.password, account.keyId, account.apiKey, account.userId, account.nickname, wyzeHash(account.password), ...wyze.issued, "fake-totp-app"];
+        if (account.code) secrets.push(account.code);
+        for (const d of DEVICES) {
+          const io = iotcInfo(d);
+          secrets.push(d.mac, d.nickname, d.firmware_ver, d.hardware_ver, io.p2p_id, io.enr);
+          if (io.ip) secrets.push(io.ip);
+          if (d.device_params.camera_thumbnails) secrets.push(d.device_params.camera_thumbnails.thumbnails_url);
+        }
+        const lower = all.toLowerCase();
+        for (const s of secrets) expect(lower.includes(String(s).toLowerCase()), `leaked ${s}`).toBe(false);
+        expect(lower).not.toContain("fake");
+        expect(lower).not.toContain("example.com");
+        // The models the fake lists survive.
+        const list = JSON.parse(files.find((f) => f.name === "get_object_list.json")!.text);
+        const models = new Set(list.response.data.device_list.map((d: { product_model: string }) => d.product_model));
+        for (const m of ["WYZEDB3", "HL_CAM4", "WYZEC1-JZ", "GW_BE1"]) expect(models.has(m)).toBe(true);
+      } finally {
+        await wyze.close();
+      }
+    });
+  }
 });
