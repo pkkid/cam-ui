@@ -206,9 +206,9 @@ Params are a union on `brand`: each brand's fields come from its
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`), route (`lan`, `relay`), resolution, fps, kbps, uptime, last error. Local only, poll 2s | v1 |
-| `stream.connect` | query | `camera`, `offer` (SDP, at most 64 KB) | WebRTC signaling for the window's player: `{ answer }`, the stream server's SDP. `surfaces: ["ui"]`; not in the palette | v1 |
+| `stream.connect` | query | `camera`, `offer` (SDP, at most 64 KB, passed on unchanged: never trimmed, since an SDP ends in CRLF) | WebRTC signaling for the window's player: `{ answer }`, the stream server's SDP. `surfaces: ["ui"]`; not in the palette | v1 |
 | `stream.restart` | write | `camera` | Reconnects one camera's stream (the camera keeps running); `camera_offline` when it is off or offline | v1 |
-| `stream.quality.set` | write | `camera`, `quality: hd\|sd` | Tells the stream server, then keeps it in settings (`cameras[id].quality`; unset is HD). Needs `quality` | v1 |
+| `stream.quality.set` | write | `camera`, `quality: hd\|sd`, `save?` (default true) | Tells the stream server, then keeps it in settings (`cameras[id].quality`; unset is HD). `save: false` only switches the running stream: the wall's tile-size choice for a camera with no saved quality. Needs `quality` | v1 |
 | `stream.path.set` | write | `camera`, `path` (`auto` or one in the camera's `path.offered`) | Overrides the automatic choice, kept in settings (`cameras[id].path`, null for `auto`); any other path is `bad_params` naming the choices. Needs `stream_path` | v1 |
 | `stream.talk.start` / `.stop` | write | `camera` | Two-way audio; the window sends the microphone track over the same WebRTC session. `surfaces: ["ui"]`. Needs `talk` | later |
 
