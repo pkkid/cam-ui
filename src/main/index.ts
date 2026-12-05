@@ -32,7 +32,8 @@ import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { BRANDS, createBrandBackends } from "../core/brands";
 import { createDemoBackend, createDemoStreams } from "../core/demo";
-import { createEngine, type Engine, memorySettings } from "../core/engine";
+import { createEngine, type Engine } from "../core/engine";
+import { fileSettings } from "../core/settings";
 import type { HostActions, Surface } from "../core/spec";
 import type { StreamServer } from "../core/streams";
 import { type CliHost, cliMain, NO_LIVE_BACKEND, nodeHost } from "../cli";
@@ -127,9 +128,8 @@ function windowActions(): HostActions {
 type EngineMode = "demo" | "live";
 
 /**
- * The engine for any surface. Demo never opens the SecretStore. Settings stay
- * in memory until M1.7 adds the settings.json store. Only the window gets
- * host actions.
+ * The engine for any surface. Demo never opens the SecretStore. Every surface
+ * shares settings.json in the config dir. Only the window gets host actions.
  */
 function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let backends: Backend[];
@@ -146,7 +146,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   return createEngine({
     backends,
     ...(streams ? { streams } : {}),
-    settings: memorySettings(),
+    settings: fileSettings(configPaths(dir).settings),
     surface,
     host: {
       version: appVersion,

@@ -154,7 +154,7 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age | v1 |
+| `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age, plus a one-line message (demo mode, or no brand set up or signed in) | v1 |
 | `auth.login.start` | write | `brand`, then the brand's fields (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer `needs_verification` | v1 |
 | `auth.login.verify` | write | `brand`, `code` | Finishes a sign-in that asked for a code | v1 |
 | `auth.logout` | write | `brand` | Signs out of that brand and forgets its tokens and camera keys on this computer | v1 |
@@ -163,13 +163,13 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `account.get` | query | `brand?` | Per brand: email, name, camera count; for Wyze, Cam Plus state (read only, never upsold) | v1 |
+| `account.get` | query | `brand?` | Per brand: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo` | v1 |
 
 ### camera (`commands/camera.ts`)
 
 | Id | Effect | Params | Needs | Notes | Status |
 | --- | --- | --- | --- | --- | --- |
-| `camera.list` | query | `group?` | - | Every camera from every signed-in brand, with brand, state, model, capabilities, stream path. Poll 60s | v1 |
+| `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
 | `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
 | `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures | v1 |
 | `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
@@ -226,12 +226,18 @@ Params are a union on `brand`: each brand's fields come from its
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
-| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand) | v1 |
-| `app.groups.set` | write | `groups: string[]` | Group names, in order | v1 |
+| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params` | v1 |
+| `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |
 | `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |
 | `app.access.set` | write | `cli?`, `mcp?`, `secrets?`, `images?` | Window only: hidden from MCP, `bad_params` from the CLI | v1 |
-| `app.audit.list` | query | `since?` | CLI and MCP calls, never their results | v1 |
+| `app.audit.list` | query | `since?`, `limit?` | CLI and MCP calls this week, never their results | v1 |
 | `app.cli.install` | write | | Puts `cam-ui` on PATH. Not an MCP tool | v1 |
+
+### demo (`commands/demo.ts`, scope app, `demoOnly`)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `demo.scenario.set` | write | `scenario` | Resets the demo fixtures to a scenario (`default`, `all_live`, `reconnecting`, `empty`, `slow`, `signed_out`), undoing every change. Registered only in demo mode | v1 |
 
 Not commands: the wall layout, the group being viewed, mute, volume, full
 screen, theme and panel sizes. They are view state in the renderer, as

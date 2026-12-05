@@ -84,6 +84,8 @@ export interface Backend {
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
   eventMedia?(id: M.EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
   deleteEvents?(ids: M.EventId[]): Promise<void>;
+  /** Email, name and plan for `account.get`, when the brand reports them. Needs a session. */
+  accountInfo?(): Promise<M.AccountInfo>;
 }
 
 export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";

@@ -241,3 +241,53 @@ export type AppSettings = {
 export type HostEvent =
   | { type: "session.changed"; brand: BrandId; state: "signed_out" | "signed_in"; storage: SessionStorageKind }
   | { type: "demo.changed"; demo: boolean };
+
+// ---------------------------------------------------------------------------
+// Command results
+
+/**
+ * A camera as `camera.list` and `camera.get` return it: the brand's camera,
+ * the app's local choices for it (settings.json) and its stream state.
+ */
+export type CameraView = Camera & {
+  /** The local name when set, else the brand's name. */
+  displayName: string;
+  /** The local name from `app.cameras.set`, or null. */
+  localName: string | null;
+  /** From the stream server when it reports the camera, else from the camera. */
+  state: CameraState;
+  /** Left off the wall. */
+  hidden: boolean;
+  group: string | null;
+  /** Wall position, lowest first; null sorts after every ordered camera. */
+  order: number | null;
+};
+
+/** Account details a backend may report (`Backend.accountInfo`). Never a token or key. */
+export type AccountInfo = {
+  email: string | null;
+  name: string | null;
+  /** The plan the brand reports for the account (Wyze: Cam Plus), read only. */
+  plan: string | null;
+};
+
+/** One brand's account, as `account.get` lists it. */
+export type AccountSummary = AccountInfo & {
+  brand: BrandId;
+  /** "Wyze" */
+  label: string;
+  signedIn: boolean;
+  /** Cameras this brand lists. */
+  cameras: number;
+};
+
+/** `auth.status`: every active brand's sign-in state. Never a token or key. */
+export type AuthStatus = {
+  /** True when the demo backend replaces every brand. */
+  demo: boolean;
+  /** True when at least one brand is signed in. */
+  signedIn: boolean;
+  brands: BrandStatus[];
+  /** One line for people: who is signed in, or that nobody is. */
+  message: string;
+};
