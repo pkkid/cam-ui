@@ -79,14 +79,11 @@ describe("Re-import in Settings, Cameras", () => {
     expect(reimportButton([account({})], false).blocked).toMatch(/^Re-importing cameras comes in/);
   });
 
-  it("on the demo account reads Re-import from Demo, and runs camera.import when the engine offers it", async () => {
+  it("on the demo account reads Re-import from Demo, and runs camera.import", async () => {
     const engine = demoEngine();
-    const offered = engine.commands().some((c) => c.id === "camera.import");
-    const button = reimportButton(await runOk<AccountSummary[]>("account.get", {}, engine), offered);
+    expect(engine.commands().some((c) => c.id === "camera.import")).toBe(true);
+    const button = reimportButton(await runOk<AccountSummary[]>("account.get", {}, engine), true);
     expect(button.label).toBe("Re-import from Demo");
-    const res = await engine.execute("camera.import", button.params);
-    // camera.import arrives with M3.7; until then the button is blocked and the engine answers unknown_command.
-    if (offered) expect(res.ok).toBe(true);
-    else expect(res).toMatchObject({ ok: false, error: { code: "unknown_command" } });
+    expect(await engine.execute("camera.import", button.params)).toMatchObject({ ok: true });
   });
 });
