@@ -26,7 +26,7 @@ Lessons carried over from Mesh UI's roadmap:
 | Milestone | Goal | Status |
 | --- | --- | --- |
 | M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
-| M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | planned |
+| M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | planned ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | |
@@ -41,6 +41,8 @@ milestone that touches the maintainer's cameras, read-only. Writes wait
 for M4, events for M5.
 
 ## M1: Skeleton
+
+Issue: [#1](https://github.com/pkkid/cam-ui/issues/1) (parent of every M1 story)
 
 Goal: run `pnpm dev:demo` and see the wall of demo cameras in the Cam UI
 shell, switch themes, open the command palette and Settings, and get the
@@ -91,6 +93,7 @@ files: one-line edits by anyone), `src/shared/types.ts`, `src/core/poll.ts`,
 there for every later command test).
 
 ### M1.1 Scaffold and core contracts ☐
+- issue: [#2](https://github.com/pkkid/cam-ui/issues/2)
 - after: (none)
 - docs: architecture/overview.md, architecture/commands.md, architecture/backends.md, architecture/brands.md, architecture/data-model.md, testing.md
 - files: package.json, pnpm-lock.yaml, tsconfig.json, electron.vite.config.ts, vitest.config.ts, .gitignore, src/core/model.ts, src/core/backend.ts, src/core/spec.ts, src/core/registry.ts, src/core/engine.ts, src/core/engine.test.ts, src/core/spec.test.ts, src/core/errors.ts, src/core/poll.ts, src/core/format.ts, src/core/format.test.ts, src/core/streams.ts, src/core/brands/index.ts, src/core/brands/brands.test.ts, src/core/commands/index.ts, src/core/commands/testkit.ts, src/core/demo/index.ts, src/cli/index.ts, src/main/index.ts, src/preload/index.ts, src/renderer/index.html, src/renderer/src/main.tsx, src/renderer/src/App.tsx, test/setup.ts
@@ -98,6 +101,7 @@ there for every later command test).
 - done when: `pnpm check` passes and `pnpm dev` opens an empty window; engine tests cover unknown_command, bad_params, an ambiguous name, not_supported (checked before needs_confirm), needs_confirm (disruptive and destructive), success, and a thrown backend error mapped to brand_error; `spec.test.ts` fails a camera-scoped command without `needs`; a test proves the fetch guard blocks Wyze.
 
 ### M1.2 Demo backend and fixtures ☐
+- issue: [#3](https://github.com/pkkid/cam-ui/issues/3)
 - after: M1.1
 - docs: architecture/backends.md (demo), architecture/data-model.md, testing.md
 - files: src/core/demo/backend.ts, src/core/demo/fixtures.ts, src/core/demo/scenario.ts, src/core/demo/streams.ts, src/core/demo/scenes.ts, src/core/demo/backend.test.ts, src/core/demo/index.ts
@@ -105,6 +109,7 @@ there for every later command test).
 - done when: fixtures are typed against `model.ts`; tests check every camera's capabilities match the methods it uses and that counts and states agree between cameras and stream status; no real names, MACs or IPs.
 
 ### M1.3 Electron host: keychain, IPC, preload and window ☐
+- issue: [#4](https://github.com/pkkid/cam-ui/issues/4)
 - after: M1.1
 - docs: architecture/security.md, architecture/overview.md (processes and hosts, config files), ux/overview.md (window layout)
 - files: src/main/index.ts, src/main/secret-store.ts, src/main/secret-store.test.ts, src/main/ipc.ts, src/main/ipc.test.ts, src/main/paths.ts, src/main/window-state.ts, src/main/window-state.test.ts, src/main/demo-switch.ts, src/main/demo-switch.test.ts, src/main/cli-host.ts, src/preload/index.ts, src/shared/types.ts, src/renderer/src/global.d.ts
@@ -112,6 +117,7 @@ there for every later command test).
 - done when: host tests cover keychain, `basic_text` and unavailable stores, plaintext and undecryptable files, and per-brand sections; a test proves no IPC payload can carry a `StreamSource` or token field; `pnpm dev:demo` opens the window.
 
 ### M1.4 CLI surface ☐
+- issue: [#5](https://github.com/pkkid/cam-ui/issues/5)
 - after: M1.1
 - docs: architecture/cli-and-mcp.md
 - files: src/cli/index.ts, src/cli/args.ts, src/cli/run.ts, src/cli/format.ts, src/cli/script.ts, src/cli/format.test.ts, test/cli/cli.test.ts, scripts/cam-ui-dev.mjs
@@ -119,6 +125,7 @@ there for every later command test).
 - done when: CLI tests spawn the built CLI with `--demo` and a temp user data dir and cover each format, exit code and the script rules; `pnpm -s cam-ui --demo run camera.list` prints a table once M1.7 lands (until then, `app.settings.get`).
 
 ### M1.5 MCP surface ☐
+- issue: [#6](https://github.com/pkkid/cam-ui/issues/6)
 - after: M1.1
 - docs: architecture/cli-and-mcp.md (MCP server), architecture/security.md (access levels)
 - files: src/cli/mcp.ts, src/core/access.ts, src/core/access.test.ts, src/core/audit.ts, src/core/audit.test.ts, test/mcp/mcp.test.ts
@@ -126,6 +133,7 @@ there for every later command test).
 - done when: in-process tests list tools, check names, schemas and annotations, call a query and a needs_confirm command with and without `confirm`, prove Read only hides writes and an image command is `access_denied` while images are off.
 
 ### M1.6 Themes, theme editor and UI primitives ☐
+- issue: [#7](https://github.com/pkkid/cam-ui/issues/7)
 - after: M1.1
 - docs: design/design-system.md, ux/overview.md
 - files: src/renderer/src/index.css, src/renderer/src/lib/themePalettes.ts, src/renderer/src/lib/themes.ts, src/renderer/src/lib/themeLibrary.ts, src/renderer/src/lib/themeColor.ts, src/renderer/src/lib/vscodeTheme.ts, src/renderer/src/lib/vscodeTheme.test.ts, src/renderer/src/lib/utils.ts, src/shared/vscode-theme.ts, src/renderer/src/features/themeEditor/ThemeColorField.tsx, src/renderer/src/features/themeEditor/ThemeEditorHost.tsx, src/renderer/src/features/themeEditor/ThemeEditorPanel.tsx, src/renderer/src/features/themeEditor/themeEditor.test.ts, src/renderer/src/features/themeEditor/themeEditorRoles.ts, src/renderer/src/features/themeEditor/themeEditorStore.ts, src/renderer/src/features/themeEditor/themeInspector.ts, src/renderer/src/components/ui/button.tsx, src/renderer/src/components/ui/badge.tsx, src/renderer/src/components/ui/card.tsx, src/renderer/src/components/ui/checkbox.tsx, src/renderer/src/components/ui/confirm.tsx, src/renderer/src/components/ui/dialog.tsx, src/renderer/src/components/ui/input.tsx, src/renderer/src/components/ui/kbd.tsx, src/renderer/src/components/ui/menu.tsx, src/renderer/src/components/ui/popover.tsx, src/renderer/src/components/ui/segmented.tsx, src/renderer/src/components/ui/select.tsx, src/renderer/src/components/ui/spinner.tsx, src/renderer/src/components/ui/status.tsx, src/renderer/src/components/ui/switch.tsx, src/renderer/src/components/ui/time-ago.tsx, src/renderer/src/components/ui/title-tooltips.tsx, src/renderer/src/components/ui/toast.tsx, src/renderer/src/components/ui/video-chip.tsx
@@ -133,6 +141,7 @@ there for every later command test).
 - done when: themes switch live and persist; the theme editor opens and edits a theme; `vscodeTheme` and theme editor tests pass as in Mesh UI; gallery screenshots in Gruvbox Hard light and dark are in the PR.
 
 ### M1.7 Camera, stream, account and app commands ☐
+- issue: [#8](https://github.com/pkkid/cam-ui/issues/8)
 - after: M1.2
 - docs: architecture/commands.md (account, camera, stream, app), architecture/data-model.md
 - files: src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/commands/stream.ts, src/core/commands/stream.test.ts, src/core/commands/account.ts, src/core/commands/account.test.ts, src/core/commands/app.ts, src/core/commands/app.test.ts, src/core/commands/demo.ts, src/core/commands/auth.ts, src/core/commands/auth.test.ts, src/core/settings.ts, src/core/settings.test.ts
@@ -140,6 +149,7 @@ there for every later command test).
 - done when: every command has tests through `engine.execute` covering success and `bad_params`; `app.cameras.set` on an unknown camera is `bad_params`; a camera-scoped command with a capability the Shed camera lacks answers `not_supported` (use `stream.quality.set`'s `needs: quality` via a test-only spec if no M1 command needs one); `cam-ui --demo run camera.list` prints the seven cameras.
 
 ### M1.8 Shell: topbar, routes and navigation ☐
+- issue: [#9](https://github.com/pkkid/cam-ui/issues/9)
 - after: M1.3, M1.6
 - docs: ux/overview.md, design/design-system.md (shell), ux/pages/sign-in.md
 - files: src/renderer/src/App.tsx, src/renderer/src/app/router.tsx, src/renderer/src/app/routes.ts, src/renderer/src/app/useCommand.ts, src/renderer/src/app/useCommand.test.ts, src/renderer/src/app/poll.test.ts, src/renderer/src/lib/shortcuts.ts, src/renderer/src/lib/shortcuts.test.ts, src/renderer/src/lib/titlebarInset.ts, src/renderer/src/lib/titlebarInset.test.ts, src/shared/shortcuts.ts, src/renderer/src/features/shell/TopBar.tsx, src/renderer/src/features/shell/Crumbs.tsx, src/renderer/src/features/shell/WindowControls.tsx, src/renderer/src/features/shell/ComingSoon.tsx, src/renderer/src/features/shell/PageLoading.tsx, src/renderer/src/features/shell/NoBrandYet.tsx, scripts/ui-shot.mjs, test/ui-shots/shots.ts
@@ -147,6 +157,7 @@ there for every later command test).
 - done when: every route renders without console errors; shortcuts have tests; `pnpm ui:shot` produces topbar shots in light and dark, shown in the PR; the window never opens on the maintainer's display during tests.
 
 ### M1.9 Command palette ☐
+- issue: [#10](https://github.com/pkkid/cam-ui/issues/10)
 - after: M1.7, M1.8
 - docs: ux/pages/command-palette.md, ux/overview.md (command palette, confirmations)
 - files: src/renderer/src/features/palette/CommandPalette.tsx, src/renderer/src/features/palette/PalettePreview.tsx, src/renderer/src/features/palette/PaletteResults.tsx, src/renderer/src/features/palette/ParamsForm.tsx, src/renderer/src/features/palette/placeRules.ts, src/renderer/src/features/palette/places.test.ts, src/renderer/src/features/palette/search.ts, src/renderer/src/features/palette/search.test.ts, src/renderer/src/lib/places.ts, src/renderer/src/virtual-places.d.ts, src/shared/places.ts, scripts/places.ts
@@ -154,6 +165,7 @@ there for every later command test).
 - done when: search and Places tests pass as in Mesh UI; running `camera.list` from the palette works; `ui:shot` of the palette matches [06-command-palette](mockups/06-command-palette.html) in light and dark, in the PR.
 
 ### M1.10 Settings ☐
+- issue: [#11](https://github.com/pkkid/cam-ui/issues/11)
 - after: M1.7, M1.8
 - docs: ux/pages/settings.md, architecture/cli-and-mcp.md (setup snippets)
 - files: src/renderer/src/features/settings/SettingsView.tsx, src/renderer/src/features/settings/AppearanceSection.tsx, src/renderer/src/features/settings/WallSection.tsx, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/settings/GroupsDialog.tsx, src/renderer/src/features/settings/AgentsSection.tsx, src/renderer/src/features/settings/ShortcutsSection.tsx, src/renderer/src/features/settings/AboutSection.tsx, src/renderer/src/features/settings/settings.test.ts, THIRD_PARTY_NOTICES.md
@@ -161,6 +173,7 @@ there for every later command test).
 - done when: every write goes through `app.*` commands; reorder and groups persist across restart; `ui:shot` of each section in light and dark, in the PR.
 
 ### M1.11 Wall with demo cameras ☐
+- issue: [#12](https://github.com/pkkid/cam-ui/issues/12)
 - after: M1.7, M1.8
 - docs: ux/pages/wall.md, ux/overview.md (camera states), design/design-system.md (camera state, video tiles)
 - files: src/renderer/src/features/wall/WallView.tsx, src/renderer/src/features/wall/WallGrid.tsx, src/renderer/src/features/wall/layout.ts, src/renderer/src/features/wall/layout.test.ts, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/TileState.tsx, src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/WallTools.tsx, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/wall/PlaceholderVideo.tsx
@@ -168,6 +181,7 @@ there for every later command test).
 - done when: layout and state mapping tests pass; the Shed camera shows no Snapshot or Spotlight tools; `ui:shot` of the wall (all live, one of each state, a group, 1 + 5 layout) in light and dark, in the PR.
 
 ### M1.12 Package build and CI smoke ☐
+- issue: [#13](https://github.com/pkkid/cam-ui/issues/13)
 - after: M1.3, M1.4
 - docs: platform/build-and-release.md, testing.md
 - files: electron-builder.yml, .github/workflows/ci.yml, scripts/dist-smoke.mjs, package.json
@@ -175,5 +189,6 @@ there for every later command test).
 - done when: `pnpm dist:dir` builds and launches with `--demo` headless locally and `dist-smoke` passes; the smoke workflow is green on all three OS on the story's PR.
 
 ### M1.R Review ☐
+- issue: [#14](https://github.com/pkkid/cam-ui/issues/14)
 - owner: maintainer
 - after: M1.1, M1.2, M1.3, M1.4, M1.5, M1.6, M1.7, M1.8, M1.9, M1.10, M1.11, M1.12
