@@ -113,10 +113,17 @@ later improvement ([open questions](../open-questions.md)).
   the stderr log line is the acknowledgment: `hello` is logged once the
   token is set and `cameras` once the new list is in `/status`, so a
   client that needs the new state waits for that line before calling the
-  API.
+  API. The engine (`src/core/streams/process.ts`) sends a new token (64
+  hex characters) on every start and counts the server ready once an
+  authorized `GET /status` answers 200; it resends the latest camera list
+  at that moment.
 - **Listen:** `--listen` takes a loopback IP literal and port only
   (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
   with code 2 before binding.
+- **Restarts:** if it exits on its own, the engine starts it again with
+  backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
+  camera list. After 3 restarts inside a minute it gives up, and every call
+  answers `stream_error` until the next app start.
 - **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
   line). The server also exits when its parent pid disappears, so a crashed
   app never leaves it running.
@@ -138,6 +145,21 @@ later improvement ([open questions](../open-questions.md)).
 | `POST /cameras/{id}/quality` | `{"quality":"hd"\|"sd"}` |
 | `POST /cameras/{id}/ptz` | `{"direction":"left"}`, `{"pan":90,"tilt":10}` or `{"home":true}`. Wyze only for now (K-commands over the camera session); other sources answer 501 |
 | `GET /cameras/{id}/snapshot` | A JPEG from the latest keyframe (needs ffmpeg or a Go JPEG path, see open questions) |
+
+Shapes (the engine's side is `src/core/streams/protocol.ts`):
+
+- `GET /status` answers `{"cameras":[{"id","state","path","route","codec",
+  "width","height","fps","kbps","viewers","since","lastError"}]}`. `state`
+  is a `CameraState` from [data-model.md](data-model.md); `since` is ISO
+  time; `lastError` is `{"code","message","at"}` or null; unknown values
+  are null.
+- `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
+  application/sdp` and answers 200 or 201 with the answer SDP as the body.
+- `restart`, `quality` and `ptz` answer 204 on success.
+- A request without the right token gets 401, an unknown camera 404, an
+  unsupported action 501. Error bodies are never shown; the engine maps any
+  failure to `stream_error` with `detail.path` and `detail.status` (501 to
+  `not_supported`).
 
 Only the engine calls this API. The renderer never gets the port or token.
 

@@ -1,13 +1,16 @@
 /**
  * The stream server client interface: what `stream.*` commands call. The
- * real client (spawn contract, HTTP API, health) lands in M2 under
- * src/core/streams/; the demo backend has its own (src/core/demo). The
+ * real client (spawn contract, HTTP API, restarts) is src/core/streams/
+ * (`createStreamClient`); the demo backend has its own (src/core/demo). The
  * renderer never sees the stream server's port or token: SDP goes through
  * `stream.connect` over IPC. See docs/architecture/stream-server.md.
  */
 
 import { BackendError } from "./errors";
 import type { CameraId, Quality, StreamStatus } from "./model";
+import type { StreamCamera } from "./streams/protocol";
+
+export type { StreamCamera } from "./streams/protocol";
 
 export interface StreamServer {
   /** Every camera's stream status, or just one. Local only, cheap to poll. */
@@ -17,6 +20,14 @@ export interface StreamServer {
   /** Reconnects one camera's stream. */
   restart(camera: CameraId): Promise<void>;
   setQuality(camera: CameraId, quality: Quality): Promise<void>;
+  /**
+   * The cameras to serve, with their source URLs (secret: they go to the
+   * stream server on stdin only). Resent whenever the list changes.
+   * Optional: stream servers without real sources (demo, none) skip it.
+   */
+  setCameras?(cameras: StreamCamera[]): Promise<void>;
+  /** Stops the stream server. Optional, as setCameras. */
+  close?(): Promise<void>;
 }
 
 const NOT_YET = "The stream server comes in a later milestone.";
