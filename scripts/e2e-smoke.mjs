@@ -32,8 +32,9 @@
  * does, from Settings, Camera accounts, with an account that asks for a
  * code (`totp@example.com`, 123456), waits for Cameras found, opens the
  * wall and checks frames as above. Then it signs out (Sign out…, confirmed)
- * and checks the stream server serves no camera any more (`stream.status`
- * empty, no tile video) and the brand's secrets section is gone from
+ * and checks the stream server holds no camera any more (its own `cameras`
+ * log line, read through a wrapper in a staged copy of the app; no tile
+ * video) and the brand's secrets section is gone from
  * session.json. With a real keychain the section must exist while signed
  * in; without one (memory only) session.json must never be written. The
  * app is quit last and streamd must exit with it, as in demo mode.
@@ -51,7 +52,7 @@
  */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -368,13 +369,52 @@ async function signOut(session) {
   await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="false"]')`, "Sign out did not sign out");
 }
 
-/** The brand sections in session.json: null when there is no file. */
+/** The brand sections in session.json: null when there is no file. A file that cannot be read or parsed fails the run. */
 function sessionSections(userData) {
+  let raw;
   try {
-    return Object.keys(JSON.parse(readFileSync(join(userData, "session.json"), "utf8")).brands ?? {});
-  } catch {
-    return null;
+    raw = readFileSync(join(userData, "session.json"), "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return null;
+    throw err;
   }
+  return Object.keys(JSON.parse(raw).brands ?? {});
+}
+
+/**
+ * A copy of the app whose stream server is a wrapper that copies its stderr
+ * (JSON log lines; never a key or source) to `log`, so the run can read
+ * streamd's own camera count. `stream.status` cannot show it: it hides
+ * cameras the account no longer lists. Without a binary in `root` the copy
+ * has none either. test/ is linked for the demo clips.
+ */
+function stageWithStreamdLog(root, dir, log) {
+  const staged = join(dir, "app");
+  mkdirSync(join(staged, "resources/bin"), { recursive: true });
+  // A real copy: Electron resolves the main script's real path, and main finds resources/ from it.
+  cpSync(join(root, "out"), join(staged, "out"), { recursive: true });
+  cpSync(join(root, "package.json"), join(staged, "package.json"));
+  symlinkSync(join(repo, "node_modules"), join(staged, "node_modules"), "dir");
+  symlinkSync(join(repo, "test"), join(staged, "test"), "dir");
+  const real = join(root, "resources/bin", STREAMD);
+  if (existsSync(real)) {
+    const bin = join(staged, "resources/bin", STREAMD);
+    writeFileSync(bin, `#!/bin/bash\nexec ${JSON.stringify(real)} "$@" 2> >(tee -a ${JSON.stringify(log)} >&2)\n`);
+    chmodSync(bin, 0o755);
+  }
+  return staged;
+}
+
+/** The camera count in streamd's last `cameras` log line, or null before it sent one. */
+function streamdCameraCount(log) {
+  let count = null;
+  for (const line of (existsSync(log) ? readFileSync(log, "utf8") : "").split("\n")) {
+    try {
+      const e = JSON.parse(line);
+      if (e.event === "cameras") count = e.count ?? 0;
+    } catch {}
+  }
+  return count;
 }
 
 /** Runs a command through the app's own bridge, as the UI does. */
@@ -384,7 +424,7 @@ const pageCommand = (session, id, params = {}) => evaluate(session, `window.cam.
  * The --fake checks between start and quit. Fills `result` and returns the
  * problems found; frames are checked by the caller as in demo mode.
  */
-async function fakeChecks(session, { userData, account, timeout, result }) {
+async function fakeChecks(session, { userData, account, timeout, result, streamdLog }) {
   const problems = [];
   try {
     result.found = await signIn(session, account);
@@ -406,6 +446,7 @@ async function fakeChecks(session, { userData, account, timeout, result }) {
   if (result.storage === "keychain" && !result.sectionsSignedIn?.includes(result.brand)) problems.push(`signed in with a keychain, but session.json has no ${result.brand} section`);
   if (result.storage === "memory" && result.sectionsSignedIn !== null) problems.push("signed in without a keychain, but session.json was written");
   result.streamdSignedIn = streamdPids(result.appPid);
+  result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
 
   try {
     await signOut(session);
@@ -415,11 +456,11 @@ async function fakeChecks(session, { userData, account, timeout, result }) {
     return problems;
   }
   // The stream server is sent an empty camera list: nothing is served or played any more.
+  // Its own log says how many cameras it holds; stream.status hides cameras the account dropped.
   const deadline = Date.now() + 10_000;
   let served = null;
   while (Date.now() < deadline) {
-    const res = await pageCommand(session, "stream.status");
-    served = res.ok ? res.result.length : `error ${res.error?.code}`;
+    served = streamdCameraCount(streamdLog);
     if (served === 0) break;
     await sleep(200);
   }
@@ -428,8 +469,10 @@ async function fakeChecks(session, { userData, account, timeout, result }) {
   await sleep(1_000);
   result.videosAfterSignOut = await evaluate(session, `document.querySelectorAll("video[data-camera-video]").length`);
   result.sectionsSignedOut = sessionSections(userData);
-  log(`after sign-out: stream.status ${served} camera(s), ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
-  if (served !== 0) problems.push(`the stream server still serves ${served} camera(s) after sign-out`);
+  log(`streamd cameras: ${result.streamdCamerasSignedIn} while signed in`);
+  log(`after sign-out: streamd holds ${served} camera(s), ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
+  if (!(result.streamdCamerasSignedIn > 0)) problems.push(`streamd held ${result.streamdCamerasSignedIn} camera(s) while signed in`);
+  if (served !== 0) problems.push(`the stream server still holds ${served} camera(s) after sign-out`);
   if (result.videosAfterSignOut !== 0) problems.push(`the wall still has ${result.videosAfterSignOut} camera <video> after sign-out`);
   if (result.sectionsSignedOut?.includes(result.brand)) problems.push(`session.json still has a ${result.brand} section after sign-out`);
   return problems;
@@ -465,7 +508,9 @@ async function main() {
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
   }
-  const app = launch(opts.root, userData, childEnv(userData, xdg, fake?.origin), !opts.fake);
+  const streamdLog = join(scratch, "streamd.log");
+  const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
+  const app = launch(appRoot, userData, childEnv(userData, xdg, fake?.origin), !opts.fake);
   const result = { ok: false, mode: opts.fake ? "fake" : "demo", frames: 0, streamd: [], streamdExited: null };
   const problems = [];
   try {
@@ -476,7 +521,7 @@ async function main() {
     await waitForApp(session);
     result.appPid = app.child.pid;
     if (opts.fake) {
-      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result })));
+      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog })));
       result.streamd = result.streamdSignedIn ?? streamdPids(app.child.pid);
     } else {
       // The wall is the start route; make sure of it.

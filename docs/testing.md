@@ -98,12 +98,16 @@ window, the way a person does it, it:
 3. waits for a tile to decode frames, as the demo run does;
 4. checks the brand's section in `session.json`: present while signed in
    when there is a real keychain, never written when there is none;
-5. signs out (**Sign out…**, confirmed) and checks `stream.status` serves
+5. signs out (**Sign out…**, confirmed) and checks the stream server holds
    no camera, the wall has no tile video and the section is gone;
 6. closes the window and checks `cam-ui-streamd` exited with the app.
 
 Sign-out sends the stream server an empty camera list; the process itself
-stops with the app. With a keychain the run uses the app's existing
+stops with the app. The run reads the server's own camera count from its
+`cameras` log line: in `--fake` the app runs from a staged copy whose
+`cam-ui-streamd` is a wrapper that copies the server's stderr (log lines,
+never a key or source) to the run's temp dir. `stream.status` cannot show
+it, since it hides cameras the account no longer lists. With a keychain the run uses the app's existing
 "Cam UI Safe Storage" key; `session.json` lives only in the run's temp
 user data dir.
 

@@ -4,7 +4,7 @@
  * built app headless in live mode against it, signs in from Settings,
  * Camera accounts with an account that asks for a code, waits for Cameras
  * found, checks a wall tile decodes frames, signs out and checks the stream
- * server serves nothing and the brand's secrets section is gone, then quits
+ * server holds no camera (its own log) and the brand's secrets section is gone, then quits
  * and checks streamd exited with the app.
  *
  * Twice more it must fail: with the fake answering 500 to every sign-in,
@@ -35,7 +35,8 @@ type Result = {
   frames?: number;
   sectionsSignedIn?: string[] | null;
   sectionsSignedOut?: string[] | null;
-  servedAfterSignOut?: number | string | null;
+  streamdCamerasSignedIn?: number | null;
+  servedAfterSignOut?: number | null;
   videosAfterSignOut?: number;
   streamd?: number[];
   streamdExited?: boolean | null;
@@ -85,6 +86,8 @@ describe.skipIf(!enabled || process.platform !== "linux")("sign-in end to end on
     expect(result.found).toBeGreaterThan(0);
     expect(result.frames).toBeGreaterThanOrEqual(10);
     expect(result.signedOut).toBe(true);
+    // streamd's own camera count (its log), not stream.status, which hides cameras the account dropped.
+    expect(result.streamdCamerasSignedIn).toBeGreaterThan(0);
     expect(result.servedAfterSignOut).toBe(0);
     expect(result.videosAfterSignOut).toBe(0);
     // With a keychain the section exists while signed in; without one nothing is written.
