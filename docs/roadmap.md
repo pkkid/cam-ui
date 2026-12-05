@@ -397,7 +397,7 @@ edits by anyone).
 - scope: Add `wyze` to the allowlist and play `wyze://` sources (the URL shape go2rtc v1.10.0's `pkg/wyze` takes, built by the backend) through go2rtc's LAN TUTK producer, HD and SD by the camera's quality, into the same receiver and WebRTC path the demo source uses. Map failures to `lastError` codes the engine can act on (`timeout`, `auth`, `unsupported`), never logging the URL, IP, `p2pId` or `enr`. No relay and no KVS.
 - done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out); a MANUAL line covers a real LAN camera.
 
-### M3.4 M2 carry-overs ☐
+### M3.4 M2 carry-overs ✅ (#69)
 - issue: [#58](https://github.com/pkkid/cam-ui/issues/58)
 - after: M2.R
 - docs: architecture/stream-server.md (Wyze paths per camera, demo mode), reviews/M2.md

@@ -48,7 +48,7 @@ import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
-import { createStreamdHost, findStreamd, stopOnQuit } from "./streamd";
+import { createStreamdHost, demoClipsDir, findStreamd, stopOnQuit } from "./streamd";
 import { fitWindowState, readWindowState, trackWindowState, writeWindowState } from "./window-state";
 
 /** Matches --titlebar-height in the renderer's index.css (design-system.md: 44px). */
@@ -70,9 +70,11 @@ const isCli = cliIndex !== -1;
 let cliReadyAt: number | null = null;
 
 /** Every stream server this process starts (src/main/streamd.ts). */
+// Dev: the checkout root, two up from out/main (app.getAppPath() is out/main when Electron runs the file directly).
+const binaryInputs = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: path.resolve(__dirname, "../.."), platform: process.platform };
 const streamd = createStreamdHost({
-  // Dev: the checkout root, two up from out/main (app.getAppPath() is out/main when Electron runs the file directly).
-  command: findStreamd({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: path.resolve(__dirname, "../.."), platform: process.platform }),
+  command: findStreamd(binaryInputs),
+  clips: demoClipsDir(binaryInputs),
   log: (line) => console.error(line),
 });
 /**

@@ -11,7 +11,13 @@
  *   The server also watches `--parent-pid`, so a crashed app never leaves
  *   it running.
  *
- * In demo mode each demo camera goes to the server as a `demo:` source. A
+ * - Keeps each camera's unsaved quality (the wall's tile-size choice,
+ *   `stream.quality.set { save: false }`) and puts it in every camera list
+ *   it sends, so a resend (a path or settings change) never undoes it
+ *   (`keepQuality`).
+ *
+ * In demo mode each demo camera goes to the server as a `demo:` source, and
+ * the server gets the clips folder with `--clips` (`demoClipsDir`). A
  * dev checkout without Go has no binary: demo then shows M1's simulated
  * stream status, with one log line when a stream is first asked for, never
  * an error dialog.
@@ -22,9 +28,9 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createDemoStreams, type DemoBackend } from "../core/demo";
-import type { AppSettings } from "../core/model";
-import type { StreamServer } from "../core/streams";
+import { createDemoStreams, type DemoBackend, type RealStreamServer } from "../core/demo";
+import type { AppSettings, CameraId, Quality } from "../core/model";
+import type { StreamCamera, StreamServer } from "../core/streams";
 import { createStreamClient, type StreamClient } from "../core/streams/client";
 import type { StreamdOptions } from "../core/streams/process";
 
@@ -48,8 +54,7 @@ export function streamdPath({ packaged, resourcesPath, appPath, platform }: Bina
 
 /**
  * The demo clips (M2.7's layout): `<resources>/demo` when packaged,
- * `test/fixtures/demo` in a checkout. Not passed to the server yet: how
- * streamd is told the directory is M2.4's to define.
+ * `test/fixtures/demo` in a checkout. The host passes it as `--clips`.
  */
 export function demoClipsDir({ packaged, resourcesPath, appPath }: Omit<BinaryInputs, "platform">): string {
   return packaged ? path.join(resourcesPath, "demo") : path.join(appPath, "test", "fixtures", "demo");
@@ -66,6 +71,8 @@ export const MISSING_STREAMD = "stream server not found; demo shows simulated st
 export type StreamdHostOptions = {
   /** The binary from `findStreamd`, or null when missing. */
   command: string | null;
+  /** The demo clips folder (`demoClipsDir`), passed as `--clips`. Without it the server looks beside its binary. */
+  clips?: string;
   /** One line for the host's log (main: stderr). Never carries a token or source. */
   log: (line: string) => void;
   /** Extra client options (tests: the fake server's args and backoff). */
@@ -97,15 +104,65 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
   };
 }
 
+/**
+ * Keeps each camera's quality set in this process and puts it in every
+ * camera list sent through `server`, so resending the list (a path or
+ * settings change) never undoes it. A quality saved in settings wins again
+ * once `settings` shows it changed after the choice (`stream.quality.set`
+ * saves after calling here). The command never calls here with
+ * `save: false` while a quality is saved.
+ */
+export function keepQuality(server: RealStreamServer, settings?: () => Promise<AppSettings>): RealStreamServer {
+  /** Camera to its quality set here and the saved quality at that moment. */
+  const chosen = new Map<CameraId, { quality: Quality; saved: Quality | undefined }>();
+  /** The list as the engine built it, and as last sent. */
+  let built: StreamCamera[] | null = null;
+  let sent: StreamCamera[] = [];
+  const savedQuality = async (): Promise<Map<CameraId, Quality | undefined>> => {
+    const prefs = settings ? (await settings()).cameras : {};
+    return new Map(Object.entries(prefs).map(([id, p]) => [id, p?.quality]));
+  };
+  const send = async (cameras: StreamCamera[]): Promise<void> => {
+    const saved = await savedQuality();
+    sent = cameras.map((c) => {
+      const pick = chosen.get(c.id);
+      if (!pick) return c;
+      // Settings changed since the choice: they win from now on.
+      if (saved.get(c.id) !== pick.saved) {
+        chosen.delete(c.id);
+        return c;
+      }
+      return { ...c, quality: pick.quality };
+    });
+    await server.setCameras(sent);
+  };
+  return {
+    status: (camera) => server.status(camera),
+    connect: (camera, offer) => server.connect(camera, offer),
+    restart: (camera) => server.restart(camera),
+    setCameras: (cameras) => {
+      built = cameras;
+      return send(cameras);
+    },
+    setQuality: async (camera, quality) => {
+      chosen.set(camera, { quality, saved: (await savedQuality()).get(camera) });
+      // The list carries it too (a server without live switching takes it from there, and a restarted one starts with it).
+      if (built && sent.some((c) => c.id === camera && c.quality !== quality)) await send(built);
+      await server.setQuality(camera, quality);
+    },
+  };
+}
+
 export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
   const clients: StreamClient[] = [];
   return {
     clients,
     demoStreams(backend, settings) {
       if (!opts.command) return logOnFirstUse(createDemoStreams(backend), () => opts.log(`[cam-ui] ${MISSING_STREAMD}`));
-      const client = createStreamClient({ ...opts.client, command: opts.command });
+      const args = [...(opts.client?.args ?? []), ...(opts.clips ? ["--clips", opts.clips] : [])];
+      const client = createStreamClient({ ...opts.client, args, command: opts.command });
       clients.push(client);
-      return createDemoStreams(backend, { server: client, ...(settings ? { settings } : {}) });
+      return createDemoStreams(backend, { server: keepQuality(client, settings), ...(settings ? { settings } : {}) });
     },
     async stopAll() {
       await Promise.all(clients.map((c) => c.close().catch(() => {})));

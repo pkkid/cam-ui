@@ -97,8 +97,8 @@ export const DEMO_IDS = {
   shed: "rtsp:shed",
 } as const;
 
-const HD: DemoVariant = { width: 1920, height: 1080, fps: 20, kbps: 1400 };
-const HD_2K: DemoVariant = { width: 2560, height: 1440, fps: 20, kbps: 2200 };
+/** The demo clips' sizes and rate (test/fixtures/demo: 720p HD, 360p SD, 15 fps), so the simulated fallback matches real demo video. */
+const HD: DemoVariant = { width: 1280, height: 720, fps: 15, kbps: 900 };
 const SD: DemoVariant = { width: 640, height: 360, fps: 15, kbps: 280 };
 
 const noExtras = (): DemoExtras => ({ spotlight: null, floodlight: null, sirenUntil: null, ptz: null, presets: [], tracking: null, sd: null, latestFirmware: null });
@@ -148,7 +148,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         thumbnailAt: null,
       },
       scene: "porch",
-      stream: live({ hd: { ...HD, fps: 15, kbps: 1200 } }),
+      stream: live({ hd: { ...HD, kbps: 950 } }),
       extras: { ...noExtras(), latestFirmware: "1.0.42.12" },
       activity: { perDay: 22, types: [["motion", 10], ["person", 6], ["package", 2], ["sound", 2], ["other", 1]] },
     },
@@ -174,7 +174,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
       stream: live({
         path: "webrtc",
         reason: "fallback",
-        hd: HD_2K,
+        hd: { ...HD, kbps: 1050 },
         since: now - 52 * MIN,
         lastError: { code: "stream_error", message: "TUTK did not answer in time; using WebRTC.", at: now - 52 * MIN },
       }),
@@ -257,7 +257,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
       },
       scene: "garage",
       // Went offline two hours ago (the wall says "Last seen 2h ago").
-      stream: live({ hd: HD_2K, since: now - 2 * HOUR, lastError: { code: "camera_offline", message: "Garage stopped answering.", at: now - 2 * HOUR } }),
+      stream: live({ hd: { ...HD, kbps: 1050 }, since: now - 2 * HOUR, lastError: { code: "camera_offline", message: "Garage stopped answering.", at: now - 2 * HOUR } }),
       extras: { ...noExtras(), spotlight: false, sd: { totalMb: 128_000, freeMb: 96_000 }, latestFirmware: "4.58.2.3110" },
       activity: { perDay: 4, types: [["motion", 3], ["vehicle", 1]] },
     },
