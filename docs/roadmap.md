@@ -294,7 +294,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: `pnpm streamd:all` cross-compiles every target with `CGO_ENABLED=0` (macOS universal via lipo of arm64 and amd64, Windows x64 and arm64, Linux x64 and arm64) into `resources/bin/<os>-<arch>/`; electron-builder picks the right one per target into `extraResources`. `dist-smoke` checks the binary is in the package and answers its ready line. CI installs the pinned Go, builds `streamd` and runs `go test` on all three OS.
 - done when: `pnpm streamd:all` builds every target locally; `pnpm dist:dir` then `pnpm dist:smoke` pass with the binary inside; the CI smoke is green on all three OS on the story PR.
 
-### M2.8 Wall video ✅ (#PRNUM)
+### M2.8 Wall video ✅ (#50)
 - issue: [#37](https://github.com/pkkid/cam-ui/issues/37)
 - after: M2.4, M2.5, M2.6
 - docs: ux/pages/wall.md (tile, performance), design/design-system.md (video tiles), ux/overview.md (camera states)
