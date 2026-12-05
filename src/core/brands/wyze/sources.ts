@@ -31,13 +31,14 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !=
 
 /**
  * Fills the p2p id and `enr` from `get_iotc_info` for supported cameras the
- * list left without them (or whose last answer is older than an hour), and
- * stores them. One request per such camera, in turn.
+ * list left without them (or whose last answer is older than an hour, or
+ * that are in `fresh`), and stores them. One request per such camera, in turn.
  */
-async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, WyzeConnection>): Promise<Record<M.CameraId, WyzeConnection>> {
+async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, WyzeConnection>, fresh: ReadonlySet<M.CameraId>): Promise<Record<M.CameraId, WyzeConnection>> {
   const now = ctx.clock();
-  const stale = Object.entries(connections).filter(([, c]) => {
+  const stale = Object.entries(connections).filter(([id, c]) => {
     if (modelInfo(c.model).path !== "tutk") return false;
+    if (fresh.has(id)) return true;
     if (c.iotcAt !== undefined) return now - c.iotcAt >= IOTC_TTL_MS;
     return !c.p2pId || !c.enr || !c.ip;
   });
@@ -77,11 +78,13 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
 
 /**
  * Sources for every supported camera with complete details. Reads the
- * camera list first when nothing is stored yet.
+ * camera list first when nothing is stored yet. `fresh`: cameras whose keys
+ * the stream server just refused (`auth`); their details come from
+ * `get_iotc_info` again whatever their age.
  */
-export async function listSources(ctx: WyzeContext): Promise<M.StreamSource[]> {
+export async function listSources(ctx: WyzeContext, fresh: readonly M.CameraId[] = []): Promise<M.StreamSource[]> {
   if ((await ctx.load()).cameras === undefined) await listCameras(ctx);
-  const connections = await fillFromIotc(ctx, await storedConnections(ctx));
+  const connections = await fillFromIotc(ctx, await storedConnections(ctx), new Set(fresh));
   const out: M.StreamSource[] = [];
   for (const [camera, c] of Object.entries(connections)) {
     const path = modelInfo(c.model).path;

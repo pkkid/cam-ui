@@ -11,7 +11,8 @@
  *   reports `stream_error` with a hint to give the camera a DHCP
  *   reservation.
  * - `auth`: re-imports the cameras (camera list, then sources) at most once
- *   per camera per hour, so fresh keys reach the server.
+ *   per camera per hour, asking the brand for that camera's connection
+ *   details afresh (`sources({ fresh })`), so new keys reach the server.
  *
  * Cameras without a source (no path the app can play yet, such as WebRTC
  * in M3) never reach the server; `camera.list` shows them as unsupported.
@@ -90,6 +91,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const reimported = new Map<CameraId, number>();
   /** Cameras whose timeout at an unchanged address gets the DHCP hint, keyed by the failure's time. */
   const hinted = new Map<CameraId, string>();
+  /** Cameras each backend must read afresh on its next `sources()` (after an `auth` failure). */
+  const fresh = new Map<Backend, Set<CameraId>>();
   /** Refreshes in flight. */
   const work = new Set<Promise<void>>();
 
@@ -100,10 +103,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const failed = new Set<Backend>();
     for (const backend of opts.backends) {
       let sources: StreamSource[];
+      const want = fresh.get(backend);
       try {
         if (!(await backend.status()).signedIn) continue;
-        sources = await backend.sources();
+        fresh.delete(backend);
+        sources = await (want ? backend.sources({ fresh: [...want] }) : backend.sources());
       } catch {
+        // Still wanted: the next read asks again.
+        if (want) fresh.set(backend, new Set([...want, ...(fresh.get(backend) ?? [])]));
         // One brand failing leaves the others streaming, and its own cameras as last sent; the next call tries again.
         // The error could name a host: never log it.
         log(`[cam-ui] ${backend.label} stream sources could not be read`);
@@ -202,6 +209,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         const last = reimported.get(s.camera);
         if (last !== undefined && now() - last < REIMPORT_MS) continue;
         reimported.set(s.camera, now());
+        // The cached keys are what just failed: the brand reads this camera's details again.
+        fresh.set(backend, (fresh.get(backend) ?? new Set()).add(s.camera));
         track(refresh(s.camera, backend).then(() => {}));
       }
     }

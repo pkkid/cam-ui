@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { Backend } from "./backend";
+import { DEVICES, iotcInfo, PLAIN } from "../../test/fake-wyze/fixtures";
+import { PATHS, startFakeWyze } from "../../test/fake-wyze/server";
+import type { Backend, BrandSecrets } from "./backend";
+import { createWyzeBackend } from "./brands/wyze/backend";
+import { cameraId } from "./brands/wyze/cameras";
+import { hashPassword, WyzeClient } from "./brands/wyze/client";
 import { memorySettings } from "./engine";
 import type { CameraId, StreamSource, StreamStatus } from "./model";
 import { createLiveStreams, DHCP_HINT, type ListStreamServer, REIMPORT_MS } from "./session";
@@ -10,7 +15,7 @@ const src = (camera: string, ip: string, key = "k1"): StreamSource => ({ camera,
 
 /** A brand whose sources the test changes; `cameras()` applies `next` (what the brand would answer after a refresh). */
 function fakeBackend(sources: StreamSource[], brand = "wyze") {
-  const state = { signedIn: true, sources, next: null as StreamSource[] | null, camerasCalls: 0, sourcesCalls: 0 };
+  const state = { signedIn: true, sources, next: null as StreamSource[] | null, camerasCalls: 0, sourcesCalls: 0, fresh: [] as CameraId[][] };
   const backend = {
     brand,
     label: brand,
@@ -20,12 +25,30 @@ function fakeBackend(sources: StreamSource[], brand = "wyze") {
       if (state.next) state.sources = state.next;
       return [];
     },
-    sources: async () => {
+    sources: async (opts?: { fresh?: readonly CameraId[] }) => {
       state.sourcesCalls++;
+      state.fresh.push([...(opts?.fresh ?? [])]);
       return state.sources;
     },
   } as unknown as Backend;
   return { backend, state };
+}
+
+/** Brand secrets in memory, for the Wyze backend against the fake. */
+function memory(): BrandSecrets & { data: Record<string, unknown> | null } {
+  const s: BrandSecrets & { data: Record<string, unknown> | null } = {
+    data: null,
+    load: async () => s.data,
+    save: async (d) => {
+      s.data = structuredClone(d);
+      return "keychain";
+    },
+    clear: async () => {
+      s.data = null;
+    },
+    storage: async () => "keychain",
+  };
+  return s;
 }
 
 /** A stream server that lists what it was sent, with failures the test injects. */
@@ -213,6 +236,8 @@ describe("createLiveStreams", () => {
     await live.idle();
     expect(a.state.camerasCalls).toBe(1);
     expect(lists.at(-1)?.[0]?.source).toContain("enr=new");
+    // The re-import asks for that camera's details afresh; the first read did not.
+    expect(a.state.fresh).toEqual([[], ["wyze:A"]]);
 
     // Another auth failure inside the hour: no second re-import.
     now += REIMPORT_MS - 1;
@@ -227,5 +252,45 @@ describe("createLiveStreams", () => {
     await live.status();
     await live.idle();
     expect(a.state.camerasCalls).toBe(2);
+  });
+
+  it("after an auth failure, reads that camera's Wyze keys afresh even within the hour and resends them", async () => {
+    const now = Date.UTC(2026, 11, 5, 12, 0, 0);
+    const wyze = await startFakeWyze({ clock: () => now });
+    try {
+      const secrets = memory();
+      const c = new WyzeClient({ hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] });
+      const r = await c.auth<{ access_token: string; refresh_token: string }>({
+        path: PATHS.login,
+        body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
+        apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
+      });
+      secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+      const nursery = cameraId("02AA00000007");
+      await createWyzeBackend({ secrets, hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] }).sources();
+      // Keys cached inside the hour that the camera no longer takes.
+      const stored = secrets.data?.cameras as Record<string, Record<string, unknown>>;
+      stored[nursery] = { ...stored[nursery], enr: "staleEnr", iotcAt: now };
+      const iotcBefore = wyze.count(PATHS.iotcInfo);
+      const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] });
+
+      const { server, lists, errors } = fakeServer();
+      const live = createLiveStreams({ backends: [backend], server, clock: () => now, listWaitMs: 50 });
+      const enrSent = () => new URL(lists.at(-1)?.find((x) => x.id === nursery)?.source ?? "").searchParams.get("enr");
+      await live.status();
+      expect(enrSent()).toBe("staleEnr");
+      // A normal read within the hour: no get_iotc_info.
+      expect(wyze.count(PATHS.iotcInfo)).toBe(iotcBefore);
+
+      errors.set(nursery, { code: "auth", at: "t1" });
+      await live.status();
+      await live.idle();
+      // One get_iotc_info, for that camera only, and its new keys sent.
+      expect(wyze.count(PATHS.iotcInfo)).toBe(iotcBefore + 1);
+      expect(wyze.requests.filter((x) => x.path === PATHS.iotcInfo).at(-1)?.body).toMatchObject({ device_mac: "02AA00000007" });
+      expect(enrSent()).toBe(iotcInfo(DEVICES.find((d) => d.mac === "02AA00000007") as (typeof DEVICES)[number]).enr);
+    } finally {
+      await wyze.close();
+    }
   });
 });
