@@ -15,7 +15,12 @@ export type WyzeModel = {
   path: "tutk" | null;
 };
 
-/** By `product_model`. Names and paths from public compatibility reports, to be confirmed by M3.11. */
+/**
+ * By `product_model`. Names and paths from public compatibility reports. The
+ * capture (2026-12-05) saw `HL_CAM4` and `WYZE_CAKP2JFUS`, both typed
+ * `Camera` with `p2p_id`, `enr`, `ip` and `dtls` in the list; the rest wait
+ * for an account that has them.
+ */
 export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
   WYZEC1: { name: "Cam v1", path: null },
   "WYZEC1-JZ": { name: "Cam v2", path: "tutk" },

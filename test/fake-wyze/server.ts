@@ -8,11 +8,12 @@
  *   POST /app/user/refresh_token            new token pair from the refresh token
  *   POST /app/user/get_user_info            the account's email, name and Cam Plus (placeholder field)
  *   POST /app/v2/home_page/get_object_list  every device in the account
- *   POST /app/v2/device/get_device_Info     one device's properties
- *   POST /app/v2/device/get_iotc_info       one camera's P2P details
+ *   POST /app/v2/device/get_device_Info     one device's details, P2P keys and properties
+ *   POST /app/v2/device/get_iotc_info       the gateway error Wyze answered in the capture
  *
- * Shapes follow docs/wyze-api/endpoints.md and fixtures.ts; see README.md
- * for the controls tests use (expired tokens, rate limits, failures).
+ * Keys and types follow the read-only capture in test/fixtures/wyze/
+ * (`wyze-shapes.test.ts` compares them); see README.md for the controls
+ * tests use (expired tokens, rate limits, failures).
  *
  * In tests: `const wyze = await startFakeWyze()`, then pass `wyze.hosts` to
  * the client and `await wyze.close()` after. Standalone (dev only):
@@ -33,7 +34,7 @@ import type { FakeAccount, FakeDevice, FakeProperties } from "./fixtures";
 type Fixtures = {
   ACCOUNTS: readonly FakeAccount[];
   DEVICES: readonly FakeDevice[];
-  iotcInfo: (d: FakeDevice) => Record<string, unknown>;
+  iotcInfo: (d: FakeDevice) => { p2p_id: string; enr: string; ip: string | null; dtls: number };
   properties: (d: FakeDevice) => FakeProperties;
 };
 const loadFixtures = (): Promise<Fixtures> => import(new URL("./fixtures.ts", import.meta.url).href) as Promise<Fixtures>;
@@ -246,7 +247,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       if (body.password !== wyzeHash(account.password)) {
         return send(res, 400, { errorCode: Number(FAKE_CODES.authCredentials), description: "Invalid user name or password" });
       }
-      if (account.secondFactor === "none") return send(res, 200, { ...issue(account.userId), mfa_options: null, mfa_details: null, sms_session_id: null });
+      if (account.secondFactor === "none") return send(res, 200, { ...issue(account.userId), ...NO_MFA });
       if (!body.verification_code) {
         const session = account.secondFactor === "sms" ? `fake-sms-${randomBytes(6).toString("hex")}` : null;
         if (session) smsSessions.set(session, account.userId);
@@ -257,6 +258,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
           mfa_options: [account.secondFactor === "sms" ? "PrimaryPhone" : "TotpVerificationCode"],
           mfa_details: account.secondFactor === "totp" ? { totp_apps: [{ app_id: "fake-totp-app", app_name: "Authenticator" }] } : null,
           sms_session_id: session,
+          email_session_id: null,
         });
       }
       const wantType = account.secondFactor === "sms" ? "PrimaryPhone" : "TotpVerificationCode";
@@ -264,7 +266,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       if (body.mfa_type !== wantType || !idOk || body.verification_code !== account.code) {
         return send(res, 400, { errorCode: Number(FAKE_CODES.authCode), description: "Verification code is not right" });
       }
-      return send(res, 200, { ...issue(account.userId), mfa_options: null, mfa_details: null, sms_session_id: null });
+      return send(res, 200, { ...issue(account.userId), ...NO_MFA });
     }
 
     if (path === PATHS.sendSmsCode) {
@@ -289,11 +291,15 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
 
     if (!path.startsWith("/app/")) return send(res, 404, { msg: "not found" });
 
+    // Wyze answered get_iotc_info with a gateway (Spring style) error, not its envelope, for the
+    // request go2rtc v1.10.0 describes (capture 2026-12-05). The HTTP status was not captured; 400 is a guess.
+    if (path === PATHS.iotcInfo) return send(res, 400, gatewayError(now, path, 400, "Bad Request"), extra);
+
     const session = access.get(String(body.access_token ?? ""));
     if (!session || session.expired) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
     const account = byUser(session.userId);
     if (!account) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
-    const ok = (data: unknown) => send(res, 200, { code: FAKE_CODES.ok, ts: now, msg: "SUCCESS", data }, extra);
+    const ok = (data: unknown) => send(res, 200, { code: FAKE_CODES.ok, ts: now, msg: "SUCCESS", data, traceId: randomBytes(16).toString("hex") }, extra);
     const device = () => {
       const mac = String(body.device_mac ?? "");
       return devicesOf(account).find((d) => d.mac === mac && (!body.device_model || d.product_model === body.device_model)) ?? null;
@@ -305,27 +311,58 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     }
 
     if (path === PATHS.objectList) {
-      return ok({ device_list: devicesOf(account), device_group_list: [], device_sort_list: [] });
+      const list = devicesOf(account);
+      const cams = list.filter((d) => d.product_type === "Camera");
+      const groups = cams.length
+        ? [
+            {
+              device_list: cams.map((d) => ({ device_mac: d.mac, product_model: d.product_model })),
+              group_id: 1,
+              group_name: "Home",
+              group_type_id: 1,
+              group_type_logo_url: "https://fake-wyze.invalid/group.png",
+              logo_url: "",
+            },
+          ]
+        : [];
+      return ok({ device_group_list: groups, device_list: list, device_sort_list: list.map((d) => ({ mac: d.mac })) });
     }
     if (path === PATHS.deviceInfo) {
       const d = device();
       if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
       const props = fx.properties(d);
+      const params = d.device_params;
+      // Only cameras have P2P keys: a device Wyze does not type as one keeps the list's (empty) ones.
+      const p2p = d.product_type === "Camera" ? fx.iotcInfo(d) : { p2p_id: params.p2p_id ?? "", enr: d.enr, ip: params.ip ?? null, dtls: params.dtls ?? 0 };
       return ok({
         mac: d.mac,
-        product_model: d.product_model,
+        dtls: p2p.dtls,
+        main_device_dtls: params.main_device_dtls ?? 0,
+        first_activation_ts: d.first_activation_ts,
+        first_binding_ts: d.first_binding_ts,
+        enr: p2p.enr,
         nickname: d.nickname,
+        timezone_name: d.timezone_name,
+        product_model: d.product_model,
+        product_type: d.product_type,
+        hardware_ver: d.hardware_ver,
         firmware_ver: d.firmware_ver,
-        is_online: d.conn_state === 1,
+        user_role: d.user_role,
+        binding_user_nickname: d.binding_user_nickname,
+        parent_device_mac: d.parent_device_mac,
+        parent_device_enr: d.parent_device_enr,
+        binding_ts: d.binding_ts,
+        p2p_id: p2p.p2p_id,
+        p2p_type: params.p2p_type ?? 0,
+        ssid: params.ssid ?? "",
+        ip: p2p.ip ?? "",
+        public_ip: params.public_ip ?? "",
         property_list: Object.entries(props).map(([pid, value]) => ({ pid, value, ts: now })),
+        device_setting: {},
+        device_setting_channel: params.device_setting_channel ?? 1,
+        timezone_gmt_offset: d.timezone_gmt_offset,
       });
-    }
-    if (path === PATHS.iotcInfo) {
-      const d = device();
-      if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
-      if (!d || d.product_type !== "Camera") return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
-      return ok({ params: fx.iotcInfo(d) });
     }
     return send(res, 404, { code: "404", msg: "not found" });
   };
@@ -345,6 +382,14 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       server.close(() => resolve());
     });
   return fake;
+}
+
+/** The second-factor fields of a sign-in that needs none, as captured. */
+const NO_MFA = { mfa_options: null, mfa_details: null, sms_session_id: null, email_session_id: null };
+
+/** The gateway's error body (Spring style), as get_iotc_info answered in the capture. */
+export function gatewayError(now: number, path: string, status: number, error: string): Record<string, unknown> {
+  return { timestamp: new Date(now).toISOString(), path, status, error, requestId: randomBytes(4).toString("hex") };
 }
 
 /** Wyze's password hash: MD5 three times, hex. */

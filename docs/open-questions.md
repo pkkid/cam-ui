@@ -31,12 +31,32 @@ into the docs they affect.
 
 8. **Second factor:** which forms does the login endpoint offer today
    (TOTP, SMS, email) and what does the response look like?
+   **Partly answered (capture, 2026-12-05):** without a second factor the
+   login answers `access_token`, `refresh_token`, `user_id` and four null
+   fields: `mfa_options`, `mfa_details`, `sms_session_id` and
+   `email_session_id`. The last one suggests an email form exists. The
+   maintainer's account has no second factor, so the offer's shape, the
+   kinds Wyze lists, and which route takes the code (`/api/user/login` as
+   the fake and the client do, or `/user/login` as wyze-sdk does) are **not
+   confirmed**. Needs a capture from an account with TOTP or SMS on.
 9. **Rate limits:** the real budget for login, the device list and events.
+   **Not answered by the capture:** it saves bodies only, no headers, and
+   sends about 20 requests a minute, under any limit. No rate-limit code
+   was seen; `1015` stays a guess. Cam UI keeps its budget (about 30 a
+   minute) and honours `X-RateLimit-*` when Wyze sends them.
 10. **Events:** what a free account gets from `get_event_list` (count,
     window, clip length), what Cam Plus adds, and whether deleting events
     is available to third-party clients.
 11. **Key stability:** does `enr` change after a firmware update, or only on
     reset and re-setup?
+    **Not answered by the capture** (one snapshot, values redacted). What
+    it does show: `get_object_list` carries `enr` (top level) and `p2p_id`,
+    `ip`, `dtls` (`device_params`) for every camera it listed, and
+    `get_device_Info` carries the same keys for one camera. So a fresh key
+    is one request away: after the stream server refuses a camera's keys
+    (`auth`), Cam UI asks that camera again (`get_iotc_info`, then
+    `get_device_Info`, which the capture shows working). Whether `enr`
+    changes on a firmware update needs a manual check across one.
 
 ## App
 

@@ -2,13 +2,13 @@
  * Invented accounts and devices for the fake Wyze server. Nothing here is
  * real: MACs are locally administered (`02...`), addresses come from the
  * documentation range 192.0.2.0/24, and p2p ids, `enr` values and keys are
- * made up. Shapes follow docs/wyze-api/endpoints.md until the read-only
- * capture (M3.11) checks them.
+ * made up. Keys and types follow the read-only capture in
+ * test/fixtures/wyze/ (checked 2026-12-05, `wyze-shapes.test.ts`).
  *
  * The cameras cover every model Cam UI plays in M3 (TUTK on the LAN), one
  * camera Wyze only streams over WebRTC (unsupported in M3), an offline one,
  * one turned off, one whose P2P details are missing from the list (so the
- * backend has to call `get_iotc_info`), and two devices that are not cameras.
+ * backend has to ask `get_device_Info`), and two devices that are not cameras.
  */
 
 export type FakeSecondFactor = "none" | "totp" | "sms";
@@ -30,33 +30,74 @@ export type FakeAccount = {
   devices: string[];
 };
 
-/** What the fake returns for one device in `get_object_list`. */
+/**
+ * `device_params` of one listed device, keys as the capture shows them
+ * (test/fixtures/wyze/get_object_list.json). Optional so devices that are
+ * not cameras can carry fewer.
+ */
+export type FakeDeviceParams = Partial<{
+  accessory_switch: number;
+  ai_notification_v2: number;
+  audio_alarm_switch: number;
+  battery_charging_status: string;
+  camera_thumbnails: { thumbnails_ts: number; thumbnails_url: string };
+  co_alarm_switch: number;
+  comfort_standard_level: number;
+  device_setting_channel: number;
+  dongle_product_model: string;
+  dongle_switch: number;
+  /** 1 when the camera wants DTLS on its TUTK session. */
+  dtls: number;
+  electricity: string;
+  humidity: string;
+  ip: string;
+  is_link_toy_car: number;
+  is_temperature_humidity: string;
+  main_device_dtls: number;
+  motion_alarm_switch: number;
+  /** Empty for a camera whose P2P details the list lacks. */
+  p2p_id: string;
+  p2p_type: number;
+  power_saving_mode_switch: number;
+  power_source: string;
+  /** 1 on, 2 off (privacy mode). */
+  power_switch: number;
+  public_ip: string;
+  records_event_switch: number;
+  smoke_alarm_switch: number;
+  ssid: string;
+  temp_humi_room_type: number;
+  temperature: string;
+  spotlight_status: number;
+}>;
+
+/** What the fake returns for one device in `get_object_list`, keys as captured. */
 export type FakeDevice = {
-  mac: string;
-  nickname: string;
-  product_model: string;
-  product_type: string;
-  firmware_ver: string;
-  hardware_ver: string;
+  binding_ts: number;
+  binding_user_nickname: string;
   /** 1 online, 0 offline. */
   conn_state: number;
-  conn_state_last_changed_time: number;
-  push_switch: number;
-  /** Absent for a camera whose P2P details only come from `get_iotc_info`. */
-  p2p_id?: string;
-  enr?: string;
-  p2p_type: number;
+  conn_state_ts: number;
+  device_params: FakeDeviceParams;
+  /** Empty for a camera whose P2P details the list lacks. */
+  enr: string;
+  event_master_switch: number;
+  firmware_ver: string;
+  first_activation_ts: number;
+  first_binding_ts: number;
+  hardware_ver: string;
+  is_in_auto: number;
+  mac: string;
+  nickname: string;
+  parent_device_enr: string;
   parent_device_mac: string;
+  product_model: string;
+  product_model_logo_url: string;
+  product_type: string;
+  push_switch: number;
+  timezone_gmt_offset: number;
+  timezone_name: string;
   user_role: number;
-  binding_ts: number;
-  device_params: {
-    ip?: string;
-    /** 1 when the camera wants DTLS on its TUTK session. */
-    dtls?: number;
-    /** 1 on, 2 off (privacy mode). */
-    power_switch?: number;
-    camera_thumbnails?: { thumbnails_url: string; thumbnails_ts: number };
-  };
 };
 
 /** One device's properties for `get_device_Info`, by id (`P1`, `P3`, ...). */
@@ -72,37 +113,79 @@ export type FakeExpectation = {
 
 const T0 = Date.UTC(2026, 10, 1, 12, 0, 0);
 
+/** The fields every listed device carries. */
+function device(mac: string, nickname: string, model: string, type: string, n: number, params: FakeDeviceParams): FakeDevice {
+  return {
+    binding_ts: T0 - 365 * 86_400_000,
+    binding_user_nickname: "Plain Example",
+    conn_state: 1,
+    conn_state_ts: T0 - n * 60_000,
+    device_params: params,
+    enr: "",
+    event_master_switch: 1,
+    firmware_ver: `4.36.${n}.100`,
+    first_activation_ts: T0 - 400 * 86_400_000,
+    first_binding_ts: T0 - 400 * 86_400_000,
+    hardware_ver: "0.0.0.0",
+    is_in_auto: 0,
+    mac,
+    nickname,
+    parent_device_enr: "",
+    parent_device_mac: "",
+    product_model: model,
+    product_model_logo_url: "",
+    product_type: type,
+    push_switch: 1,
+    timezone_gmt_offset: -5,
+    timezone_name: "America/New_York",
+    user_role: 1,
+  };
+}
+
 function camera(
   mac: string,
   nickname: string,
   model: string,
   n: number,
-  over: Partial<FakeDevice> & { params?: Partial<FakeDevice["device_params"]> } = {},
+  over: Partial<Omit<FakeDevice, "device_params">> & { params?: FakeDeviceParams } = {},
 ): FakeDevice {
   const { params, ...rest } = over;
+  const nn = String(n).padStart(2, "0");
   return {
-    mac,
-    nickname,
-    product_model: model,
-    product_type: "Camera",
-    firmware_ver: `4.36.${n}.100`,
-    hardware_ver: "0.0.0.0",
-    conn_state: 1,
-    conn_state_last_changed_time: T0 - n * 60_000,
-    push_switch: 1,
-    p2p_id: `FAKEP2P${String(n).padStart(2, "0")}ABCDEFGHJKLM`,
-    enr: `fakeEnr${String(n).padStart(2, "0")}xYz`,
-    p2p_type: 4,
-    parent_device_mac: "",
-    user_role: 1,
-    binding_ts: T0 - 365 * 86_400_000,
-    device_params: {
-      ip: `192.0.2.${10 + n}`,
+    ...device(mac, nickname, model, "Camera", n, {
+      accessory_switch: 0,
+      ai_notification_v2: 1,
+      audio_alarm_switch: 0,
+      battery_charging_status: "",
+      camera_thumbnails: { thumbnails_ts: T0 - n * 1000, thumbnails_url: `https://fake-wyze.invalid/thumb/${n}.jpg` },
+      co_alarm_switch: 0,
+      comfort_standard_level: 0,
+      device_setting_channel: 1,
+      dongle_product_model: "",
+      dongle_switch: 0,
       dtls: 1,
+      electricity: "",
+      humidity: "0",
+      ip: `192.0.2.${10 + n}`,
+      is_link_toy_car: 0,
+      is_temperature_humidity: "0",
+      main_device_dtls: 0,
+      motion_alarm_switch: 1,
+      p2p_id: `FAKEP2P${nn}ABCDEFGHJKLM`,
+      p2p_type: 4,
+      power_saving_mode_switch: 0,
+      power_source: "1",
       power_switch: 1,
-      camera_thumbnails: { thumbnails_url: `https://fake-wyze.invalid/thumb/${n}.jpg`, thumbnails_ts: T0 - n * 1000 },
+      public_ip: "198.51.100.1",
+      records_event_switch: 1,
+      smoke_alarm_switch: 0,
+      ssid: "fake-ssid",
+      temp_humi_room_type: 0,
+      temperature: "0",
+      spotlight_status: 0,
       ...params,
-    },
+    }),
+    enr: `fakeEnr${nn}xYz`,
     ...rest,
   };
 }
@@ -114,47 +197,17 @@ export const DEVICES: readonly FakeDevice[] = [
   camera("02AA00000004", "Den", "WYZEC1-JZ", 4, { params: { dtls: 0 } }),
   camera("02AA00000005", "Stairs", "WYZECP1_JEF", 5),
   camera("02AA00000006", "Attic", "HL_PAN2", 6),
-  // No P2P details in the list: the backend asks get_iotc_info.
-  camera("02AA00000007", "Nursery", "HL_PAN3", 7, { p2p_id: undefined, enr: undefined }),
+  // No P2P details in the list (empty strings): the backend asks per camera.
+  camera("02AA00000007", "Nursery", "HL_PAN3", 7, { enr: "", params: { p2p_id: "" } }),
   camera("02AA00000008", "Patio", "HL_CFL2", 8),
   camera("02AA00000009", "Driveway", "HL_DB2", 9),
   camera("02AA0000000A", "Office", "HL_CAM3P", 10, { params: { power_switch: 2 } }),
   camera("02AA0000000B", "Garage", "WYZE_CAKP2JFUS", 11, { conn_state: 0 }),
   // WebRTC (KVS) only: listed, not supported in M3.
-  camera("02AA0000000C", "Gate", "GW_BE1", 12, { p2p_id: undefined, enr: undefined, params: { ip: "192.0.2.22", dtls: undefined } }),
+  camera("02AA0000000C", "Gate", "GW_BE1", 12, { enr: "", params: { ip: "192.0.2.22", p2p_id: "", dtls: 0 } }),
   // Not cameras: kept out of the camera list.
-  {
-    mac: "02AA0000000D",
-    nickname: "Lamp",
-    product_model: "WLPP1CFH",
-    product_type: "Plug",
-    firmware_ver: "1.2.0.1",
-    hardware_ver: "0.0.0.0",
-    conn_state: 1,
-    conn_state_last_changed_time: T0,
-    push_switch: 1,
-    p2p_type: 0,
-    parent_device_mac: "",
-    user_role: 1,
-    binding_ts: T0,
-    device_params: { power_switch: 1 },
-  },
-  {
-    mac: "02AA0000000E",
-    nickname: "Back door lock",
-    product_model: "YD.LO1",
-    product_type: "Lock",
-    firmware_ver: "1.0.0",
-    hardware_ver: "0.0.0.0",
-    conn_state: 1,
-    conn_state_last_changed_time: T0,
-    push_switch: 1,
-    p2p_type: 0,
-    parent_device_mac: "",
-    user_role: 1,
-    binding_ts: T0,
-    device_params: {},
-  },
+  { ...device("02AA0000000D", "Lamp", "WLPP1CFH", "Plug", 13, { power_switch: 1 }), firmware_ver: "1.2.0.1" },
+  { ...device("02AA0000000E", "Back door lock", "YD.LO1", "Lock", 14, {}), firmware_ver: "1.0.0" },
 ];
 
 export const EXPECTATIONS: readonly FakeExpectation[] = DEVICES.map((d) => ({
@@ -163,12 +216,17 @@ export const EXPECTATIONS: readonly FakeExpectation[] = DEVICES.map((d) => ({
   supported: d.product_type === "Camera" && d.product_model !== "GW_BE1",
 }));
 
-/** P2P details `get_iotc_info` answers, for every camera (the list may lack them). */
+/**
+ * A camera's P2P details as `get_device_Info` answers them (top-level
+ * `p2p_id`, `enr`, `ip`, `dtls`), also for cameras the list lacks them for.
+ * Named for the call it used to stand for; `get_iotc_info` itself answers
+ * an error (see server.ts).
+ */
 export function iotcInfo(d: FakeDevice): { p2p_id: string; enr: string; ip: string | null; dtls: number } {
   const n = Number.parseInt(d.mac.slice(-2), 16);
   return {
-    p2p_id: d.p2p_id ?? `FAKEP2P${String(n).padStart(2, "0")}NOPQRSTUVWXY`,
-    enr: d.enr ?? `fakeEnr${String(n).padStart(2, "0")}iotc`,
+    p2p_id: d.device_params.p2p_id || `FAKEP2P${String(n).padStart(2, "0")}NOPQRSTUVWXY`,
+    enr: d.enr || `fakeEnr${String(n).padStart(2, "0")}iotc`,
     ip: d.device_params.ip ?? null,
     dtls: d.device_params.dtls ?? 1,
   };

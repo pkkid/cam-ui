@@ -103,9 +103,21 @@ writes into `test/fixtures/wyze/`.
    and open a PR into `milestone/M3`. M3.11 maps from these files and
    fills the "checked" dates in [endpoints.md](endpoints.md).
 
+## What the first capture showed (2026-12-05)
+
+Six files: `login.json`, `get_object_list.json`, and `get_device_Info` and
+`get_iotc_info` for `HL_CAM4` and `WYZE_CAKP2JFUS`. What they changed is
+in [endpoints.md](endpoints.md#what-the-capture-showed): the list and
+`get_device_Info` carry every P2P key, and `get_iotc_info` answered a
+gateway error, so Cam UI asks `get_device_Info` when it lacks keys.
+M3.11 reshaped the fake to these files; `test/fake-wyze/shapes.test.ts`
+keeps it there.
+
 ## Unverified
 
 The second-factor calls (the SMS code request, the TOTP `verification_id`)
-follow public client behaviour and have not been seen live; the capture is
-what checks them. If the login shape shows a kind the script does not know,
-it saves that shape and stops, and the next change adds it.
+follow public client behaviour and have not been seen live: the first
+capture's account had no second factor. If a later login shape shows a kind
+the script does not know, it saves that shape and stops, and the next
+change adds it. The script records bodies only, so HTTP statuses and
+rate-limit headers are not captured either.
