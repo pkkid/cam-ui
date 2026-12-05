@@ -496,6 +496,8 @@ Carried from M3 (to M4 unless the review says otherwise):
 
 ## M4: Camera view and controls
 
+Issue: [#84](https://github.com/pkkid/cam-ui/issues/84) (parent of every M4 story)
+
 Goal: open any camera on the Camera view and use every control it has:
 motion detection, notifications, night vision, status light, flip,
 spotlight or floodlight, siren, power and restart (with the confirms from
@@ -519,7 +521,9 @@ Preflight: none. Agents never run a write against a real camera (AGENTS.md):
 every control is built and tested on the demo backend and the fake Wyze, and
 the maintainer checks the real cameras at M4.R. The M3 capture saw only
 `HL_CAM4` and `WYZE_CAKP2JFUS`; controls for other models follow public
-clients and stay hidden where the property map has no evidence.
+clients and stay hidden where the property map has no evidence. The
+maintainer has no Pan camera, so pan and tilt are checked on demo and the
+fake only; a real check waits for a contributor who owns one.
 
 Done when:
 - `pnpm check` passes; every new command has tests through
@@ -552,6 +556,7 @@ each add one section), `src/cli/format.ts`,
 (small edits by anyone).
 
 ### M4.1 Camera control commands and the demo ☐
+- issue: [#85](https://github.com/pkkid/cam-ui/issues/85)
 - after: M3.R
 - docs: architecture/commands.md (camera, effects, confirmation), architecture/backends.md, architecture/data-model.md, architecture/cli-and-mcp.md
 - files: src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/demo/backend.ts, src/core/demo/backend.test.ts, src/core/demo/fixtures.ts, src/core/demo/scenario.ts, src/core/model.ts, src/cli/format.ts, docs/architecture/commands.md
@@ -559,6 +564,7 @@ each add one section), `src/cli/format.ts`,
 - done when: tests through `engine.execute` on demo cover each command's success, `bad_params`, `needs_confirm` (and `confirmWhen` only when turning off), `not_supported` and the demo state after the write; `cam-ui --demo run camera.night_vision.set` and `camera.off --confirm` work from the CLI with the format tested.
 
 ### M4.2 Wyze writes and camera settings ☐
+- issue: [#86](https://github.com/pkkid/cam-ui/issues/86)
 - after: M3.R
 - docs: wyze-api/endpoints.md (property ids, actions, the capture notes), architecture/wyze-client.md, architecture/brands.md, wyze-api/captures.md
 - files: src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md, docs/wyze-api/endpoints.md
@@ -566,6 +572,7 @@ each add one section), `src/cli/format.ts`,
 - done when: tests against the fake cover each property and action per model, a refused write mapping to `brand_error`, no retry on any write, settings read back after a write, and no capability granted without a map entry; endpoints.md rows for `set_property` and `run_action` say "not captured (writes are never run by agents)" with the public sources named.
 
 ### M4.3 Opaque camera ids ☐
+- issue: [#87](https://github.com/pkkid/cam-ui/issues/87)
 - after: M3.R
 - docs: architecture/data-model.md (ids), architecture/security.md, reviews/M3.md (question 2)
 - files: src/core/brands/wyze/cameras.ts, src/core/brands/wyze/cameras.test.ts, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, src/core/settings.ts, src/core/settings.test.ts, docs/architecture/data-model.md, docs/architecture/security.md
@@ -573,6 +580,8 @@ each add one section), `src/cli/format.ts`,
 - done when: tests show the id is stable across restarts, differs from the MAC and from another install's, never contains it, and that saved quality, path, name, group and order follow a camera from the old id to the new one; a scan of `camera.*` and `stream.status` results finds no MAC.
 
 ### M4.4 Snapshots ☐
+- issue: [#88](https://github.com/pkkid/cam-ui/issues/88)
+- blocked: the maintainer picks the snapshot source (open question 3): window frame plus thumbnail, or bundled ffmpeg
 - after: M3.R
 - docs: architecture/stream-server.md (snapshot), architecture/security.md (images), open-questions.md (3), architecture/cli-and-mcp.md
 - files: streamd/snapshot.go, streamd/snapshot_test.go, streamd/api.go, src/core/streams/client.ts, src/core/streams/client.test.ts, src/core/commands/snapshot.ts, src/core/commands/snapshot.test.ts, src/cli/format.ts, docs/architecture/stream-server.md, docs/open-questions.md
@@ -580,6 +589,7 @@ each add one section), `src/cli/format.ts`,
 - done when: tests take a snapshot of a demo camera on each surface, MCP refuses it with images off, the audit records the call and never the image, and no file appears outside the chosen folder.
 
 ### M4.5 Camera view ☐
+- issue: [#89](https://github.com/pkkid/cam-ui/issues/89)
 - after: M3.R
 - docs: ux/pages/camera.md, mockups/02-camera.html, ux/overview.md (routes), design/design-system.md
 - files: src/renderer/src/features/camera/CameraView.tsx, src/renderer/src/features/camera/VideoPane.tsx, src/renderer/src/features/camera/ControlBar.tsx, src/renderer/src/features/camera/DetailsSection.tsx, src/renderer/src/features/camera/CameraSwitcher.tsx, src/renderer/src/features/camera/camera.test.ts, src/renderer/src/app/router.tsx, src/renderer/src/app/routes.ts, test/ui-shots/shots.ts
@@ -587,6 +597,7 @@ each add one section), `src/cli/format.ts`,
 - done when: component tests cover the route, the switcher, Prev and Next, each state and Details; `ui:shot` of the view in light and dark on demo, and at 1000px width with the panel under the video.
 
 ### M4.6 Pan and tilt in streamd ☐
+- issue: [#90](https://github.com/pkkid/cam-ui/issues/90)
 - after: M3.R
 - docs: architecture/stream-server.md (ptz, Wyze paths), open-questions.md (4), m0-proof-of-concept.md
 - files: streamd/ptz.go, streamd/ptz_test.go, streamd/api.go, streamd/wyze.go, streamd/demo.go, streamd/PATCHES.md, src/core/streams/client.ts, src/core/streams/client.test.ts, docs/architecture/stream-server.md, docs/open-questions.md
@@ -594,6 +605,7 @@ each add one section), `src/cli/format.ts`,
 - done when: Go tests send each request shape to a stub camera session and see the right K-command bytes, demo moves and reports position, a non-Pan or unknown camera answers 501, and nothing about the camera reaches the logs; a MANUAL line covers a real Pan camera.
 
 ### M4.7 Controls and Actions on the Camera view ☐
+- issue: [#91](https://github.com/pkkid/cam-ui/issues/91)
 - after: M4.1, M4.5
 - docs: ux/pages/camera.md (Panel), mockups/02-camera.html, mockups/07-confirms.html, design/design-system.md
 - files: src/renderer/src/features/camera/ControlsSection.tsx, src/renderer/src/features/camera/ActionsSection.tsx, src/renderer/src/features/camera/controls.test.ts, src/renderer/src/features/camera/CameraView.tsx, test/ui-shots/shots.ts
@@ -601,6 +613,7 @@ each add one section), `src/cli/format.ts`,
 - done when: component tests on demo cover each control, the confirm for each disruptive action and for motion detection and notifications off, a failed write rolling back, hidden controls for a camera without them, and Turn on; `ui:shot` of the panel and of each confirm, light and dark.
 
 ### M4.8 Pan and tilt commands and controls ☐
+- issue: [#92](https://github.com/pkkid/cam-ui/issues/92)
 - after: M4.1, M4.5, M4.6
 - docs: architecture/commands.md (ptz), ux/pages/camera.md (Pan and tilt), mockups/02-camera.html
 - files: src/core/commands/ptz.ts, src/core/commands/ptz.test.ts, src/core/demo/backend.ts, src/renderer/src/features/camera/PtzSection.tsx, src/renderer/src/features/camera/usePtz.ts, src/renderer/src/features/camera/ptz.test.ts, src/renderer/src/features/camera/CameraView.tsx
@@ -608,6 +621,7 @@ each add one section), `src/cli/format.ts`,
 - done when: tests through `engine.execute` on demo for each command (`bad_params`, `not_supported`, `camera_offline`); component tests for the D-pad repeat, keys and drag; `ui:shot` of the section.
 
 ### M4.9 Wall tools and tile menu ☐
+- issue: [#93](https://github.com/pkkid/cam-ui/issues/93)
 - after: M4.1, M4.4
 - docs: ux/pages/wall.md (tools, tile menu), mockups/01-wall.html
 - files: src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/WallTools.tsx, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/tileMenu.test.ts, docs/ux/pages/wall.md
@@ -615,6 +629,7 @@ each add one section), `src/cli/format.ts`,
 - done when: tests on demo cover each item, its confirm and its hidden or disabled state without the capability; no "later milestone" tooltip is left on the wall for a built command; `ui:shot` of the tile menu.
 
 ### M4.10 M3 carry-overs ☐
+- issue: [#94](https://github.com/pkkid/cam-ui/issues/94)
 - after: M4.3, M4.4, M4.8
 - docs: reviews/M3.md (open items), architecture/stream-server.md
 - files: src/core/settings.ts, src/core/settings.test.ts, src/core/session.ts, src/core/session.test.ts, src/core/streams.ts, src/core/demo/backend.ts, streamd/status.go, streamd/status_test.go, src/core/streams/client.test.ts, scripts/ui-shot.mjs, src/renderer/src/components/cam/AppIcon.tsx
@@ -622,6 +637,7 @@ each add one section), `src/cli/format.ts`,
 - done when: a test saves a setting from the CLI engine and the window engine sees it; tests for the missing-details state and the video-stopped case; `client.test.ts` passes 20 runs in a row; the wording grep is clean.
 
 ### M4.11 Camera view end to end on the fake ☐
+- issue: [#95](https://github.com/pkkid/cam-ui/issues/95)
 - after: M4.2, M4.7, M4.8, M4.9
 - docs: testing.md (main and streamd together)
 - files: test/e2e/camera-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
@@ -629,5 +645,6 @@ each add one section), `src/cli/format.ts`,
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when a control, the confirm or the snapshot breaks.
 
 ### M4.R Review ☐
+- issue: [#96](https://github.com/pkkid/cam-ui/issues/96)
 - owner: maintainer
 - after: M4.1, M4.2, M4.3, M4.4, M4.5, M4.6, M4.7, M4.8, M4.9, M4.10, M4.11
