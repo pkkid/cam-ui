@@ -63,6 +63,14 @@ never change, and never look.
 theme (Gruvbox Hard dark) for chat and the default theme for PRs, as Mesh
 UI's AGENTS.md describes. Only demo scenes ever appear.
 
+## Packaging and CI
+
+Packaging checks run locally: `pnpm dist:dir`, then `pnpm dist:smoke` (the
+packaged CLI and an offscreen demo window), and on Linux
+`pnpm test:keychainless` (`--password-store=basic` selects `basic_text` and
+no `session.json` is written). CI is only the smoke in
+[build and release](platform/build-and-release.md#ci).
+
 ## Manual checks
 
 Things only real cameras can prove (a TUTK camera on the LAN streams, the
