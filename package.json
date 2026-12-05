@@ -1,0 +1,56 @@
+{
+  "name": "cam-ui",
+  "productName": "Cam UI",
+  "version": "0.1.0",
+  "description": "A desktop app that shows every Wyze camera on one screen",
+  "private": true,
+  "main": "out/main/index.js",
+  "license": "MIT",
+  "author": {
+    "name": "Michael Shepanski",
+    "email": "435619+pkkid@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/pkkid/cam-ui",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "dev": "electron-vite dev",
+    "dev:demo": "CAM_UI_DEMO=1 electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "dist": "pnpm build && pnpm dlx electron-builder@26.18.0 --publish never",
+    "dist:dir": "pnpm build && pnpm dlx electron-builder@26.18.0 --dir --publish never",
+    "dist:smoke": "node scripts/dist-smoke.mjs",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:keychainless": "pnpm build && node scripts/dist-smoke.mjs --keychainless",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "cam-ui": "node scripts/cam-ui-dev.mjs",
+    "ui:shot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ui-shot.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.3.1",
+    "electron-vite": "^6.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "class-variance-authority": "^0.7.1",
+    "jsonc-parser": "3.3.1",
+    "lucide-react": "^1.72.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.0",
+    "zod": "^4.6.7"
+  }
+}

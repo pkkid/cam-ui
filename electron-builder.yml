@@ -1,0 +1,86 @@
+# electron-builder config (docs/platform/build-and-release.md), ported from
+# Mesh UI. `pnpm dist` builds the packages for the current OS, `pnpm dist:dir`
+# only the unpacked app in dist/<os>-unpacked. Builds are unsigned (macOS
+# gets an ad-hoc signature when built on a Mac). Every script passes
+# --publish never; publishing, the icon, the CLI launchers and auto-update
+# come with the release work in M6.
+
+# Never change after the first release: it keys the macOS keychain item, the
+# Windows AppUserModelID (src/main/index.ts) and the auto-update identity.
+appId: io.github.pkkid.camui
+productName: Cam UI
+
+directories:
+  output: dist
+  buildResources: build
+
+# electron-vite bundles the app into out/; zod and the MCP SDK stay external
+# and come from production dependencies.
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asar: true
+
+# The stream server binary (cam-ui-streamd, M2) lands in resources/bin/ and
+# ships as <resources>/bin/ (docs/architecture/stream-server.md). Empty
+# until then; the .gitkeep only keeps the folder in git.
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "**/*"
+      - "!.gitkeep"
+
+mac:
+  category: public.app-category.utilities
+  target:
+    - target: dmg
+      arch: universal
+    - target: zip
+      arch: universal
+  artifactName: Cam-UI-${version}-${arch}-mac.${ext}
+  # Unsigned for now, as Mesh UI: an ad-hoc signature ("-") so the arm64
+  # slice launches on Apple silicon, no Developer ID, no notarization, and
+  # the hardened runtime off until Developer ID signing arrives.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  extendInfo:
+    NSLocalNetworkUsageDescription: Cam UI connects directly to your cameras on your network.
+
+dmg:
+  artifactName: Cam-UI-${version}-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  artifactName: Cam-UI-${version}-${arch}-portable.${ext}
+
+nsis:
+  artifactName: Cam-UI-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  executableName: cam-ui
+  category: Video
+  synopsis: Every Wyze camera on one screen
+  target:
+    - AppImage
+    - deb
+    - rpm
+  artifactName: Cam-UI-${version}-${arch}.${ext}
+
+# electron-builder's default deb depends already include libsecret-1-0.
+deb:
+  artifactName: cam-ui_${version}_${arch}.${ext}
+
+# The default rpm depends plus libsecret, so a keychain is usable.
+rpm:
+  depends: [gtk3, libnotify, nss, libXScrnSaver, "(libXtst or libXtst6)", xdg-utils, at-spi2-core, "(libuuid or libuuid1)", libsecret]
+  artifactName: cam-ui-${version}.${arch}.${ext}

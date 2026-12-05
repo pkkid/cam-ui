@@ -34,6 +34,14 @@ libsecret or KWallet; Linux `basic_text` does not count). Without one, the
 session and camera keys stay in memory until quit, and sign-in says so.
 Never a plaintext fallback.
 
+`session.json` is `{ "v": 1, "brands": { "<brand>": "<ciphertext>" } }`:
+each brand's section is a JSON object encrypted on its own, so a brand
+reads, writes and clears only its section (`SecretStore.forBrand`). On
+load, a file in any other shape is deleted, any file is deleted once the
+keychain is gone, and a section that does not decrypt to an object is
+removed while the other brands' sections stay. Writes are atomic and `0600`
+(`src/main/secret-store.ts`).
+
 ## Process boundaries
 
 | Process | Holds |
@@ -50,6 +58,11 @@ password in an RTSP URL is a secret exactly as a Wyze token is.
 - The stream server listens on `127.0.0.1` only, on a random port, and
   refuses any request without its bearer token. It never binds `0.0.0.0`
   and has no CORS headers, so a web page cannot use it.
+- The bridge (`src/main/ipc.ts`) checks every result and host event before
+  it leaves main. One holding a `StreamSource` or a field named like a
+  secret (`token`, `accessToken`, `apiKey`, `keyId`, `password`, `enr`,
+  `p2pId` and similar) is withheld: the renderer gets `brand_error`, and
+  main logs only the command id and the field's path, never the value.
 - WebRTC signaling for the renderer goes through IPC (`stream.connect`),
   so the renderer's CSP never needs `connect-src` for localhost. Media
   candidates are restricted to loopback.
@@ -57,9 +70,12 @@ password in an RTSP URL is a secret exactly as a Wyze token is.
 ## Window lockdown
 
 Mesh UI's `web-contents-created` lockdown, unchanged: no off-app
-navigation, no popups, no webviews. Permissions are denied except
-`media` for the microphone, granted only while Talk is held on a camera
-that supports it (later), and only for the app's own origin.
+navigation or redirects, no popups (an `https` link opens in the browser),
+no webviews. Permissions are denied except `media` for the microphone
+(audio only), granted only while Talk is held on a camera that supports it
+(later), and only for the app's own origin. Until Talk exists the
+microphone path is a stub that always denies (`allowPermission` in
+`src/main/ipc.ts`).
 
 ## Confirmation
 
@@ -95,7 +111,10 @@ Two switches apply at every level, both off by default:
 
 `audit.jsonl` as in Mesh UI: one line per CLI or MCP call (time, surface,
 command id, params with secrets removed, outcome), never results, capped
-and rotated. Shown in Settings, Command line and agents.
+and rotated (newest 1000 lines, mode 600). Param keys that look like a
+password, code, token, API key, Key ID, `enr` or `p2pId` are written as
+`[removed]`. Live runs only: the window and demo runs are not audited.
+Shown in Settings, Command line and agents.
 
 ## Logging
 

@@ -27,6 +27,7 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
   sensitive?: "secret" | "image"; // result holds a credential, or a picture from a camera
   access?: "full";            // the CLI and MCP need Full access whatever the effect
   poll?: number;              // query: poll interval in seconds, from src/core/poll.ts
+  demoOnly?: true;            // registered only when the demo backend is active
   confirmMessage?(ctx, params): Promise<string>;     // disruptive and destructive
   confirmWhen?(ctx, params): Promise<string | null>; // write: the message when this run reduces monitoring
   run(ctx: CommandContext, params: z.infer<P>): Promise<R>;
@@ -35,13 +36,21 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
 
 - `run` returns plain JSON from the model (`src/core/model.ts`), never a raw
   brand response, and never a key, token, `enr` or source URL.
-- `ctx` gives `ctx.backend`, `ctx.streams` (the stream server client),
-  `ctx.session`, `ctx.resolve` (names to ids), `ctx.settings`, `ctx.now()`.
-  Commands never call `fetch`.
+- `ctx` gives `ctx.backends` (every active backend: the registered brands,
+  or demo alone), `ctx.backendFor(cameraId)` (the backend that lists that
+  camera), `ctx.streams` (the stream server client), `ctx.camera` (the
+  camera the `camera` param resolved to), `ctx.cameras()`, `ctx.resolve`
+  (a Ref to its camera), `ctx.require(camera, capability)`,
+  `ctx.settings`, `ctx.now()`; `ctx.session` joins them in M3. Commands
+  never call `fetch`.
+- The engine resolves a `camera` param itself: the command's `run` gets the
+  camera id in `params.camera` and the camera in `ctx.camera`. A name
+  matches the brand's name or the local name from `app.cameras.set`.
 - `needs` names a camera capability from the model (`ptz`, `spotlight`,
   `siren`, `events`, ...). The engine answers `not_supported` when the
   camera lacks it, before any confirm or backend call, and the UI hides the
-  control. This is how commands stay brand-neutral: they never check the
+  control. Commands that find their camera another way (`event.get` from
+  an event) call `ctx.require(camera, capability)`, which answers the same. This is how commands stay brand-neutral: they never check the
   brand, only the capability ([brands.md](brands.md)).
 - `surfaces` limits where a command is offered. `stream.connect` is `ui`
   only (it carries WebRTC signaling for the window). Sign-in commands are
@@ -145,7 +154,7 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age | v1 |
+| `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age, plus a one-line message (demo mode, or no brand set up or signed in) | v1 |
 | `auth.login.start` | write | `brand`, then the brand's fields (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer `needs_verification` | v1 |
 | `auth.login.verify` | write | `brand`, `code` | Finishes a sign-in that asked for a code | v1 |
 | `auth.logout` | write | `brand` | Signs out of that brand and forgets its tokens and camera keys on this computer | v1 |
@@ -154,13 +163,13 @@ Params are a union on `brand`: each brand's fields come from its
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `account.get` | query | `brand?` | Per brand: email, name, camera count; for Wyze, Cam Plus state (read only, never upsold) | v1 |
+| `account.get` | query | `brand?` | Per brand: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo` | v1 |
 
 ### camera (`commands/camera.ts`)
 
 | Id | Effect | Params | Needs | Notes | Status |
 | --- | --- | --- | --- | --- | --- |
-| `camera.list` | query | `group?` | - | Every camera from every signed-in brand, with brand, state, model, capabilities, stream path. Poll 60s | v1 |
+| `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
 | `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
 | `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures | v1 |
 | `camera.snapshot` | query | `camera`, `quality?` | `snapshot` | A JPEG from the live stream (or the brand's thumbnail when not streaming). `sensitive: "image"`. CLI writes a file; MCP returns an image | v1 |
@@ -217,12 +226,20 @@ Params are a union on `brand`: each brand's fields come from its
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
-| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand) | v1 |
-| `app.groups.set` | write | `groups: string[]` | Group names, in order | v1 |
+| `app.info` | query | | Version, Electron version, OS and architecture, and demo or not, for Settings, About. Never a path or secret | v1 |
+| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params` | v1 |
+| `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |
 | `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |
 | `app.access.set` | write | `cli?`, `mcp?`, `secrets?`, `images?` | Window only: hidden from MCP, `bad_params` from the CLI | v1 |
-| `app.audit.list` | query | `since?` | CLI and MCP calls, never their results | v1 |
+| `app.audit.list` | query | `since?`, `limit?` | CLI and MCP calls this week, never their results | v1 |
 | `app.cli.install` | write | | Puts `cam-ui` on PATH. Not an MCP tool | v1 |
+| `app.demo.set` | write | `enabled` | "Restart in demo mode" and leaving it: relaunches Cam UI with or without the demo backend (as Mesh UI). Already in that mode: `{ demo, restarting: false }`, no relaunch. Window only: not an MCP tool, `bad_params` from the CLI. In `commands/app-demo.ts` | v1 |
+
+### demo (`commands/demo.ts`, scope app, `demoOnly`)
+
+| Id | Effect | Params | Notes | Status |
+| --- | --- | --- | --- | --- |
+| `demo.scenario.set` | write | `scenario` | Resets the demo fixtures to a scenario (`default`, `all_live`, `reconnecting`, `states`, `empty`, `slow`, `signed_out`), undoing every change. Registered only in demo mode | v1 |
 
 Not commands: the wall layout, the group being viewed, mute, volume, full
 screen, theme and panel sizes. They are view state in the renderer, as

@@ -1,0 +1,131 @@
+/**
+ * The brand-neutral Backend interface: what commands call instead of a
+ * brand's API. One backend per brand (src/core/brands/<brand>/) plus `demo`.
+ * Methods take ids and model-shaped inputs and return model types from
+ * model.ts, never raw responses. They throw `BackendError`, which the engine
+ * maps to an error code. See docs/architecture/backends.md.
+ *
+ * Hotspot owned by M1.1: later stories add only small additive edits.
+ */
+
+import type * as M from "./model";
+
+export { BackendError } from "./errors";
+
+// ---------------------------------------------------------------------------
+// Setup: how a person connects a brand
+
+export type SetupField = {
+  name: string;
+  label: string;
+  /** Typed into a password field and never stored when it is the password. */
+  secret: boolean;
+  hint?: string;
+};
+
+export type SetupSpec =
+  /** Sign in once, cameras listed for you. */
+  | { kind: "account"; fields: SetupField[]; secondFactor: boolean }
+  /** Add each camera by hand. */
+  | { kind: "per_camera"; fields: SetupField[] };
+
+// ---------------------------------------------------------------------------
+// Host contract: secrets
+
+/**
+ * One brand's section of the host's `SecretStore` (session.json, encrypted
+ * with the OS keychain). Holds the brand's tokens, keys and camera
+ * connection details. Only the brand's backend reads it; nothing in it is
+ * ever returned by a command.
+ */
+export interface BrandSecrets {
+  /** The saved section, or null. */
+  load(): Promise<Record<string, unknown> | null>;
+  /** Saves when a real OS keychain exists; answers where it ended up. */
+  save(data: Record<string, unknown>): Promise<M.SessionStorageKind>;
+  clear(): Promise<void>;
+  /** "keychain" when save would persist, else "memory". */
+  storage(): Promise<M.SessionStorageKind>;
+}
+
+/** The host's secret store (src/main/secret-store.ts), one section per brand. */
+export interface SecretStore {
+  forBrand(brand: M.BrandId): BrandSecrets;
+}
+
+// ---------------------------------------------------------------------------
+// Backend
+
+export interface Backend {
+  brand: M.BrandId;
+  /** "Wyze" */
+  label: string;
+  setup: SetupSpec;
+  /**
+   * Every capability any of this backend's cameras can have. A capability
+   * listed here must have the method behind it (`CAPABILITY_METHODS`);
+   * brands.test.ts checks every registered backend.
+   */
+  capabilities: readonly M.Capability[];
+
+  // Required: every brand
+  /** May answer `needs_verification`. A failed sign-in is never retried. */
+  login(fields: Record<string, string>): Promise<M.LoginResult>;
+  verify?(code: string): Promise<void>;
+  logout(): Promise<void>;
+  status(): Promise<M.BrandStatus>;
+  cameras(): Promise<M.Camera[]>;
+  /** Secret: for the stream server client only. */
+  sources(): Promise<M.StreamSource[]>;
+
+  // Optional: only what the brand really supports, matched by capabilities
+  setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
+  runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
+  events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
+  eventMedia?(id: M.EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
+  deleteEvents?(ids: M.EventId[]): Promise<void>;
+  /** Email, name and plan for `account.get`, when the brand reports them. Needs a session. */
+  accountInfo?(): Promise<M.AccountInfo>;
+}
+
+export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+
+/**
+ * The backend method each capability needs, or null when the stream server
+ * provides it (video quality, talk, snapshots, stream paths).
+ */
+export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
+  quality: null,
+  talk: null,
+  snapshot: null,
+  stream_path: null,
+  rename: "setProperty",
+  power: "setProperty",
+  restart: "runAction",
+  firmware: "runAction",
+  motion_detection: "setProperty",
+  notifications: "setProperty",
+  night_vision: "setProperty",
+  status_light: "setProperty",
+  flip: "setProperty",
+  spotlight: "setProperty",
+  floodlight: "setProperty",
+  siren: "runAction",
+  ptz: "runAction",
+  ptz_presets: "runAction",
+  ptz_tracking: "setProperty",
+  sd_card: "runAction",
+  events: "events",
+  event_clips: "eventMedia",
+  event_delete: "deleteEvents",
+};
+
+/** Capabilities a backend declares (or `capabilities` names) without the method behind them. Empty when it is consistent. */
+export function missingMethods(backend: Backend, capabilities: readonly M.Capability[] = backend.capabilities): { capability: M.Capability; method: OptionalMethod }[] {
+  const out: { capability: M.Capability; method: OptionalMethod }[] = [];
+  for (const capability of capabilities) {
+    const method = CAPABILITY_METHODS[capability];
+    if (method && typeof backend[method] !== "function") out.push({ capability, method });
+  }
+  return out;
+}

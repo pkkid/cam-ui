@@ -33,4 +33,5 @@ notes/
 
 # Stream server (Go) build output
 streamd/bin/
-resources/bin/
+resources/bin/*
+!resources/bin/.gitkeep

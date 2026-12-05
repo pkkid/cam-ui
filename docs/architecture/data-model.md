@@ -84,6 +84,43 @@ type StreamSource = {
 };
 ```
 
+`model.ts` also holds the types around these: `BrandStatus` and
+`LoginResult` (sign-in), `CameraProperty`, `CameraAction` and `EventQuery`
+(the optional backend methods), `AppSettings` and `CameraPrefs`
+(`settings.json`: groups, per-camera hidden, group, order, local name and
+path override, snapshot folder, access levels, Reveal secrets and Allow
+camera images) and `HostEvent`. `CAPABILITIES` and `CAMERA_STATES` list the
+unions' values for tests.
+
+Command results that join the model with local settings:
+
+```ts
+// camera.list and camera.get: the brand's camera, the app's local choices
+// (settings.json) and its stream state.
+type CameraView = Camera & {
+  displayName: string;      // the local name when set, else the brand's
+  localName: string | null;
+  state: CameraState;       // from the stream server, else from online and on
+  hidden: boolean;
+  group: string | null;     // null when the group is not in `groups` any more
+  order: number | null;     // wall position, lowest first; null sorts after, by name
+};
+
+type AccountInfo = { email: string | null; name: string | null; plan: string | null };
+
+// account.get, one per brand. `plan` is what the brand reports (Wyze: Cam Plus), read only.
+type AccountSummary = AccountInfo & { brand: BrandId; label: string; signedIn: boolean; cameras: number };
+
+// auth.status. `message` is one line for people ("No camera brand is set up yet.").
+type AuthStatus = { demo: boolean; signedIn: boolean; brands: BrandStatus[]; message: string };
+```
+
+`settings.json` lives in the config dir (`src/core/settings.ts`). The
+window, the CLI and the MCP server share it: every update reads the file
+again first and writes atomically (a temp file renamed over it, mode 600).
+Unknown keys and values of the wrong type are dropped on read, so the file
+can never carry a secret through.
+
 `null` means the brand did not report the value; the UI shows `-` and a
 dashed, disabled switch, as Mesh UI does. A setting whose capability the
 camera lacks is not shown at all.

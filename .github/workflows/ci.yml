@@ -1,0 +1,42 @@
+# Cross-platform smoke (docs/platform/build-and-release.md#ci), as Mesh UI.
+# Light on purpose: the real test signal is local (`pnpm check`). No UI,
+# packaging, keychain-less or Wyze jobs run here, and no secrets are used.
+# Milestone branches are included so story PRs get the smoke too.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, "milestone/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.18.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build

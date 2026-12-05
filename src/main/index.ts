@@ -1,0 +1,320 @@
+/**
+ * The Electron host, ported from Mesh UI. It builds the engine (src/core)
+ * with its backends and the `safeStorage` SecretStore, exposes it to the
+ * window over src/main/ipc.ts, and keeps every web contents locked down.
+ * With `--cli` it creates no window and hands the argv after the flag to
+ * `cliMain` with the Electron CLI host, which builds the same engines
+ * (docs/architecture/cli-and-mcp.md). A CLI host never shows a
+ * dialog: error boxes and uncaught errors print to stderr and exit non-zero
+ * (`guardCliHost`).
+ *
+ * Backends:
+ * - demo: `CAM_UI_DEMO=1` or `--demo`. The demo backend replaces every
+ *   brand: in-memory cameras, no secrets, settings in memory.
+ * - otherwise every registered brand (src/core/brands; none in M1), each
+ *   with its own section of the SecretStore.
+ *
+ * Paths: `<appData>/cam-ui`, or `--user-data-dir` / `CAM_UI_USER_DATA_DIR`
+ * (src/main/paths.ts).
+ *
+ * `CAM_UI_HEADLESS=1` renders the window offscreen and never shows it, so
+ * agents can drive and screenshot the UI without a window on the desktop.
+ * It also drops the native window-controls overlay, which crashes Electron
+ * under `--ozone-platform=headless`, and never reads or writes the window
+ * state. Inert unless set.
+ */
+
+import { spawn as spawnProcess } from "node:child_process";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from "electron";
+import { version as appVersion } from "../../package.json";
+import type { Backend } from "../core/backend";
+import { BRANDS, createBrandBackends } from "../core/brands";
+import { createDemoBackend, createDemoStreams } from "../core/demo";
+import { createEngine, type Engine } from "../core/engine";
+import { fileSettings } from "../core/settings";
+import type { HostActions, Surface } from "../core/spec";
+import type { StreamServer } from "../core/streams";
+import { type CliHost, cliMain, NO_LIVE_BACKEND, nodeHost } from "../cli";
+import { IPC } from "../shared/types";
+import { cliExitDelay, guardCliHost } from "./cli-host";
+import { createDemoSwitch } from "./demo-switch";
+import { allowPermission, caughtKey, registerIpc } from "./ipc";
+import { configPaths, resolveConfigDir } from "./paths";
+import { createSecretStore, keychainName } from "./secret-store";
+import { fitWindowState, readWindowState, trackWindowState, writeWindowState } from "./window-state";
+
+/** Matches --titlebar-height in the renderer's index.css (design-system.md: 44px). */
+const TITLEBAR_HEIGHT = 44;
+/**
+ * The overlay behind the native window controls is transparent, as in Mesh
+ * UI and T3 Code, so the page's own topbar shows through and the buttons sit
+ * on the same surface. `#00000000` does not work correctly on Linux, hence
+ * the 1/255 alpha.
+ */
+const OVERLAY_COLOR = "#01000000";
+/** Default and minimum window size (docs/ux/overview.md#window-layout). */
+const WINDOW_LIMITS = { width: 1280, height: 800, minWidth: 800, minHeight: 520 };
+
+const argv = process.argv;
+const cliIndex = argv.indexOf("--cli");
+const isCli = cliIndex !== -1;
+/** When the app became ready in a CLI run (cliExitDelay). */
+let cliReadyAt: number | null = null;
+/**
+ * Ends a CLI run. On Windows it first lets Chromium's startup settle after
+ * `ready` (cliExitDelay in src/main/cli-host.ts), or the exit can crash and
+ * lose the exit code. After ready it uses app.exit, which shuts Chromium
+ * down in order.
+ */
+const cliExit = (code: number): void => {
+  if (!app.isReady()) {
+    process.exit(code);
+    return;
+  }
+  const delay = cliExitDelay(process.platform, cliReadyAt, Date.now());
+  if (delay > 0) setTimeout(() => app.exit(code), delay);
+  else app.exit(code);
+};
+// The CLI is always headless: errors go to stderr, never a native dialog.
+if (isCli) guardCliHost({ dialog, process, stderr: (text) => process.stderr.write(text), exit: cliExit });
+// The CLI parses its own `--demo`.
+const isDemo = process.env.CAM_UI_DEMO === "1" || (!isCli && argv.includes("--demo"));
+const isHeadless = !isCli && process.env.CAM_UI_HEADLESS === "1";
+
+let mainWindow: BrowserWindow | null = null;
+
+// ---------------------------------------------------------------------------
+// Paths. Must run before the app is ready.
+
+app.setName("Cam UI");
+if (process.platform === "win32") app.setAppUserModelId("io.github.pkkid.camui");
+const userDataSwitch = app.commandLine.getSwitchValue("user-data-dir");
+const configDir = resolveConfigDir({ appData: app.getPath("appData"), userDataSwitch, env: process.env });
+const paths = configPaths(configDir);
+app.setPath("userData", configDir);
+// The CLI shares session.json, settings.json and the safeStorage key, but not
+// Chromium's profile files, so it can run next to an open window.
+if (isCli) app.setPath("sessionData", paths.cliSessionData);
+
+// ---------------------------------------------------------------------------
+// Engine
+
+/**
+ * Set once this instance has handed the window over to a new one (demo
+ * switch under the dev server): closing its windows must not quit it.
+ */
+let handedOff = false;
+
+/**
+ * The demo switch under `pnpm dev` (src/main/demo-switch.ts): a relaunch would
+ * end electron-vite and its dev server, so start the new instance as a child
+ * instead, close this one's windows, and exit with the child.
+ */
+function devHandOff(args: string[]): void {
+  handedOff = true;
+  const child = spawnProcess(process.execPath, args, { stdio: "inherit", env: process.env });
+  child.on("exit", (code) => app.exit(code ?? 0));
+  child.on("error", () => app.exit(1));
+  for (const win of BrowserWindow.getAllWindows()) win.destroy();
+}
+
+/** What only the window can do. */
+function windowActions(): HostActions {
+  return { relaunch: createDemoSwitch({ app, argv: process.argv, env: process.env, handOff: devHandOff }) };
+}
+
+type EngineMode = "demo" | "live";
+
+/**
+ * The engine for any surface. Demo never opens the SecretStore. Every surface
+ * shares settings.json in the config dir. Only the window gets host actions.
+ */
+function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
+  let backends: Backend[];
+  let streams: StreamServer | undefined;
+  if (mode === "demo") {
+    // One demo world for the backend and the stream server, so writes show in stream status.
+    const demo = createDemoBackend();
+    backends = [demo];
+    streams = createDemoStreams(demo);
+  } else {
+    const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
+    backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
+  }
+  return createEngine({
+    backends,
+    ...(streams ? { streams } : {}),
+    settings: fileSettings(configPaths(dir).settings),
+    surface,
+    host: {
+      version: appVersion,
+      electron: process.versions.electron ?? null,
+      configDir: dir,
+      keychainName: mode === "demo" ? null : keychainName(safeStorage, process.platform),
+      demo: mode === "demo",
+      ...(surface === "ui" ? { actions: windowActions() } : {}),
+    },
+  });
+}
+
+/**
+ * The Electron CLI host: nodeHost's terminal handling plus this app's paths
+ * and the keychain-backed live engine. With no brand registered yet (M1) a
+ * live run says so instead of answering with an empty account.
+ */
+function electronCliHost(): CliHost {
+  const base = nodeHost();
+  return {
+    ...base,
+    createEngine({ mode, surface, userDataDir }) {
+      const dir = userDataDir ? path.resolve(userDataDir) : configDir;
+      if (mode === "live" && BRANDS.length === 0) throw new Error(NO_LIVE_BACKEND);
+      return buildEngine(mode, surface, dir);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Window
+
+function createWindow(): BrowserWindow {
+  const dark = nativeTheme.shouldUseDarkColors;
+  const isMac = process.platform === "darwin";
+  // Headless runs (ui:shot) always use the default size, so screenshots match.
+  const bounds = fitWindowState(
+    isHeadless ? null : readWindowState(paths.windowState),
+    [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea),
+    WINDOW_LIMITS,
+  );
+  const win = new BrowserWindow({
+    width: bounds.width,
+    height: bounds.height,
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: WINDOW_LIMITS.minWidth,
+    minHeight: WINDOW_LIMITS.minHeight,
+    title: isDemo ? "Cam UI (demo)" : "Cam UI",
+    show: false,
+    backgroundColor: dark ? "#000000" : "#fcfcfc",
+    // The topbar is the titlebar: traffic lights inset on macOS, the native
+    // controls overlay on Windows and Linux (the renderer pads by
+    // --titlebar-inset-left and --titlebar-inset-right).
+    ...(isMac
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 15 } }
+      : isHeadless
+        ? { titleBarStyle: "hidden" }
+        : {
+            titleBarStyle: "hidden",
+            titleBarOverlay: { color: OVERLAY_COLOR, symbolColor: dark ? "#f5f5f5" : "#18181b", height: TITLEBAR_HEIGHT },
+          }),
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/index.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      ...(isHeadless ? { offscreen: true } : {}),
+    },
+  });
+  mainWindow = win;
+
+  // Ctrl+R / Cmd+R and F5 never reload the window: main catches them and hands
+  // them to the renderer's shortcut registry (F5 is Refresh by default).
+  win.webContents.on("before-input-event", (event, input) => {
+    const combo = caughtKey(input, process.platform);
+    if (combo === null) return;
+    event.preventDefault();
+    win.webContents.send(IPC.caughtKey, combo);
+  });
+
+  if (!isHeadless) {
+    trackWindowState(win, (state) => writeWindowState(paths.windowState, state));
+    win.once("ready-to-show", () => {
+      if (bounds.maximized) win.maximize();
+      win.show();
+    });
+  }
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else void win.loadFile(path.join(__dirname, "../renderer/index.html"));
+  return win;
+}
+
+/** True for URLs that belong to the app itself (dev server or built files). */
+function isAppUrl(url: string): boolean {
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (!app.isPackaged && devUrl) return url.startsWith(devUrl);
+  return url.startsWith(pathToFileURL(path.join(__dirname, "../renderer/")).href);
+}
+
+// The renderer can reach the secret-holding main process over IPC, so it must
+// only ever run our own code: no navigating away, no popups, no webviews.
+app.on("web-contents-created", (_e, contents) => {
+  contents.on("will-navigate", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  contents.on("will-redirect", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  // Open external links in the user's browser, never inside the app.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+});
+
+/** Talk (a later milestone) holds the microphone only while pressed. Never in M1. */
+const talking = (): boolean => false;
+
+function lockDownSession(): void {
+  // Every permission is denied; the microphone path for Talk is stubbed in allowPermission.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
+    callback(allowPermission({ permission, requestingUrl: details.requestingUrl, mediaTypes }, { isAppUrl, talking }));
+  });
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
+// ---------------------------------------------------------------------------
+// Start
+
+if (isCli) {
+  app.dock?.hide();
+  void app.whenReady().then(() => {
+    cliReadyAt = Date.now();
+    lockDownSession();
+    return cliMain(argv.slice(cliIndex + 1), electronCliHost(), cliExit);
+  });
+} else {
+  if (isHeadless) app.dock?.hide();
+  void app.whenReady().then(() => {
+    lockDownSession();
+    const engine = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
+    registerIpc(ipcMain, {
+      engine,
+      isAppUrl,
+      broadcast: (channel, event) => {
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, event);
+      },
+      setTitlebarColors: (colors) => {
+        if (!mainWindow || process.platform === "darwin" || isHeadless) return;
+        // Only the symbol colour follows the theme; the overlay stays transparent.
+        mainWindow.setTitleBarOverlay({ color: OVERLAY_COLOR, symbolColor: colors.symbolColor, height: TITLEBAR_HEIGHT });
+      },
+      onWithheld: (what, field) => console.error(`[cam-ui] withheld ${what}: it held a secret field (${field})`),
+    });
+    createWindow();
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin" && !handedOff) app.quit();
+  });
+}

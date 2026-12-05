@@ -1,0 +1,75 @@
+/**
+ * What a tile shows when it has no live picture (docs/ux/overview.md#camera-states):
+ *
+ * - Connecting and Reconnecting: one word on a video chip over the dimmed
+ *   last frame, faded in after 150ms (never a spinner).
+ * - Offline, Camera off, Waiting for the cloud, Not supported: Mesh UI's off
+ *   watermark (a `text-foreground/7` glyph and `text-foreground/13` words)
+ *   centred in the tile, a muted line under it, and the state's one button:
+ *   Retry (offline) or Turn on (off, a `write`).
+ */
+import { Ban, CloudCog, CloudOff, type LucideIcon, Power, RotateCw, VideoOff } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import { VideoChip } from "~/components/ui/video-chip";
+import { cn } from "~/lib/utils";
+import type { TileLook, WatermarkIcon } from "./cameraState";
+
+const ICONS: Record<WatermarkIcon, LucideIcon> = { offline: CloudOff, off: VideoOff, cloud: CloudCog, unsupported: Ban };
+
+/** True 150ms after mount, so quick states never flash. */
+function useLate(ms = 150): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return late;
+}
+
+type Props = {
+  look: TileLook;
+  /** Tile width in px: small tiles drop the line under the watermark and shrink it. */
+  width: number;
+  onRetry?: () => void;
+  retrying?: boolean;
+  /** Turn on: undefined while there is no command for it (the button shows disabled). */
+  onTurnOn?: () => void;
+  turnOnTitle?: string;
+};
+
+export function TileState({ look, width, onRetry, retrying = false, onTurnOn, turnOnTitle }: Props) {
+  const late = useLate();
+  if (look.overlay) {
+    return (
+      <div className={cn("pointer-events-none absolute inset-0 grid place-items-center transition-opacity duration-300", late ? "opacity-100" : "opacity-0")}>
+        <VideoChip className="h-7 px-3 text-[13px]">{look.overlay}</VideoChip>
+      </div>
+    );
+  }
+  if (!look.watermark) return null;
+  const Icon = ICONS[look.watermark.icon];
+  const small = width > 0 && width < 300;
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-4 text-center">
+      <div className="flex items-center gap-3">
+        <Icon aria-hidden className={cn("shrink-0 text-foreground/7", small ? "size-8" : "size-12")} strokeWidth={1.6} />
+        <span className={cn("whitespace-nowrap font-semibold text-foreground/13", small ? "text-base" : "text-xl")}>{look.watermark.title}</span>
+      </div>
+      {look.watermark.detail && !small && <div className="max-w-full truncate text-muted-foreground text-xs">{look.watermark.detail}</div>}
+      {look.action === "retry" && (
+        <Button variant="outline" size="tool" className="mt-1.5" onClick={onRetry} disabled={retrying || !onRetry} title="Check the camera again">
+          <RotateCw className={cn(retrying && "motion-safe:animate-spin")} />
+          Retry
+        </Button>
+      )}
+      {look.action === "turn_on" && (
+        <Button variant="outline" size="tool" className="mt-1.5" onClick={onTurnOn} disabled={!onTurnOn} title={turnOnTitle}>
+          <Power />
+          Turn on
+        </Button>
+      )}
+    </div>
+  );
+}
