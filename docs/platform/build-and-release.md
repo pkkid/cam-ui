@@ -27,7 +27,9 @@ on the desktop. Run `pnpm streamd:all` before packaging: each platform's
 `${os}-${arch}` names: `mac-universal`, `win-x64`, `win-arm64`, `linux-x64`,
 `linux-arm64`) to `<resources>/bin/`. `pnpm dist:smoke` first checks that
 `<resources>/bin/cam-ui-streamd` is there (universal on macOS), starts it
-and reads its ready line, then closes its stdin and expects exit 0.
+and reads its ready line, then closes its stdin and expects exit 0. The
+demo clips (`test/fixtures/demo/*.h264`) ship as `<resources>/demo/` in
+every package, and `pnpm dist:smoke` checks each one is there.
 Icons, CLI launchers, publishing and auto-update come with the release work.
 
 ## CI

@@ -7,7 +7,8 @@
  *   pnpm test:keychainless               # Linux: out/ build with --password-store=basic
  *
  * Packaged smoke: checks the stream server binary is in <resources>/bin/
- * (universal on macOS) and prints its ready line, then runs the packaged CLI (`--cli --version`, `--cli --demo
+ * (universal on macOS) and prints its ready line, and that every demo clip
+ * in test/fixtures/demo is in <resources>/demo/, then runs the packaged CLI (`--cli --version`, `--cli --demo
  * commands`), then opens the window with `--demo` and checks over the
  * DevTools protocol that the renderer loaded, `window.cam` is there and no
  * errors were logged. The window renders offscreen and is never shown.
@@ -104,10 +105,24 @@ function packagedBinary() {
   fail(`No unpacked app for ${process.platform} in dist/. Run pnpm dist:dir first.`);
 }
 
+/** The packaged app's resources folder (process.resourcesPath). */
+function packagedResources(bin) {
+  return process.platform === "darwin" ? join(dirname(dirname(bin)), "Resources") : join(dirname(bin), "resources");
+}
+
 /** The packaged stream server: <resources>/bin/cam-ui-streamd[.exe]. */
 function packagedStreamd(bin) {
-  const resources = process.platform === "darwin" ? join(dirname(dirname(bin)), "Resources") : join(dirname(bin), "resources");
-  return join(resources, "bin", process.platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd");
+  return join(packagedResources(bin), "bin", process.platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd");
+}
+
+/** Every demo clip in the repo is in <resources>/demo/. */
+function demoClipsSmoke(bin) {
+  const clips = readdirSync(join(root, "test", "fixtures", "demo")).filter((f) => f.endsWith(".h264"));
+  if (!clips.length) fail("No demo clips in test/fixtures/demo");
+  const demo = join(packagedResources(bin), "demo");
+  const missing = clips.filter((f) => !existsSync(join(demo, f)));
+  if (missing.length) fail(`Demo clips missing from ${demo}: ${missing.join(", ")}`);
+  log(`demo clips: ${clips.length} in ${demo}`);
 }
 
 async function streamdSmoke(bin) {
@@ -218,6 +233,7 @@ async function packagedSmoke() {
   const bin = packagedBinary();
   log(`app: ${bin}`);
   await streamdSmoke(bin);
+  demoClipsSmoke(bin);
   const { version } = createRequire(import.meta.url)(join(root, "package.json"));
 
   const ver = await run(bin, ["--cli", ...hostSwitches, "--version"]);

@@ -28,6 +28,15 @@ asar: true
 # own: mac-universal (already a fat binary, so the universal merge keeps it
 # as is), win-x64 or win-arm64, linux-x64 or linux-arm64. A missing folder
 # means streamd:all was not run, and dist:smoke fails on the missing binary.
+#
+# Demo mode streams the looping demo clips (test/fixtures/demo/*.h264, about
+# 11 MB), so every package carries them as <resources>/demo/. This top-level
+# list is merged with each platform's own extraResources.
+extraResources:
+  - from: test/fixtures/demo
+    to: demo
+    filter:
+      - "*.h264"
 
 mac:
   extraResources:
