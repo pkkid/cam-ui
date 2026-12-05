@@ -1,5 +1,9 @@
 # Cam UI
 
+> **Project board:** story issues live on
+> [github.com/users/pkkid/projects/7](https://github.com/users/pkkid/projects/7).
+> Every story is a GitHub issue in `pkkid/cam-ui` added to this board.
+
 Cam UI is an Electron desktop app that shows every Wyze camera on one
 screen. It is a sibling of Mesh UI (`~/Projects/mesh-ui`) and inherits its
 architecture, UX rules and design system; its look follows T3 Code
@@ -200,6 +204,9 @@ The maintainer's cameras are real and watch a real home.
 
 As Mesh UI: milestones in `docs/roadmap.md`, each with a parent issue and
 story sub-issues in `pkkid/cam-ui`, story PRs into `milestone/M<n>`, a
-review in `docs/reviews/M<n>.md` with its Manual checks. Only plan a
+review in `docs/reviews/M<n>.md` with its Manual checks. The parent
+issue and every story are added to the
+[project board](https://github.com/users/pkkid/projects/7) (from M2 on; M1
+ran without it), and the lead keeps each item's board Status current. Only plan a
 milestone when the maintainer asks. Never merge a milestone PR into `main`;
 the maintainer does.
