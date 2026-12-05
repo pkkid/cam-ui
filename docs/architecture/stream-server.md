@@ -174,8 +174,12 @@ producer yet is `connecting`. Source URLs never appear.
 ## Demo mode
 
 In demo mode the engine sends cameras whose source is a bundled clip
-(`test/fixtures/demo/<name>.mp4`, invented scenes we render ourselves),
-and the stream server loops it as if it were live. Same API, same WebRTC
+(`test/fixtures/demo/<name>.h264` for HD and `<name>-sd.h264` for SD,
+invented scenes we render ourselves), and the stream server loops it as if
+it were live. The clips are raw H.264 Annex B at 15 fps, a keyframe every
+second, SPS and PPS before every keyframe, so looping is replaying the file
+from the start at 15 frames a second; no transcoding and no ffmpeg at
+runtime. Format details: `test/fixtures/demo/README.md`. Same API, same WebRTC
 path, so the window behaves exactly as it does with real cameras.
 
 ## Building

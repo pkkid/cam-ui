@@ -246,7 +246,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: The Go module `streamd/` importing go2rtc v1.10.0 as a library, Go pinned in `go.mod`. `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>`: binds loopback only (refuses any other host), prints `{"ready":true,"port":N}`, reads the stdin protocol (`hello` with the token, `cameras` with id, source URL, path and quality, `quit`), checks the bearer token on every request in constant time, exits when stdin closes or the parent pid disappears, logs one JSON line per event to stderr with camera ids but never source URLs. The source allowlist (scheme check, refuses `exec`, `ffmpeg`, `echo`, `expr`, `ngrok`, `pinggy`, `webtorrent` and anything not listed; `demo` only for now). `GET /status` from the camera list (no video yet). `pnpm streamd` builds for the host into `resources/bin/`; `pnpm check` runs `go test ./...`.
 - done when: Go tests prove loopback-only binding, 401 without the token, a refused source scheme, no source URL in logs, and exit on parent death; `pnpm streamd` produces a binary that answers `/status`.
 
-### M2.2 Demo clips ☐
+### M2.2 Demo clips ✅ (#44)
 - issue: [#31](https://github.com/pkkid/cam-ui/issues/31)
 - after: M1.R
 - docs: open-questions.md (12), architecture/backends.md (demo), architecture/stream-server.md (demo mode), testing.md
