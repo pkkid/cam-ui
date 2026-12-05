@@ -20,6 +20,8 @@ export const STREAM_FAILED = "The stream failed.";
 export type StreamClient = StreamServer & {
   setCameras(cameras: StreamCamera[]): Promise<void>;
   close(): Promise<void>;
+  /** Stops the process until the next call needs it (which starts a new one). */
+  stop(): Promise<void>;
   /** The process behind it, for logs and tests. */
   readonly process: StreamdProcess;
 };
@@ -105,5 +107,10 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     },
 
     close: () => proc.close(),
+
+    stop: async () => {
+      paths.clear();
+      await proc.stop();
+    },
   };
 }

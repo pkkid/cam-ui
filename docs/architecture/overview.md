@@ -116,7 +116,7 @@ test/
 
 | Host | Process | Engine lives in | Stream server |
 | --- | --- | --- | --- |
-| App | Electron main + one renderer | Electron main | Started by main on first need, stopped on quit |
+| App | Electron main + one renderer | Electron main | Started by main on first need, stopped on quit and when the last account signs out (live mode) |
 | CLI | Same Electron binary, headless (`--cli`) | that process | Started only for commands that need it (`camera.snapshot`, `stream.status`), stopped on exit |
 | MCP | `cam-ui mcp`, long-running CLI on stdio | that process | Started on the first command that needs it |
 

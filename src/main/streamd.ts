@@ -23,7 +23,9 @@
  * an error dialog.
  *
  * In live mode (`liveStreams`) the camera list comes from every signed-in
- * backend's sources through the live session (src/core/session.ts). Under
+ * backend's sources through the live session (src/core/session.ts), which
+ * stops the server when the last account signs out; the next sign-in
+ * starts a new one. Under
  * `pnpm dev:fake` (`fakeSources`) each fake Wyze source is rewritten to a
  * `demo:` clip and the server gets `--clips`; never in a packaged app.
  *
@@ -140,7 +142,7 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
  * saves after calling here). The command never calls here with
  * `save: false` while a quality is saved.
  */
-export function keepQuality(server: RealStreamServer, settings?: () => Promise<AppSettings>): RealStreamServer {
+export function keepQuality(server: RealStreamServer & { stop?(): Promise<void> }, settings?: () => Promise<AppSettings>): RealStreamServer & { stop?(): Promise<void> } {
   /** Camera to its quality set here and the saved quality at that moment. */
   const chosen = new Map<CameraId, { quality: Quality; saved: Quality | undefined }>();
   /** The list as the engine built it, and as last sent. */
@@ -168,6 +170,7 @@ export function keepQuality(server: RealStreamServer, settings?: () => Promise<A
     status: (camera) => server.status(camera),
     connect: (camera, offer) => server.connect(camera, offer),
     restart: (camera) => server.restart(camera),
+    ...(server.stop ? { stop: () => (server.stop as () => Promise<void>)() } : {}),
     setCameras: (cameras) => {
       built = cameras;
       return send(cameras);
