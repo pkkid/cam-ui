@@ -6,6 +6,8 @@ out/
 dist/
 release/
 *.tsbuildinfo
+/streamd/streamd
+/streamd/streamd.exe
 
 # Logs
 *.log
