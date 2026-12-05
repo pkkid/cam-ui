@@ -7,27 +7,65 @@
  * resolution for the chosen quality, and an fps and kbps that wander a little
  * with the clock.
  *
- * There is no video yet: `connect` answers `stream_error` until the demo clips
- * and the real stream server land (M2).
+ * With a real stream server (`server`, the host's `createStreamClient`) the
+ * demo cameras that are online and on go to it as `demo:<clip>` sources, so
+ * demo video and its live numbers come from `cam-ui-streamd` exactly as a
+ * real camera's would. The world still decides offline, off and a camera
+ * restart, which the stream server cannot know. Without one, `connect`
+ * answers `stream_error` and live numbers are simulated: what a dev
+ * checkout without Go gets (src/main/streamd.ts).
  */
 
 import { BackendError } from "../backend";
 import type * as M from "../model";
-import type { StreamServer } from "../streams";
+import type { StreamCamera, StreamServer } from "../streams";
 import { createDemoBackend, type DemoBackend, RESTART_MS } from "./backend";
 import type { DemoCamera } from "./fixtures";
+import type { SceneId } from "./scenes";
 
 /** How long a stream restart shows `connecting`. */
 export const RECONNECT_MS = 3_000;
 
 const iso = (ms: number): M.Iso => new Date(ms).toISOString();
 
+/** The demo clip (test/fixtures/demo/<clip>.h264) for each scene. */
+export const DEMO_CLIPS: Record<SceneId, string> = {
+  porch: "front-door",
+  driveway: "driveway",
+  backyard: "backyard",
+  nursery: "nursery",
+  garage: "garage",
+  living: "living-room",
+  shed: "shed",
+};
+
+/** How long a new camera list may take to show in the stream server's status. */
+export const LIST_WAIT_MS = 2_000;
+
+/** The stream server path every demo source plays on. */
+export const DEMO_PATH = "demo";
+
+/** A real stream server client: the `StreamServer` that takes a camera list. */
+export type RealStreamServer = StreamServer & Required<Pick<StreamServer, "setCameras">>;
+
+export type DemoStreamsOptions = {
+  /** The real stream server. Without it, stream status is simulated and there is no video. */
+  server?: RealStreamServer;
+  /**
+   * The engine's settings, so each camera's saved path and quality
+   * (`stream.path.set`, `stream.quality.set`) reach the stream server, also
+   * in a later process.
+   */
+  settings?: () => Promise<M.AppSettings>;
+};
+
 /**
  * The demo stream server over a demo backend's world. Pass the engine's demo
  * backend so writes (turning a camera off, a restart) show in stream status.
  */
-export function createDemoStreams(backend: DemoBackend = createDemoBackend()): StreamServer {
+export function createDemoStreams(backend: DemoBackend = createDemoBackend(), opts: DemoStreamsOptions = {}): StreamServer {
   const world = backend.world;
+  const server = opts.server;
   /** Stream restarts (not camera restarts): camera id to when they end. */
   const reconnecting = new Map<M.CameraId, number>();
 
@@ -73,6 +111,76 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend()): S
     };
   };
 
+  /** The stream server's cameras: every demo camera that is online and on. */
+  let synced: string | null = null;
+  let syncing: { key: string; done: Promise<void> } | null = null;
+  /** Qualities set in this process: they win over settings, which `stream.quality.set` saves after calling us. */
+  const chosen = new Map<M.CameraId, M.Quality>();
+  /** Cameras whose path is pinned in settings (`stream.path.set`), as of the last sync. */
+  let pinned = new Set<M.CameraId>();
+  const sync = async (real: RealStreamServer): Promise<void> => {
+    const prefs = opts.settings ? (await opts.settings()).cameras : {};
+    pinned = new Set(Object.keys(prefs).filter((id) => prefs[id]?.path));
+    const cameras: StreamCamera[] = world
+      .fixtures()
+      .cameras.filter((dc) => dc.camera.online && dc.camera.on)
+      .map((dc) => ({
+        id: dc.camera.id,
+        source: `demo:${DEMO_CLIPS[dc.scene]}`,
+        // The saved override, else the brand's (the world's) choice; the saved quality, else the world's.
+        path: prefs[dc.camera.id]?.path ?? dc.camera.path.override ?? dc.stream.path ?? DEMO_PATH,
+        quality: chosen.get(dc.camera.id) ?? prefs[dc.camera.id]?.quality ?? dc.stream.quality,
+      }));
+    const key = JSON.stringify(cameras);
+    // Another list is on its way: let it land, then look at the world again.
+    if (syncing && syncing.key !== key) {
+      await syncing.done.catch(() => {});
+      return sync(real);
+    }
+    if (key === synced) return;
+    // Calls that arrive while the same list is on its way share the one wait.
+    if (syncing?.key === key) return syncing.done;
+    const done = (async () => {
+      await real.setCameras(cameras);
+      // The list goes on stdin, so a camera call right away could beat it: wait until status lists them.
+      const want = cameras.map((c) => c.id).join("\n");
+      const until = Date.now() + LIST_WAIT_MS;
+      while (Date.now() < until) {
+        if ((await real.status()).map((s) => s.camera).join("\n") === want) {
+          // Only an acknowledged list counts; after a timeout the next call tries again.
+          synced = key;
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    })().finally(() => {
+      if (syncing?.key === key) syncing = null;
+    });
+    syncing = { key, done };
+    return done;
+  };
+
+  /** One camera's status with the stream server's numbers, where the world says it streams. */
+  const realStatusOf = (dc: DemoCamera, index: number, live: Map<M.CameraId, M.StreamStatus>): M.StreamStatus => {
+    const simulated = statusOf(dc, index);
+    // Offline, off and a camera restart are the world's to say.
+    if (simulated.state === "offline" || simulated.state === "off" || world.restartingUntil(dc.camera.id) !== null) return simulated;
+    const r = live.get(dc.camera.id);
+    const reason = pinned.has(dc.camera.id) ? "override" : dc.stream.reason;
+    if (!r) return { ...simulated, state: "connecting", route: null, codec: null, width: null, height: null, fps: null, kbps: null, lastError: null };
+    return { ...r, path: r.path ?? simulated.path, ...(reason ? { reason } : {}) };
+  };
+
+  const realStatus = async (real: RealStreamServer, camera?: M.CameraId): Promise<M.StreamStatus[]> => {
+    await sync(real);
+    const live = new Map((await real.status()).map((s) => [s.camera, s]));
+    const all = world.fixtures().cameras;
+    if (camera === undefined) return all.map((dc, i) => realStatusOf(dc, i, live));
+    const index = all.findIndex((dc) => dc.camera.id === camera);
+    if (index < 0) throw new BackendError("bad_params", "No demo camera with that id.");
+    return [realStatusOf(all[index] as DemoCamera, index, live)];
+  };
+
   const playable = (id: M.CameraId): DemoCamera => {
     const dc = world.camera(id);
     if (!dc.camera.online) throw new BackendError("camera_offline", `${dc.camera.name} is offline.`);
@@ -83,20 +191,29 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend()): S
   return {
     status: async (camera) => {
       await world.gate();
+      if (server) return realStatus(server, camera);
       const all = world.fixtures().cameras;
       if (camera === undefined) return all.map(statusOf);
       const index = all.findIndex((dc) => dc.camera.id === camera);
       if (index < 0) throw new BackendError("bad_params", "No demo camera with that id.");
       return [statusOf(all[index] as DemoCamera, index)];
     },
-    connect: async (camera) => {
+    connect: async (camera, offer) => {
       await world.gate();
       playable(camera);
-      throw new BackendError("stream_error", "Demo video comes with the stream server in a later milestone.");
+      if (server) {
+        await sync(server);
+        return server.connect(camera, offer);
+      }
+      throw new BackendError("stream_error", "Demo video needs the stream server (pnpm streamd).");
     },
     restart: async (camera) => {
       await world.gate();
       const dc = playable(camera);
+      if (server) {
+        await sync(server);
+        return server.restart(camera);
+      }
       const until = world.now() + RECONNECT_MS;
       reconnecting.set(camera, until);
       dc.stream.state = "live";
@@ -111,6 +228,15 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend()): S
       }
       playable(camera);
       dc.stream.quality = quality;
+      chosen.set(camera, quality);
+      if (server) {
+        // The camera list carries the quality; the quality call switches a running stream.
+        await sync(server);
+        await server.setQuality(camera, quality).catch((err: unknown) => {
+          // A server without live switching (before M2.4) still takes it from the list.
+          if (!(err instanceof BackendError && err.code === "not_supported")) throw err;
+        });
+      }
     },
   };
 }

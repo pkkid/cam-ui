@@ -15,9 +15,13 @@
  * WAYLAND_DISPLAY and runs with `--ozone-platform=headless`, so it cannot
  * reach the display server even if something tried to show UI. The keychain
  * (Secret Service over the D-Bus session bus) does not need a display.
+ *
+ * `--ensure-streamd` (what `pnpm dev` runs first) only builds the stream
+ * server into resources/bin/ when it is missing and exits. Without Go it
+ * says so and exits 0: the app then shows simulated demo stream status.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -44,6 +48,31 @@ export function launchPlan({ main, args, env, platform, tmp }) {
   return { argv: [main, "--cli", ...extra, ...args], env: childEnv, userDataDir };
 }
 
+/** The dev stream server binary (src/main/streamd.ts streamdPath, unpackaged). */
+export function streamdBinary(root, platform) {
+  return join(root, "resources", "bin", platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd");
+}
+
+/**
+ * Builds the stream server when it is missing. Returns what it did:
+ * "present", "built", "no-go" or "failed". Never throws.
+ */
+export function ensureStreamd({ root, platform, exists = existsSync, run = spawnSync, log = (l) => process.stderr.write(`${l}\n`) }) {
+  if (exists(streamdBinary(root, platform))) return "present";
+  const go = run("go", ["version"], { stdio: "ignore" });
+  if (go.error || go.status !== 0) {
+    log("streamd: Go not found, so no stream server; demo shows simulated stream status. Install Go 1.26+ and run pnpm streamd.");
+    return "no-go";
+  }
+  log("streamd: building the stream server (pnpm streamd)");
+  const res = run(process.execPath, [join(root, "scripts", "streamd.mjs"), "build"], { stdio: "inherit" });
+  if (res.error || res.status !== 0) {
+    log("streamd: build failed; demo shows simulated stream status.");
+    return "failed";
+  }
+  return "built";
+}
+
 function launch() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const main = join(root, "out/main/index.js");
@@ -67,4 +96,8 @@ function launch() {
   child.on("exit", (code, signal) => process.exit(signal === "SIGINT" ? 130 : (code ?? 1)));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) launch();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv[2] === "--ensure-streamd") {
+    ensureStreamd({ root: resolve(dirname(fileURLToPath(import.meta.url)), ".."), platform: process.platform });
+  } else launch();
+}

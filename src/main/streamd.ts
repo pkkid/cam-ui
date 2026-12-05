@@ -1,0 +1,139 @@
+/**
+ * The host side of the stream server (docs/architecture/stream-server.md#process-contract).
+ *
+ * - Finds `cam-ui-streamd`: `<app>/resources/bin/` in a dev checkout,
+ *   `<resources>/bin/` when packaged (electron-builder `extraResources`).
+ * - Hands each engine a stream server over `createStreamClient`
+ *   (src/core/streams), which starts the binary on first use only: a window
+ *   that never shows video, or a CLI command that never asks for a stream,
+ *   never starts it.
+ * - Stops every server it handed out when the app quits or the CLI exits.
+ *   The server also watches `--parent-pid`, so a crashed app never leaves
+ *   it running.
+ *
+ * In demo mode each demo camera goes to the server as a `demo:` source. A
+ * dev checkout without Go has no binary: demo then shows M1's simulated
+ * stream status, with one log line when a stream is first asked for, never
+ * an error dialog.
+ *
+ * No Electron imports, so tests drive it with plain objects.
+ */
+
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+import { createDemoStreams, type DemoBackend } from "../core/demo";
+import type { AppSettings } from "../core/model";
+import type { StreamServer } from "../core/streams";
+import { createStreamClient, type StreamClient } from "../core/streams/client";
+import type { StreamdOptions } from "../core/streams/process";
+
+export const STREAMD_NAME = "cam-ui-streamd";
+
+export type BinaryInputs = {
+  /** `app.isPackaged`. */
+  packaged: boolean;
+  /** `process.resourcesPath` (packaged). */
+  resourcesPath: string;
+  /** The checkout root in dev (two up from out/main). Unused when packaged. */
+  appPath: string;
+  platform: NodeJS.Platform;
+};
+
+/** Where the binary should be for this run. */
+export function streamdPath({ packaged, resourcesPath, appPath, platform }: BinaryInputs): string {
+  const file = platform === "win32" ? `${STREAMD_NAME}.exe` : STREAMD_NAME;
+  return packaged ? path.join(resourcesPath, "bin", file) : path.join(appPath, "resources", "bin", file);
+}
+
+/**
+ * The demo clips (M2.7's layout): `<resources>/demo` when packaged,
+ * `test/fixtures/demo` in a checkout. Not passed to the server yet: how
+ * streamd is told the directory is M2.4's to define.
+ */
+export function demoClipsDir({ packaged, resourcesPath, appPath }: Omit<BinaryInputs, "platform">): string {
+  return packaged ? path.join(resourcesPath, "demo") : path.join(appPath, "test", "fixtures", "demo");
+}
+
+/** The binary, or null when it is not there (a dev checkout without Go). */
+export function findStreamd(inputs: BinaryInputs, exists: (file: string) => boolean = existsSync): string | null {
+  const file = streamdPath(inputs);
+  return exists(file) ? file : null;
+}
+
+export const MISSING_STREAMD = "stream server not found; demo shows simulated stream status (run pnpm streamd to build it)";
+
+export type StreamdHostOptions = {
+  /** The binary from `findStreamd`, or null when missing. */
+  command: string | null;
+  /** One line for the host's log (main: stderr). Never carries a token or source. */
+  log: (line: string) => void;
+  /** Extra client options (tests: the fake server's args and backoff). */
+  client?: Omit<StreamdOptions, "command">;
+};
+
+export type StreamdHost = {
+  /** The stream server for a demo engine: the real one over `demo:` sources, or the simulated fallback. */
+  demoStreams(backend: DemoBackend, settings?: () => Promise<AppSettings>): StreamServer;
+  /** Every client handed out, running or not. */
+  readonly clients: readonly StreamClient[];
+  /** Stops every server handed out. Safe to call twice. */
+  stopAll(): Promise<void>;
+};
+
+/** Logs once, on the first stream call, then behaves as `inner`. */
+function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
+  let logged = false;
+  const once = () => {
+    if (logged) return;
+    logged = true;
+    log();
+  };
+  return {
+    status: (camera) => (once(), inner.status(camera)),
+    connect: (camera, offer) => (once(), inner.connect(camera, offer)),
+    restart: (camera) => (once(), inner.restart(camera)),
+    setQuality: (camera, quality) => (once(), inner.setQuality(camera, quality)),
+  };
+}
+
+export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
+  const clients: StreamClient[] = [];
+  return {
+    clients,
+    demoStreams(backend, settings) {
+      if (!opts.command) return logOnFirstUse(createDemoStreams(backend), () => opts.log(`[cam-ui] ${MISSING_STREAMD}`));
+      const client = createStreamClient({ ...opts.client, command: opts.command });
+      clients.push(client);
+      return createDemoStreams(backend, { server: client, ...(settings ? { settings } : {}) });
+    },
+    async stopAll() {
+      await Promise.all(clients.map((c) => c.close().catch(() => {})));
+    },
+  };
+}
+
+/** The bits of Electron's `app` that quitting touches. */
+export type QuitApp = {
+  on(event: "will-quit", listener: (event: { preventDefault(): void }) => void): unknown;
+  quit(): void;
+};
+
+/**
+ * Stops the stream servers when the app quits: holds the first `will-quit`
+ * until they have stopped (at most the process's own stop timeout), then
+ * quits again.
+ */
+export function stopOnQuit(app: QuitApp, host: Pick<StreamdHost, "stopAll" | "clients">): void {
+  let stopped = false;
+  app.on("will-quit", (event) => {
+    if (stopped) return;
+    if (!host.clients.some((c) => c.process.pid !== undefined)) {
+      stopped = true;
+      return;
+    }
+    event.preventDefault();
+    stopped = true;
+    void host.stopAll().finally(() => app.quit());
+  });
+}
