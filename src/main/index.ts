@@ -34,6 +34,7 @@ import { BRANDS, createBrandBackends } from "../core/brands";
 import { createDemoBackend, createDemoStreams } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
 import type { HostActions, Surface } from "../core/spec";
+import type { StreamServer } from "../core/streams";
 import { type CliHost, cliMain, NO_LIVE_BACKEND, nodeHost } from "../cli";
 import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
@@ -132,15 +133,19 @@ type EngineMode = "demo" | "live";
  */
 function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let backends: Backend[];
+  let streams: StreamServer | undefined;
   if (mode === "demo") {
-    backends = [createDemoBackend()];
+    // One demo world for the backend and the stream server, so writes show in stream status.
+    const demo = createDemoBackend();
+    backends = [demo];
+    streams = createDemoStreams(demo);
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
     backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
   }
   return createEngine({
     backends,
-    ...(mode === "demo" ? { streams: createDemoStreams() } : {}),
+    ...(streams ? { streams } : {}),
     settings: memorySettings(),
     surface,
     host: {
