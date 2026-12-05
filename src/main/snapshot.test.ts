@@ -115,6 +115,17 @@ describe("the window's frame server", () => {
     expect(await frameClient({ file, demo: true })(DEMO_IDS.frontDoor)).toBeNull();
   });
 
+  it("closeSync removes the file at once, and only its own", async () => {
+    const file = framesFile(root);
+    const server = await startFrameServer({ file, demo: true, live: playingFrontDoor, allowImages: async () => true });
+    server.closeSync();
+    expect(await filesUnder(root)).toEqual([]);
+    const other = await startFrameServer({ file, demo: true, live: playingFrontDoor, allowImages: async () => true });
+    await server.close();
+    expect(await filesUnder(root)).toEqual([FRAMES_FILE]);
+    await other.close();
+  });
+
   it("answers null for a stale or broken file", async () => {
     const file = framesFile(root);
     await writeFile(file, JSON.stringify({ port: 1, token: "x", demo: true, pid: 1 }));
@@ -146,6 +157,12 @@ describe("camera.snapshot on each surface", () => {
     const printed = JSON.parse(stdout) as { ok: true; result: SavedSnapshot };
     expect(printed.result).toMatchObject({ path: out, source: "thumbnail", mimeType: "image/png" });
     expect(printed.result).not.toHaveProperty("data");
+    expect([...(await readFile(out)).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    // Replacing a file other users could read leaves a private one.
+    await writeFile(out, "old", { mode: 0o644 });
+    expect(await runCli(["--demo", "--format", "json", "run", "camera.snapshot", "--params", '{"camera":"Driveway"}', "--out", out], io, host)).toBe(0);
+    if (process.platform !== "win32") expect((await stat(out)).mode & 0o777).toBe(0o600);
     expect([...(await readFile(out)).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
 
     stdout = "";

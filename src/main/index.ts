@@ -42,7 +42,9 @@ import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
 import { createDemoBackend } from "../core/demo";
-import { createEngine, type Engine } from "../core/engine";
+import { accessControl } from "../core/access";
+import { auditHook, fileAudit } from "../core/audit";
+import { createEngine, type Engine, type ExecutedRecord } from "../core/engine";
 import { fileSettings } from "../core/settings";
 import type { HostActions, Surface } from "../core/spec";
 import type { StreamServer } from "../core/streams";
@@ -177,6 +179,8 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let streams: StreamServer | undefined;
   let afterExecute: ((id: string) => void) | undefined;
   const settings = fileSettings(configPaths(dir).settings);
+  const limited = mode === "live" && surface !== "ui";
+  const audit = limited ? auditHook(fileAudit(configPaths(dir).audit)) : null;
   if (mode === "demo") {
     // One demo world for the backend and the stream server, so writes show in stream status.
     const demo = createDemoBackend();
@@ -193,7 +197,16 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   const engine = createEngine({
     backends,
     ...(streams ? { streams } : {}),
-    ...(afterExecute ? { onExecuted: async (record: { id: string }) => afterExecute(record.id) } : {}),
+    // Live CLI and MCP runs: the access levels and switches (Allow camera images) and the audit log (security.md).
+    ...(limited ? { authorize: accessControl(settings, surface).authorize } : {}),
+    ...(afterExecute || audit
+      ? {
+          onExecuted: async (record: ExecutedRecord) => {
+            afterExecute?.(record.id);
+            await audit?.(record);
+          },
+        }
+      : {}),
     settings,
     surface,
     host: {
@@ -363,16 +376,20 @@ if (isCli) {
     });
     createWindow();
     // CLI and MCP runs get this window's live frames, only while Allow camera images is on.
-    const frameServer: Promise<FrameServer | null> = startFrameServer({
+    let frames: FrameServer | null = null;
+    void startFrameServer({
       file: framesFile(configDir),
       demo: isDemo,
       live: windowFrames,
       allowImages: async () => (await fileSettings(paths.settings).get()).allowImages === true,
-    }).catch((err: unknown) => {
-      console.error(`[cam-ui] snapshot frames for the command line are off: ${err instanceof Error ? err.message : "error"}`);
-      return null;
-    });
-    app.on("will-quit", () => void frameServer.then((s) => s?.close()));
+    }).then(
+      (s) => {
+        frames = s;
+      },
+      (err: unknown) => console.error(`[cam-ui] snapshot frames for the command line are off: ${err instanceof Error ? err.message : "error"}`),
+    );
+    // Synchronous, so window-frames.json is gone even when nothing else holds the exit open.
+    app.on("will-quit", () => frames?.closeSync());
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

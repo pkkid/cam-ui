@@ -27,6 +27,7 @@ import { CameraTile } from "./CameraTile";
 import { stateOf, tileLook, wallSubtitle } from "./cameraState";
 import { ALL_GROUPS, currentGroup, type LayoutId, swapWrites } from "./layout";
 import { TileMenu } from "./TileMenu";
+import { takeSnapshot } from "./useSnapshot";
 import { layoutOf, useWallPrefs } from "./useWallPrefs";
 import { WallGrid } from "./WallGrid";
 import { WallTools } from "./WallTools";
@@ -202,6 +203,7 @@ function Wall() {
                 onMoveToGroup={(g) => moveToGroup(c, g)}
                 onEditGroups={editGroups}
                 snapshotBlocked={snapshotBlocked}
+                onSnapshot={snapshotBlocked === null ? () => void takeSnapshot(c) : undefined}
                 reconnectBlocked={reconnectBlocked}
                 onReconnect={reconnectBlocked === null ? () => void reconnect(c) : undefined}
                 muted={unmuted !== c.id}

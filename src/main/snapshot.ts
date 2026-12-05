@@ -18,7 +18,8 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFileSync, unlinkSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -113,7 +114,13 @@ export type FrameServerOptions = {
   pid?: number;
 };
 
-export type FrameServer = { port: number; close(): Promise<void> };
+export type FrameServer = {
+  port: number;
+  /** Stops serving and removes FRAMES_FILE while it is still this server's. */
+  close(): Promise<void>;
+  /** The same, synchronous, for app quit. */
+  closeSync(): void;
+};
 
 function sameToken(header: string | undefined, token: string): boolean {
   const want = Buffer.from(`Bearer ${token}`);
@@ -166,16 +173,28 @@ export async function startFrameServer(opts: FrameServerOptions): Promise<FrameS
   await rename(tmp, opts.file);
 
   let closed = false;
+  const stop = (): Promise<void> => {
+    const done = new Promise<void>((resolve) => server.close(() => resolve()));
+    server.closeAllConnections?.();
+    // Only remove the file while it is still ours (another window may have started since).
+    try {
+      if (readFileSync(opts.file, "utf8").includes(token)) unlinkSync(opts.file);
+    } catch {
+      // Already gone.
+    }
+    return done;
+  };
   return {
     port,
     async close() {
       if (closed) return;
       closed = true;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      server.closeAllConnections?.();
-      // Only remove the file while it is still ours (another window may have started since).
-      const now = await readFile(opts.file, "utf8").catch(() => null);
-      if (now?.includes(token)) await unlink(opts.file).catch(() => undefined);
+      await stop();
+    },
+    closeSync() {
+      if (closed) return;
+      closed = true;
+      void stop();
     },
   };
 }
