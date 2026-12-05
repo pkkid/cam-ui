@@ -286,7 +286,7 @@ M2.3), `src/main/index.ts` (M2.5), `src/core/commands/stream.ts` (M2.6),
 - scope: `stream.connect` (ui only, SDP through the engine to the stream server), `stream.restart`, `stream.quality.set` (needs `quality`, kept in settings per camera), `stream.path.set` (needs `stream_path`, `auto` or a path the brand offers, kept in settings), and `stream.status` reading the client. Each declares `needs`, has `bad_params` and `not_supported` tests (Shed has no `quality`), and works on the demo backend. Enable Stream path and Reconnect in Settings, Cameras.
 - done when: every stream command has tests through `engine.execute` on demo; `cam-ui --demo run stream.quality.set --params '{"camera":"Driveway","quality":"sd"}'` changes what `stream.status` reports; Settings' Stream path menu works (screenshot in the PR).
 
-### M2.7 Packaging and CI for streamd ☐
+### M2.7 Packaging and CI for streamd ✅ (#43)
 - issue: [#36](https://github.com/pkkid/cam-ui/issues/36)
 - after: M2.1
 - docs: platform/build-and-release.md, testing.md (packaging and CI)
