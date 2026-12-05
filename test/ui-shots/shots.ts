@@ -60,11 +60,86 @@ const settingsSection = (theme: "light" | "dark", section: string): Shot => ({
   cropPad: 16,
 });
 
+/** Sets a React-controlled input's value as typing would. */
+const TYPE_INTO = `
+  const typeInto = (sel, v) => {
+    const el = document.querySelector(sel);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dialog = () => document.querySelector('[data-slot="signin-dialog"]');
+  const press = async (label) => {
+    [...dialog().querySelectorAll("button")].find((b) => b.textContent.trim() === label).click();
+    await pause(400);
+  };
+`;
+
+/** Opens Camera accounts' Sign in… and walks the demo sign-in to `step` (signin/SignInDialog.tsx); `code` signs in as +code, so the demo asks for 123456. */
+function signInTo(step: "account" | "key" | "code" | "cameras" | "rate", code = false): string {
+  const email = code ? "alex+code@example.com" : "alex@example.com";
+  let js = `${TYPE_INTO}
+    document.querySelector('#settings-account [data-brand] button').click();
+    await pause(400);
+    typeInto('[data-slot="signin-dialog"] input[name="email"]', ${JSON.stringify(email)});
+    typeInto('[data-slot="signin-dialog"] input[name="password"]', "correct-horse");
+    await pause(100);`;
+  if (step === "account") return js;
+  js += `
+    await press("Continue");
+    typeInto('[data-slot="signin-dialog"] input[name="keyId"]', "0c7d3b52-9e41-4f8a-b6d2-1a8e55c03f9a");
+    typeInto('[data-slot="signin-dialog"] input[name="apiKey"]', "invented-demo-key");
+    await pause(100);`;
+  if (step === "key") return js;
+  js += `
+    await press("Sign in");
+    await pause(600);`;
+  if (step === "code") {
+    // Three of the six digits typed.
+    return `${js}
+    for (const [i, d] of ["3", "0", "8"].entries()) typeInto('[data-slot="signin-dialog"] input[aria-label="Digit ' + (i + 1) + '"]', d);
+    await pause(200);`;
+  }
+  if (code) js += `
+    for (const [i, d] of [..."123456"].entries()) typeInto('[data-slot="signin-dialog"] input[aria-label="Digit ' + (i + 1) + '"]', d);
+    await pause(1200);`;
+  return js;
+}
+
+/** The sign-in dialog at one step, cropped to the dialog, from the demo's signed_out scenario. */
+const signInShot = (theme: "light" | "dark", name: string, before: string): Shot => ({
+  out: `signin-${name}-${theme}.png`,
+  route: "#/settings/account",
+  theme,
+  scenario: "signed_out",
+  before,
+  crop: '[data-slot="signin-dialog"]',
+  cropPad: 24,
+  wait: 800,
+});
+
 const SETTINGS_SECTIONS = ["appearance", "wall", "cameras", "account", "agents", "shortcuts", "about"];
 
 export const SHOTS: Record<string, Shot[]> = {
   /** M1.10: each Settings section, dark and light. */
   settings: SETTINGS_SECTIONS.flatMap((s) => [settingsSection("dark", s), settingsSection("light", s)]),
+
+  /** M3.8: Camera accounts signed in and out, and each sign-in dialog step, dark and light. */
+  signin: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    settingsSection(theme, "account"),
+    { ...settingsSection(theme, "account"), out: `settings-account-signed-out-${theme}.png`, scenario: "signed_out" },
+    signInShot(theme, "1-account", signInTo("account")),
+    signInShot(theme, "2-key", signInTo("key")),
+    signInShot(theme, "3-code", signInTo("code", true)),
+    signInShot(theme, "4-cameras", signInTo("cameras", true)),
+    {
+      ...settingsSection(theme, "account"),
+      out: `settings-account-sign-out-confirm-${theme}.png`,
+      before: `document.querySelector('#settings-account [data-brand] button').click();`,
+      crop: '[data-slot="dialog-popup"]',
+      cropPad: 24,
+    },
+  ]),
 
   /** M1.8: the topbar on each route, light and dark, and the views behind it. */
   shell: [

@@ -21,10 +21,18 @@ index it.
    status dot, name, model muted, group dropdown, "Show on wall" switch, and
    a row menu (Rename…, Stream path: Auto, TUTK, WebRTC, Reconnect). Header
    tools: **Edit groups…**, **Re-import from Wyze** (`camera.import`).
-4. **Wyze account**: email, API key ID (last 4 characters, mono), signed in
-   since, **Sign out…** (asks first: camera keys are forgotten on this
-   computer). A footnote says where keys are kept: "Stored in your system
-   keychain. Cam UI never sends them anywhere but Wyze and your cameras."
+4. **Camera accounts**: one block per registered brand, so more providers
+   can sit beside Wyze. Each block has a header with the brand's name, its
+   state ("Signed in · 7 cameras", "Not signed in", "Waiting for a sign-in
+   code") and one button. Signed in: Email, API key ID (last 4 characters,
+   mono, when the brand has a key), Signed in since, Plan (read only, as the
+   account reports it), and **Sign out…**, which asks first ("Sign out of
+   Wyze?": the session and camera keys are forgotten on this computer) and
+   then runs `auth.logout`. Not signed in: **Sign in…**, which opens the
+   sign-in dialog ([sign-in.md](sign-in.md)). A footnote says where keys are
+   kept: "Stored in your system keychain. Cam UI never sends them anywhere
+   but the camera account and your cameras.", or, without a keychain, "No
+   keychain found. You will sign in again next time Cam UI starts."
 5. **Command line and agents**: as Mesh UI. CLI access and MCP access
    (Off, Read only, Changes, Full access), **Reveal secrets** (off), and
    **Allow camera images** (off): when on, `camera.snapshot` and
@@ -46,12 +54,14 @@ index it.
   groups…** saves with `app.groups.set`, then moves a renamed group's
   cameras to its new name with `app.cameras.set {group}`. Rename… sets a
   local name; empty goes back to the account's name.
-- The account section is titled "Camera account" (brand neutral) and lists
-  what `account.get` reports. The API key ID row comes with the Wyze client.
+- The account section is titled "Camera accounts" (brand neutral) and lists
+  what `account.get` and `auth.status` report. Its id is `settings-account`;
+  the no-account wall opens it with `#/settings/account` (M3).
 - About reads `app.info` (version, Electron, OS) and shows
   `THIRD_PARTY_NOTICES.md` in a dialog.
 - Disabled until later milestones, each with a tooltip saying when:
   Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
-  cameras and Sign out… (M3), Install CLI and Check for updates (M6).
+  cameras (M3), Install CLI and Check for updates (M6). Sign in… and Sign
+  out… arrived in M3.
 - Add theme imports files or pasted JSON only; Mesh UI's Open VSX search and
   theme Export need host bridge calls Cam UI does not have yet.

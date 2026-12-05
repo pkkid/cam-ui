@@ -429,7 +429,7 @@ edits by anyone).
 - scope: `cameras()` maps `get_object_list` to `Camera` (cameras only, by product type and model; name, model, online and power state, capabilities from a models table, `path` and `path.offered`: TUTK for LAN-capable models, unsupported for KVS-only models until that path exists). Connection details (IP, `p2pId`, `enr`, MAC, model, DTLS) from the list plus `get_iotc_info` where missing, stored in the brand's secrets, never in settings. `sources()` builds `wyze://` URLs for `streamd`. `camera.import` re-reads and stores them and reports per camera "Ready, local" or "Not supported".
 - done when: tests against the fake map every invented model, keep non-camera devices out, store keys only in secrets, build sources only for supported cameras, and prove no `camera.*` result holds a key (the result-schema check); `camera.import` has tests through `engine.execute`.
 
-### M3.8 Camera accounts and sign-in in Settings ☐
+### M3.8 Camera accounts and sign-in in Settings ✅ (#74)
 - issue: [#62](https://github.com/pkkid/cam-ui/issues/62)
 - after: M3.2
 - docs: ux/pages/settings.md (Camera account), ux/pages/sign-in.md, mockups/04-settings.html, mockups/05-sign-in.html, architecture/backends.md (SetupSpec), architecture/brands.md, design/design-system.md

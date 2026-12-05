@@ -65,7 +65,7 @@ describe("the no-account wall", () => {
 });
 
 describe("Re-import in Settings, Cameras", () => {
-  const account = (over: Partial<AccountSummary>): AccountSummary => ({ brand: "wyze", label: "Wyze", signedIn: true, email: null, name: null, plan: null, cameras: 0, ...over });
+  const account = (over: Partial<AccountSummary>): AccountSummary => ({ brand: "wyze", label: "Wyze", signedIn: true, email: null, name: null, plan: null, cameras: 0, setup: { kind: "account", fields: [], secondFactor: false }, ...over });
 
   it("names the one signed-in brand from its account, and is brand neutral otherwise", () => {
     expect(reimportButton([account({})], true)).toEqual({ label: "Re-import from Wyze", params: { brand: "wyze" }, blocked: null });

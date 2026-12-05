@@ -292,6 +292,20 @@ export type AccountSummary = AccountInfo & {
   signedIn: boolean;
   /** Cameras this brand lists. */
   cameras: number;
+  /** How a person connects this brand: Settings builds its sign-in from it. */
+  setup: SetupView;
+};
+
+/**
+ * A brand's `SetupSpec` as `account.get` shows it: field names and labels,
+ * never a value. `masked` is the spec's `secret` (renamed, as IPC withholds
+ * any result with a field named like a secret).
+ */
+export type SetupView = {
+  kind: "account" | "per_camera";
+  fields: { name: string; label: string; masked: boolean; hint?: string }[];
+  /** The brand may ask for a code (auth.login.verify). */
+  secondFactor: boolean;
 };
 
 /** `auth.status`: every active brand's sign-in state. Never a token or key. */

@@ -175,7 +175,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `account.get` | query | `brand?` | Per brand: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo` | v1 |
+| `account.get` | query | `brand?` | Per brand, signed in or not: email, name, camera count, plan; for Wyze, Cam Plus state (read only, never upsold). From the backend's optional `accountInfo`. Also the brand's `setup` (its `SetupSpec` as `SetupView`: field names, labels, `masked` for `secret`, second factor; never a value), which Settings builds its sign-in from | v1 |
 
 ### camera (`commands/camera.ts`)
 

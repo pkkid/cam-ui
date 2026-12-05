@@ -41,7 +41,7 @@ describe("Settings page", () => {
   });
 
   it("says who is signed in, how many cameras and the version", () => {
-    const demo: AccountSummary = { brand: "demo", label: "Demo", signedIn: true, email: "alex@example.com", name: "Alex", plan: null, cameras: 7 };
+    const demo: AccountSummary = { brand: "demo", label: "Demo", signedIn: true, email: "alex@example.com", name: "Alex", plan: null, cameras: 7, setup: { kind: "account", fields: [], secondFactor: false } };
     expect(headerLine([demo], "0.1.0")).toBe("alex@example.com · 7 cameras · Cam UI 0.1.0");
     expect(headerLine([{ ...demo, signedIn: false }], null)).toBe("No camera account yet");
   });
@@ -55,14 +55,14 @@ describe("Settings page", () => {
       }
     }
     const titles = sources.flatMap((f) => [...source(f).matchAll(/<(?:Section|Group)\b[^>]*?\btitle="([^"]+)"/g)].map((m) => m[1]));
-    expect(titles).toEqual(expect.arrayContaining(["Appearance", "Wall", "Cameras", "Camera account", "Command line and agents", "Keyboard shortcuts", "About"]));
+    expect(titles).toEqual(expect.arrayContaining(["Appearance", "Wall", "Cameras", "Camera accounts", "Command line and agents", "Keyboard shortcuts", "About"]));
   });
 
-  it("writes app settings only through app.* and the stream choices, and never with a brand check", () => {
+  it("writes app settings only through app.*, the stream choices and sign-out, and never with a brand check", () => {
     for (const f of sources) {
       const text = source(f);
       for (const m of text.matchAll(/(?:execute|useSettingsWrite|useCommand)(?:<[^>]*>)?\("([a-z_.]+)"/g)) {
-        expect(`${f}: ${m[1]}`).toMatch(/: (app\.|stream\.path\.set$|stream\.restart$|camera\.import$)/);
+        expect(`${f}: ${m[1]}`).toMatch(/: (app\.|stream\.path\.set$|stream\.restart$|camera\.import$|auth\.logout$)/);
       }
       expect(text).not.toMatch(/brand\s*===|\.brand\s*==/);
       expect(text).not.toMatch(/window\.cam\b/);
