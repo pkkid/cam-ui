@@ -92,16 +92,24 @@ function isPropertyId(value) {
   return typeof value === "string" && /^P\d{1,5}$/.test(value);
 }
 
+/** This script's own failures. Their messages are fixed text and safe to print. */
+export class CaptureError extends Error {}
+
 /**
  * Object keys are kept when they read like Wyze field names (lower-case
- * start: `device_list`, `errorCode`) or property ids (`P3`). Anything else, a
- * MAC, id or name used as a map key, becomes `<key>`.
+ * start, no digit pairs: `device_list`, `errorCode`, `p2p_id`) or property
+ * ids (`P3`), and are not a value Wyze returned anywhere (a camera name used
+ * as a map key). Anything else becomes `<key>`.
  */
-export function safeKey(key) {
+export function safeKey(key, received = new Set()) {
   if (isPropertyId(key)) return key;
-  if (!/^[a-z][A-Za-z0-9_]{0,47}$/.test(key) || idLike(key)) return "<key>";
+  if (!/^[a-z][A-Za-z0-9_]{0,47}$/.test(key) || idLike(key) || /\d\d/.test(key)) return "<key>";
+  if (received.has(key.toLowerCase())) return "<key>";
   return key;
 }
+
+/** Type markers `typeOf` writes. Any other string in the output must be a kept enum. */
+const TYPE_MARKERS = new Set(["null", "boolean", "integer", "number", "string", "string:empty", "string:ipv4", "string:url", "string:digits", "string:hex", "undefined", "bigint", "symbol", "function"]);
 
 /** The type of a value, with a format hint that never carries the value. */
 export function typeOf(value) {
@@ -122,18 +130,23 @@ export function typeOf(value) {
 /**
  * Replaces every value with its type, keeping only allowed enums. Arrays keep
  * one entry per distinct shape, so a list of twenty cameras of three models
- * becomes about three entries.
+ * becomes about three entries. `received` (lower-cased values Wyze returned)
+ * drops names used as keys; `kept` collects the output path of every value
+ * kept as is, for `checkShape`.
  */
-export function redact(value, key = "") {
+export function redact(value, key = "", received = new Set(), kept = new Set(), path = "$") {
   if (Array.isArray(value)) {
     const out = [];
     const seen = new Set();
     for (const item of value) {
-      const shaped = keepEnum(key, item) ? item : redact(item);
+      const at = `${path}[${out.length}]`;
+      const mine = new Set();
+      const shaped = keepEnum(key, item) ? (mine.add(at), item) : redact(item, "", received, mine, at);
       const sig = JSON.stringify(shaped);
       if (!seen.has(sig)) {
         seen.add(sig);
         out.push(shaped);
+        for (const k of mine) kept.add(k);
       }
     }
     return out;
@@ -142,71 +155,59 @@ export function redact(value, key = "") {
     const isProperty = isPropertyId(value.pid);
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      const name = safeKey(k);
-      if (isProperty && k === "pid") out[name] = v;
-      else if (isProperty && k === "value" && isPropertyValue(v)) out[name] = v;
-      else if (keepEnum(k, v)) out[name] = v;
-      else out[name] = redact(v, k);
+      const name = safeKey(k, received);
+      const at = `${path}.${name}`;
+      const keep = (isProperty && k === "pid") || (isProperty && k === "value" && isPropertyValue(v)) || keepEnum(k, v);
+      if (keep) {
+        out[name] = v;
+        kept.add(at);
+      } else out[name] = redact(v, k, received, kept, at);
     }
     return out;
   }
   return typeOf(value);
 }
 
-/**
- * Every string and number leaf in a value, plus any key that reads like an
- * id rather than a field name, so the final check knows what came back.
- */
+/** Every string and number value Wyze returned, lower-cased, plus keys that read like ids. */
 export function leaves(value, into = new Set()) {
   if (Array.isArray(value)) for (const v of value) leaves(v, into);
   else if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
-      if (safeKey(k) !== k) into.add(k);
+      if (safeKey(k) !== k) into.add(k.toLowerCase());
       leaves(v, into);
     }
-  } else if (typeof value === "string" || typeof value === "number") into.add(String(value));
+  } else if (typeof value === "string" || typeof value === "number") into.add(String(value).toLowerCase());
   return into;
 }
 
-/** Every key and string or number leaf in the output. */
-function tokens(value, into = []) {
-  if (Array.isArray(value)) for (const v of value) tokens(v, into);
-  else if (value !== null && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) {
-      into.push(k);
-      tokens(v, into);
+/**
+ * The output allowlist. Every leaf must be a type marker, or a value kept at
+ * exactly that path that is still enum-shaped; every key must be `<key>` or a
+ * field name that is not a value Wyze returned. Throws otherwise.
+ */
+export function checkShape(shape, kept, received, path = "$") {
+  const fail = () => {
+    throw new CaptureError("Refusing to write: a value Wyze returned would appear in the output.");
+  };
+  if (Array.isArray(shape)) shape.forEach((v, i) => checkShape(v, kept, received, `${path}[${i}]`));
+  else if (shape !== null && typeof shape === "object") {
+    for (const [k, v] of Object.entries(shape)) {
+      if (k !== "<key>" && safeKey(k, received) !== k) fail();
+      checkShape(v, kept, received, `${path}.${k}`);
     }
-  } else if (typeof value === "string" || typeof value === "number") into.push(String(value));
-  return into;
+  } else if (TYPE_MARKERS.has(shape)) {
+    // A type, never a value.
+  } else if (!kept.has(path) || !(isAnyEnum(shape) || isPropertyId(shape) || isPropertyValue(shape))) fail();
 }
 
 const isAnyEnum = (t) => isModel(t) || isTypeWord(t) || isCode(t) || MFA_KINDS.has(t);
 
-/**
- * Throws if any secret appears in `text`. `secrets` are values that must
- * never appear anywhere (what the maintainer typed, tokens); `received` are
- * every leaf Wyze returned, which may appear only inside an output token
- * that is itself a kept enum value (so WYZEC1 may sit inside WYZEC1-JZ).
- * Values shaped like an enum are skipped: the redaction only keeps them
- * under Wyze-set fields.
- */
-export function assertClean(text, secrets, received) {
+/** Throws if anything the maintainer typed, or a token, appears anywhere in `text`. */
+export function assertNoSecrets(text, secrets) {
   const lower = text.toLowerCase();
   for (const s of secrets) {
     if (typeof s === "string" && s.length >= 4 && lower.includes(s.toLowerCase())) {
-      throw new Error("Refusing to write: a sign-in value or token appears in the output.");
-    }
-  }
-  const out = tokens(JSON.parse(text));
-  for (const r of received) {
-    // Short values (1, "on") collide with field names and types; enum-shaped
-    // values (Camera, HL_CAM4) are what the output keeps on purpose.
-    if (r.length < 6 || isAnyEnum(r)) continue;
-    const needle = r.toLowerCase();
-    for (const t of out) {
-      if (t.toLowerCase().includes(needle) && !isAnyEnum(t)) {
-        throw new Error("Refusing to write: a value Wyze returned appears in the output.");
-      }
+      throw new CaptureError("Refusing to write: a sign-in value or token would appear in the output.");
     }
   }
 }
@@ -270,7 +271,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const files = [];
   const record = (name, endpoint, response) => {
     leaves(response, received);
-    files.push({ name, data: { endpoint, captured: new Date().toISOString().slice(0, 10), response: redact(response) } });
+    files.push({ name, endpoint, raw: response });
   };
 
   // Sign in once, as go2rtc v1.10.0 does. Never retried; a second call
@@ -347,10 +348,18 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   return finish(files, secrets, received);
 }
 
+/**
+ * Redacts every response once all of them are in, so a name returned in one
+ * response is dropped as a key in another, then checks each file.
+ */
 function finish(files, secrets, received) {
-  return files.map(({ name, data }) => {
-    const text = `${JSON.stringify(data, null, 2)}\n`;
-    assertClean(text, secrets, received);
+  const captured = new Date().toISOString().slice(0, 10);
+  return files.map(({ name, endpoint, raw }) => {
+    const kept = new Set();
+    const response = redact(raw, "", received, kept);
+    checkShape(response, kept, received);
+    const text = `${JSON.stringify({ endpoint, captured, response }, null, 2)}\n`;
+    assertNoSecrets(text, secrets);
     return { name, text };
   });
 }
@@ -380,7 +389,7 @@ export function askTty(question, { hidden = false } = {}, stdin = process.stdin,
     const onData = (chunk) => {
       for (const ch of chunk) {
         if (ch === "\r" || ch === "\n") return done();
-        if (ch === "\u0003" || ch === "\u0004") return done(new Error("Stopped."));
+        if (ch === "\u0003" || ch === "\u0004") return done(new CaptureError("Stopped."));
         if (ch === "\u007f" || ch === "\b") {
           if (line.length > 0) {
             line = line.slice(0, -1);
@@ -421,10 +430,10 @@ async function main() {
     for (const f of files) writeFileSync(join(OUT_DIR, f.name), f.text);
     process.stdout.write(`\nWrote ${files.length} files to test/fixtures/wyze/. Review with git diff before committing.\n`);
   } catch (err) {
-    // Only this script's own messages; anything else (network, fetch) may
-    // quote a header or URL, so it is reduced to its error class.
-    const own = err instanceof Error && /^(Refusing to write|Stopped)/.test(err.message);
-    process.stderr.write(`wyze:capture failed: ${own ? err.message : `request failed (${err?.name ?? "error"}), nothing written`}\n`);
+    // Only this script's own fixed messages; anything else (network, fetch)
+    // may quote a header or URL, so it gets a fixed line.
+    const message = err instanceof CaptureError ? err.message : "a request or response failed";
+    process.stderr.write(`wyze:capture failed: ${message}. Nothing was written.\n`);
     process.exitCode = 1;
   }
 }

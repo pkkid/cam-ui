@@ -283,11 +283,23 @@ describe("wyze-capture redaction", () => {
 
   it("refuses to write when a secret would leak", () => {
     const text = JSON.stringify({ response: { token: PLANTED.accessToken } });
-    expect(() => cap.assertClean(text, [PLANTED.accessToken], new Set())).toThrow(/Refusing to write/);
-    const text2 = JSON.stringify({ response: { name: PLANTED.nickname1 } });
-    expect(() => cap.assertClean(text2, [], new Set([PLANTED.nickname1]))).toThrow(/Refusing to write/);
-    // A kept enum that Wyze returned is fine.
-    expect(() => cap.assertClean(JSON.stringify({ product_model: "WYZE_CAKP2JFUS" }), [], new Set(["WYZE_CAKP2JFUS"]))).not.toThrow();
+    expect(() => cap.assertNoSecrets(text, [PLANTED.accessToken])).toThrow(/Refusing to write/);
+    const none = new Set<string>();
+    // Any leaf that is not a type marker must be a value kept at that exact path.
+    expect(() => cap.checkShape({ nickname: PLANTED.nickname1 }, none, none)).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ nickname: "NURSERY" }, new Set(["$.product_model"]), none)).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ product_model: "NURSERY" }, new Set(["$.product_model"]), none)).not.toThrow();
+    expect(() => cap.checkShape({ product_model: PLANTED.nickname1 }, new Set(["$.product_model"]), none)).toThrow(/Refusing/);
+    // A key that is a value Wyze returned.
+    expect(() => cap.checkShape({ nurserycam: "integer" }, none, new Set(["nurserycam"]))).toThrow(/Refusing to write/);
+    expect(() => cap.checkShape({ device_list: ["string"], "<key>": "integer" }, none, none)).not.toThrow();
+  });
+
+  it("drops lower-case names and short ids used as map keys", () => {
+    const received = new Set(["nurserycam"]);
+    expect(cap.redact({ device_sort_list: { nurseryCam: 1, shortId42: 2, p2p_id: "x" } }, "", received)).toEqual({
+      device_sort_list: { "<key>": "integer", p2p_id: "string" },
+    });
   });
 
   it("stops without a token and never retries sign-in", async () => {

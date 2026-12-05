@@ -52,11 +52,13 @@ One JSON file per response, `{ endpoint, captured, response }`, where
 - Arrays keep one entry per distinct shape, so twenty cameras of three
   models become about three entries.
 
-Before writing, every file is checked against what the maintainer typed,
-the tokens, and every value Wyze returned. If any appears other than inside
-a kept enum, nothing is written and the script fails with "Refusing to
-write". Requests never follow redirects, and a failed request prints only
-its error class. The tests (`scripts/wyze-capture.test.ts`) run the whole capture
+Redaction runs once every response is in, so a value returned anywhere (a
+camera name) is never kept as a key elsewhere. Before writing, each file is
+checked against an allowlist: every value must be a type marker or an enum
+kept at exactly that place, and nothing the maintainer typed, nor a token,
+may appear anywhere. Otherwise nothing is written and the script fails with
+"Refusing to write". Requests never follow redirects, and a failed request
+prints a fixed line, never the error's text. The tests (`scripts/wyze-capture.test.ts`) run the whole capture
 over invented responses with a planted value in every field and find none
 in the output.
 
