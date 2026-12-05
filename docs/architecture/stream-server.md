@@ -103,8 +103,8 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   a port go2rtc uses 32761.
 - **Checked on arrival:** an IPv4 literal (not unspecified, multicast or
   broadcast; no host names, user info, path or fragment), exactly one
-  `uid` (letters and digits), `enr` (printable, no spaces), `mac` (hex with
-  optional separators), at most one `model`. Anything else malformed leaves
+  `uid` (letters and digits), `enr` (printable, no spaces), `mac` (12 hex
+  digits, as Wyze reports it; go2rtc hashes it as given), at most one `model`. Anything else malformed leaves
   the camera `unsupported` with `stream_error`. `dtls` missing or not
   `true` leaves it `unsupported` with `unsupported` (go2rtc plays DTLS
   firmware only).
@@ -113,7 +113,9 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   (which makes go2rtc print the host and `uid` to stdout) or any other
   extra never reaches it. A quality switch redials at the new subtype;
   viewers stay attached to the camera's receiver.
-- **Playing:** the dial runs off the server lock; the camera is
+- **Playing:** the dial runs off the server lock, and connections to
+  one camera id never overlap (a new dial waits until the last connection
+  is closed); the camera is
   `connecting` until the producer has probed an H.264 track, then `live`
   with `route: "lan"`, the size from the SPS, and fps and kbps measured
   each second. Frames go into the same receiver and WebRTC path as demo,
