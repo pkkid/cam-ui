@@ -171,12 +171,12 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
       old.onconnectionstatechange = null;
       old.close();
     };
-    const retry = (unavailable: boolean) => {
+    const retry = () => {
       if (closed) return;
       drop();
       clearTimeout(timer);
       // A first connection that keeps failing has no stream to play (no stream server); until then it is Connecting.
-      setState(wasLive.current ? "reconnecting" : unavailable && attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting");
+      setState(wasLive.current ? "reconnecting" : attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting");
       timer = setTimeout(() => void connect(), retryDelay(attempt++));
     };
 
@@ -186,7 +186,7 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
       try {
         mine = new RTCPeerConnection();
       } catch {
-        return retry(true);
+        return retry();
       }
       pc = mine;
       const media = new MediaStream();
@@ -206,11 +206,11 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
           wasLive.current = true;
           setState("live");
         } else if (st === "failed" || st === "closed") {
-          retry(false);
+          retry();
         } else if (st === "disconnected") {
           setState("reconnecting");
           clearTimeout(timer);
-          timer = setTimeout(() => pc === mine && mine.connectionState !== "connected" && retry(false), DISCONNECT_GRACE_MS);
+          timer = setTimeout(() => pc === mine && mine.connectionState !== "connected" && retry(), DISCONNECT_GRACE_MS);
         }
       };
       try {
@@ -219,10 +219,10 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
         if (pc !== mine) return;
         const res = await execute<{ answer: string }>("stream.connect", { camera, offer: mine.localDescription?.sdp ?? "" });
         if (pc !== mine) return;
-        if (!res.ok) return retry(true);
+        if (!res.ok) return retry();
         await mine.setRemoteDescription({ type: "answer", sdp: res.result.answer });
       } catch {
-        if (pc === mine) retry(true);
+        if (pc === mine) retry();
       }
     };
 
