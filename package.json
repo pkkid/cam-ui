@@ -32,7 +32,8 @@
     "check": "pnpm typecheck && pnpm test && pnpm streamd:test && pnpm build",
     "cam-ui": "node scripts/cam-ui-dev.mjs",
     "ui:shot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ui-shot.mjs",
-    "demo:clips": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo-clips.mjs"
+    "demo:clips": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo-clips.mjs",
+    "wyze:capture": "node scripts/wyze-capture.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

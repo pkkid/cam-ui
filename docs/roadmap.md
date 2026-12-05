@@ -405,7 +405,7 @@ edits by anyone).
 - scope: The host keeps each camera's unsaved quality (`stream.quality.set { save: false }`) and sends it in every camera list, so a resend no longer undoes the wall's size choice. The host passes `--clips <dir>` from `demoClipsDir()`. Harden `process.test.ts` "starts the server, reads the ready line" (it failed once on Windows CI). Align the demo fixtures' HD and SD sizes and fps with the clips (720p and 360p, 15 fps).
 - done when: a host test resends the list after a path change and the unsaved quality survives; streamd gets `--clips`; the process test passes 20 runs in a row locally; the simulated fallback reports 1280x720 at 15 fps.
 
-### M3.5 Read-only Wyze capture ☐
+### M3.5 Read-only Wyze capture ✅ (#71)
 - issue: [#59](https://github.com/pkkid/cam-ui/issues/59)
 - after: M2.R
 - docs: roadmap (capture before mapping), testing.md (sandbox rule), wyze-api/endpoints.md, architecture/security.md
