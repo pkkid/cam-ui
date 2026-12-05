@@ -5,7 +5,7 @@
  * Writes run only here, against the fake; never against Wyze.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEVICES, type FakeAccount, type FakeDevice, PLAIN } from "../../../../test/fake-wyze/fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
@@ -48,8 +48,8 @@ function memory(): BrandSecrets & { data: Record<string, unknown> | null } {
   return s;
 }
 
-/** A signed-in secrets section on the fake, and a backend factory over it. */
-async function signedIn(account: FakeAccount = PLAIN, perWindow?: number): Promise<{ backend: () => Backend }> {
+/** A signed-in secrets section on the fake. */
+async function signedInSecrets(account: FakeAccount = PLAIN): Promise<{ secrets: ReturnType<typeof memory> }> {
   const c = new WyzeClient({ hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
   const r = await c.auth<{ access_token: string; refresh_token: string }>({
     path: PATHS.login,
@@ -58,6 +58,12 @@ async function signedIn(account: FakeAccount = PLAIN, perWindow?: number): Promi
   });
   const secrets = memory();
   secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  return { secrets };
+}
+
+/** A signed-in secrets section on the fake, and a backend factory over it. */
+async function signedIn(account: FakeAccount = PLAIN, perWindow?: number): Promise<{ backend: () => Backend }> {
+  const { secrets } = await signedInSecrets(account);
   const limiter = () => (perWindow ? { limiter: new RateLimiter({ clock, perWindow }) } : {});
   return { backend: () => createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0], ...limiter() }) };
 }
@@ -254,6 +260,36 @@ describe("Wyze controls", () => {
     now += SETTINGS_TTL_MS;
     await b.cameras();
     expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length * 2);
+  });
+
+  it("never caches a settings read that a write overtook", async () => {
+    const { secrets } = await signedInSecrets();
+    const mac = "02AA00000003";
+    // Holds Hallway's get_device_Info answer until a write has finished.
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let holding = true;
+    const slowFetch: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      const url = String(input instanceof Request ? input.url : input);
+      if (holding && url.endsWith(PATHS.deviceInfo) && String(init?.body ?? "").includes(mac)) {
+        holding = false;
+        await held;
+      }
+      return res;
+    };
+    const b = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0], fetch: slowFetch });
+    await b.sources(); // stores the connections, so the write needs no list
+    const old = wyze.propertiesOf(mac).P1 === "1";
+    const listing = b.cameras();
+    await vi.waitFor(() => expect(holding).toBe(false));
+    await b.setProperty?.(cameraId(mac), "notifications", !old);
+    release();
+    expect((await listing).find((c) => c.id === cameraId(mac))?.settings.notifications).toBe(old);
+    // That read was older than the write: the next list asks again and sees the new value.
+    expect((await b.cameras()).find((c) => c.id === cameraId(mac))?.settings.notifications).toBe(!old);
   });
 
   it("still lists cameras when Wyze limits or refuses the settings reads", async () => {

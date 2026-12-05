@@ -47,6 +47,8 @@ function notSupported(capability: M.Capability | null): BackendError {
 
 export function createWyzeControls(ctx: WyzeContext): WyzeControls {
   const cache = new Map<M.CameraId, { at: number; props: Record<string, string> }>();
+  /** Writes per camera so far: a read that started before a write never fills the cache after it. */
+  const written = new Map<M.CameraId, number>();
 
   /** The camera's stored connection (MAC and model), reading the list once if it is not stored yet. */
   const target = async (id: M.CameraId): Promise<WyzeConnection> => {
@@ -83,6 +85,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
         });
       }
     } finally {
+      written.set(id, (written.get(id) ?? 0) + 1);
       cache.delete(id);
     }
   };
@@ -111,6 +114,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
     const cached = cache.get(camera.id);
     if (cached && now - cached.at < SETTINGS_TTL_MS) return cached.props;
     const client = await ctx.client();
+    const generation = written.get(camera.id) ?? 0;
     try {
       const data = await client.app<{ property_list?: unknown } | null>({
         path: DEVICE_INFO_PATH,
@@ -118,7 +122,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
         body: { device_mac: c.mac, device_model: c.model },
       });
       const props = propertyMap(data?.property_list);
-      cache.set(camera.id, { at: now, props });
+      if ((written.get(camera.id) ?? 0) === generation) cache.set(camera.id, { at: now, props });
       return props;
     } catch (err) {
       if (err instanceof BackendError && err.code === "brand_error") return null;
