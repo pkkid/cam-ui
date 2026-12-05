@@ -149,13 +149,25 @@ means every camera can. Today only Wyze cameras have the extras.
 
 ### auth (`commands/auth.ts`, scope account, surfaces ui and cli)
 
-Params are a union on `brand`: each brand's fields come from its
-`SetupSpec` ([backends.md](backends.md)).
+`auth.login.start` takes `brand` and `fields`, an object of strings whose
+names come from the brand's `SetupSpec` ([backends.md](backends.md)): every
+field is required and no other is accepted (`bad_params`, naming the field's
+label, never a value). Fields marked `secret` never reach a result or an
+error; a brand failure that repeats one becomes "<Brand> did not accept the
+sign-in." The audit log removes them by name. `auth.login.start` and
+`auth.login.verify` answer `{ brand, state: "signed_in", account }`, or
+`{ brand, state: "needs_verification", hint, offered }` (`offered`: `totp`,
+`sms`, `email`, as the brand reports), which is a success: the window and
+the CLI then ask for the code. A brand that never asks for a code answers
+`not_supported` to `auth.login.verify`; with no sign-in waiting it answers
+`bad_params`. While a sign-in waits for its code the brand counts as signed
+out (`auth.status` shows `pending`). All three are `write`, offered on ui and cli,
+never MCP, and emit `session.changed` when the session starts or ends.
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `auth.status` | query | | Per brand: signed in, account label, key id (last 4 only), session age, plus a one-line message (demo mode, or no brand set up or signed in) | v1 |
-| `auth.login.start` | write | `brand`, then the brand's fields (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer `needs_verification` | v1 |
+| `auth.login.start` | write | `brand`, `fields` (Wyze: `email`, `password`, `keyId`, `apiKey`) | Signs in. May answer state `needs_verification` | v1 |
 | `auth.login.verify` | write | `brand`, `code` | Finishes a sign-in that asked for a code | v1 |
 | `auth.logout` | write | `brand` | Signs out of that brand and forgets its tokens and camera keys on this computer | v1 |
 

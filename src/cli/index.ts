@@ -50,8 +50,12 @@ export interface CliHost {
   env: Record<string, string | undefined>;
   createEngine(req: EngineRequest): Engine | Promise<Engine>;
   readStdin(): Promise<string>;
+  /** stdin is a terminal: `login` asks only there, so a password is never piped in. */
+  inputIsTTY: boolean;
   /** Asks one question on the terminal; null when input has ended. */
   prompt(question: string): Promise<string | null>;
+  /** Asks for a secret with echo off (a password, an API key); null when input has ended or Ctrl C was pressed. */
+  promptSecret(question: string): Promise<string | null>;
   /** Stops what the engines started (the stream server); cliMain awaits it before exit. */
   close?(): Promise<void>;
 }
@@ -216,12 +220,76 @@ export type DemoStreamsHost = {
 
 export const NO_LIVE_BACKEND = "Wyze sign-in comes in a later milestone, so there is no live backend yet. Use --demo (or CAM_UI_DEMO=1).";
 
+/**
+ * Reads one line from a terminal in raw mode, echoing typed characters only
+ * when `echo` is set. Ctrl C sends SIGINT (cliMain exits 130) and answers
+ * null; Ctrl D on an empty line answers null. Text typed past the newline
+ * (a paste) is kept for the next question. Raw mode (no terminal echo) stays
+ * on from the first question until the process exits, so a paste that
+ * arrives between two questions is never echoed.
+ */
+export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: NodeJS.WriteStream = process.stderr, onExit: (restore: () => void) => void = (r) => process.once("exit", r)) {
+  let carry = "";
+  let raw = false;
+  return (question: string, echo: boolean): Promise<string | null> =>
+    new Promise((resolve) => {
+      out.write(question);
+      let line = "";
+      const finish = (value: string | null, rest = "") => {
+        carry = rest;
+        stdin.off("data", onData);
+        stdin.pause();
+        out.write("\n");
+        resolve(value);
+      };
+      const onData = (chunk: Buffer | string) => {
+        const text = String(chunk);
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i] as string;
+          if (ch === "\r" || ch === "\n") return finish(line, text.slice(i + 1).replace(/^\n/, ""));
+          if (ch === "\u0003") {
+            finish(null);
+            process.kill(process.pid, "SIGINT");
+            return;
+          }
+          if (ch === "\u0004") {
+            if (line === "") return finish(null);
+            continue;
+          }
+          if (ch === "\u007f" || ch === "\b") {
+            if (line && echo) out.write("\b \b");
+            line = line.slice(0, -1);
+            continue;
+          }
+          if (ch < " ") continue;
+          line += ch;
+          if (echo) out.write(ch);
+        }
+      };
+      if (!raw) {
+        raw = true;
+        stdin.setRawMode(true);
+        onExit(() => stdin.setRawMode(false));
+      }
+      stdin.resume();
+      stdin.on("data", onData);
+      if (carry) {
+        const pending = carry;
+        carry = "";
+        onData(pending);
+      }
+    });
+}
+
 export function nodeHost(opts: NodeHostOptions = {}): CliHost {
   let lines: AsyncIterator<string> | null = null;
+  let tty: ReturnType<typeof ttyLineReader> | null = null;
+  const inputIsTTY = process.stdin.isTTY === true;
   const streamsHost = opts.streams;
   return {
     version: packageVersion,
     isTTY: process.stdout.isTTY === true,
+    inputIsTTY,
     env: process.env,
     createEngine({ mode, surface, userDataDir }) {
       if (mode !== "demo") throw new Error(NO_LIVE_BACKEND);
@@ -249,10 +317,17 @@ export function nodeHost(opts: NodeHostOptions = {}): CliHost {
       return Buffer.concat(chunks).toString("utf8");
     },
     async prompt(question) {
+      // On a terminal both prompts share one raw reader, so a hidden answer never shows up in the next line.
+      if (inputIsTTY) return (tty ??= ttyLineReader())(question, true);
       process.stderr.write(question);
       lines ??= createInterface({ input: process.stdin, terminal: false })[Symbol.asyncIterator]();
       const next = await lines.next();
       return next.done ? null : next.value;
+    },
+    async promptSecret(question) {
+      // Never read a secret from piped input.
+      if (!inputIsTTY) return null;
+      return (tty ??= ttyLineReader())(question, false);
     },
     ...(streamsHost ? { close: () => streamsHost.stopAll() } : {}),
   };

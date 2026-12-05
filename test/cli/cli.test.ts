@@ -8,12 +8,16 @@
  */
 
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { version } from "../../package.json";
+import { type CliHost, nodeHost, runCli, ttyLineReader } from "../../src/cli";
+import { createDemoBackend, type DemoBackend } from "../../src/core/demo";
+import { DEMO_CODE } from "../../src/core/demo/backend";
 
 const ROOT = resolve(__dirname, "../..");
 const ENTRY = "virtual:cam-ui-cli-test";
@@ -190,12 +194,20 @@ describe("basics", () => {
     expect(parse(r.stdout).ok).toBe(true);
   });
 
-  it("login and logout say Wyze sign-in comes later", async () => {
-    for (const sub of ["login", "logout"]) {
-      const r = await cam([sub, "--format", "table"]);
-      expect(r.code).toBe(7);
-      expect(r.stderr).toContain("Wyze sign-in comes in a later milestone");
-    }
+  it("login refuses piped input and --params, so a password is never piped or passed", async () => {
+    const piped = await cam(["login", "--format", "table"], { stdin: "demo@example.com\nhunter2\n" });
+    expect(piped.code).toBe(2);
+    expect(piped.stderr).toContain("login asks for your password, so it needs a terminal");
+    const params = await cam(["login", "--params", '{"password":"hunter2"}', "--format", "table"]);
+    expect(params.code).toBe(2);
+    expect(params.stderr).toContain("never takes --params");
+    expect(params.stderr).not.toContain("hunter2");
+  });
+
+  it("logout without a terminal asks for --confirm", async () => {
+    const r = await cam(["logout"]);
+    expect(r.code).toBe(3);
+    expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "needs_confirm" } });
   });
 
   it("status runs auth.status (unknown until the auth commands land)", async () => {
@@ -424,5 +436,149 @@ describe("scripts", () => {
 
   it("an unreadable script exits 2", async () => {
     expect((await cam(["run", join(dir, "missing.jsonl")])).code).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// login and logout in process, with a scripted terminal and the real auth
+// commands on the demo backend.
+
+describe("login and logout on a scripted terminal", () => {
+  type Asked = { question: string; hidden: boolean };
+
+  function terminal(backend: DemoBackend, answers: (string | null)[], opts: { inputIsTTY?: boolean } = {}) {
+    const asked: Asked[] = [];
+    const next = () => (answers.length ? (answers.shift() as string | null) : null);
+    const host: CliHost = {
+      ...nodeHost({ demoBackend: () => backend }),
+      isTTY: true,
+      inputIsTTY: opts.inputIsTTY ?? true,
+      prompt: async (question) => (asked.push({ question, hidden: false }), next()),
+      promptSecret: async (question) => (asked.push({ question, hidden: true }), next()),
+    };
+    return { host, asked };
+  }
+
+  async function cli(host: CliHost, args: string[]) {
+    let stdout = "";
+    let stderr = "";
+    const code = await runCli(["--demo", "--no-color", ...args], { stdout: (t) => void (stdout += t), stderr: (t) => void (stderr += t) }, host);
+    return { code, stdout, stderr };
+  }
+
+  const ANSWERS = ["demo@example.com", "Pa55word!secret", "key-id-1234abcd", "api-key-0123456789"];
+
+  it("login asks for each field, hiding the password and API Key, and signs in", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const { host, asked } = terminal(backend, [...ANSWERS]);
+    const r = await cli(host, ["login"]);
+    expect(r).toMatchObject({ code: 0, stdout: "Signed in to Demo as demo@example.com.\n" });
+    expect(asked).toEqual([
+      { question: "Email: ", hidden: false },
+      { question: "Password: ", hidden: true },
+      { question: "Key ID: ", hidden: false },
+      { question: "API Key: ", hidden: true },
+    ]);
+    expect((await backend.status()).signedIn).toBe(true);
+    expect(r.stdout + r.stderr).not.toMatch(/Pa55word|api-key-0123/);
+  });
+
+  it("login asks for the code when the email wants one, and asks again after a wrong one", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const { host, asked } = terminal(backend, ["demo+code@example.com", ...ANSWERS.slice(1), "000000", DEMO_CODE]);
+    const r = await cli(host, ["login", "demo"]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("Enter the code from your authenticator app.");
+    expect(r.stderr).toContain("brand_error: That code is not right.");
+    expect(asked.slice(4)).toEqual([
+      { question: "Code: ", hidden: false },
+      { question: "Code: ", hidden: false },
+    ]);
+    expect((await backend.status()).signedIn).toBe(true);
+  });
+
+  it("login gives up after three wrong codes, and prints JSON when asked", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const { host } = terminal(backend, ["demo+code@example.com", ...ANSWERS.slice(1), "1", "2", "3", DEMO_CODE]);
+    const r = await cli(host, ["login", "--format", "json"]);
+    expect(r.code).toBe(1);
+    expect(parse(r.stdout)).toMatchObject({ ok: false, error: { code: "brand_error" } });
+    expect((await backend.status()).signedIn).toBe(false);
+  });
+
+  it("login stops when input ends, and refuses an unknown brand", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    expect((await cli(terminal(backend, ["demo@example.com", null]).host, ["login"])).code).toBe(130);
+    const unknown = await cli(terminal(backend, []).host, ["login", "acme"]);
+    expect(unknown.code).toBe(7);
+    expect(unknown.stderr).toContain("No acme account to sign in to.");
+    expect((await cli(terminal(backend, []).host, ["login", "demo", "extra"])).code).toBe(2);
+  });
+
+  it("logout asks first and signs out on yes", async () => {
+    const backend = createDemoBackend();
+    const no = await cli(terminal(backend, ["n"]).host, ["logout"]);
+    expect(no).toMatchObject({ code: 3, stderr: "Not signed out.\n" });
+    expect((await backend.status()).signedIn).toBe(true);
+    const { host, asked } = terminal(backend, ["y"]);
+    const yes = await cli(host, ["logout"]);
+    expect(yes).toMatchObject({ code: 0, stdout: "Signed out of Demo.\n" });
+    expect(asked[0]?.question).toMatch(/^Sign out of Demo\? .* \[y\/N\] $/);
+    expect((await backend.status()).signedIn).toBe(false);
+  });
+
+  it("run and scripts refuse auth.login.start, so a password never sits in --params or a file", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const params = JSON.stringify({ brand: "demo", fields: { email: "demo@example.com", password: "Pa55word!secret", keyId: "k", apiKey: "a" } });
+    const one = await cli(terminal(backend, []).host, ["run", "auth.login.start", "--params", params]);
+    expect(one.code).toBe(2);
+    expect(one.stderr).toContain("Sign in with cam-ui login");
+    const script = join(dir, "login.jsonl");
+    await writeFile(script, `{"id":"auth.login.start","params":${params}}\n`);
+    const lines = await cli(terminal(backend, []).host, ["run", script]);
+    expect(lines.code).toBe(10);
+    expect(lines.stderr).toContain("Sign in with cam-ui login");
+    expect((await backend.status()).signedIn).toBe(false);
+  });
+
+  it("logout --confirm signs out without asking", async () => {
+    const backend = createDemoBackend();
+    const { host, asked } = terminal(backend, [], { inputIsTTY: false });
+    const r = await cli(host, ["logout", "--confirm", "--format", "json"]);
+    expect(r.code).toBe(0);
+    expect(parse(r.stdout)).toMatchObject({ ok: true, result: { brand: "demo", signedIn: false } });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("ttyLineReader", () => {
+  function fakeTty() {
+    const stdin = Object.assign(new EventEmitter(), { setRawMode: vi.fn(), resume: vi.fn(), pause: vi.fn() });
+    let out = "";
+    const stderr = { write: (t: string) => ((out += t), true) };
+    const restore: (() => void)[] = [];
+    const read = ttyLineReader(stdin as unknown as NodeJS.ReadStream, stderr as unknown as NodeJS.WriteStream, (r) => void restore.push(r));
+    return { stdin, read, output: () => out, exit: () => restore.forEach((r) => r()) };
+  }
+
+  it("hides a secret, handles backspace, and keeps pasted text for the next question", async () => {
+    const t = fakeTty();
+    const secret = t.read("Password: ", false);
+    t.stdin.emit("data", "hunterX\u007f2\r\nnext line\r");
+    expect(await secret).toBe("hunter2");
+    expect(t.output()).toBe("Password: \n");
+    expect(await t.read("Email: ", true)).toBe("next line");
+    expect(t.output()).toBe("Password: \nEmail: next line\n");
+    // Echo stays off between questions, and comes back only at exit.
+    expect(t.stdin.setRawMode.mock.calls).toEqual([[true]]);
+    t.exit();
+    expect(t.stdin.setRawMode).toHaveBeenLastCalledWith(false);
+  });
+
+  it("answers null for Ctrl D on an empty line", async () => {
+    const t = fakeTty();
+    const answer = t.read("Code: ", true);
+    t.stdin.emit("data", "\u0004");
+    expect(await answer).toBeNull();
   });
 });

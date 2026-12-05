@@ -161,8 +161,16 @@ export type BrandStatus = {
   storage: SessionStorageKind;
 };
 
-/** What `Backend.login` answers. */
-export type LoginResult = { state: "signed_in" } | { state: "needs_verification"; hint: string | null };
+/** How a brand can send a sign-in code. */
+export type VerificationMethod = "totp" | "sms" | "email";
+
+/** What `Backend.login` answers. `offered`: the ways the brand offered to send a code, when it says. */
+export type LoginResult = { state: "signed_in" } | { state: "needs_verification"; hint: string | null; offered?: VerificationMethod[] };
+
+/** What `auth.login.start` and `auth.login.verify` answer. Never a token or key. */
+export type LoginOutcome =
+  | { brand: BrandId; state: "signed_in"; account: string | null }
+  | { brand: BrandId; state: "needs_verification"; hint: string | null; offered: VerificationMethod[] };
 
 /** Settings a backend writes with `setProperty`. Each has a matching capability. */
 export type CameraProperty =

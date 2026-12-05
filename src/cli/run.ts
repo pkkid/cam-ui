@@ -1,12 +1,15 @@
 /**
  * The built-in subcommands: `run`, `commands`, `help`, `status`, `login` and
- * `logout`, ported from Mesh UI. Each one only calls `engine.execute` or
+ * `logout`, ported from Mesh UI. `login` and `logout` add terminal prompts
+ * around their commands and nothing else. Each one only calls `engine.execute` or
  * `engine.commands`; no logic a command owns lives here.
  * See docs/architecture/cli-and-mcp.md.
  */
 
 import { readFile } from "node:fs/promises";
+import type { SetupSpec } from "../core/backend";
 import type { ExecuteError, ExecuteResult } from "../core/errors";
+import type { LoginOutcome } from "../core/model";
 import type { CommandInfo } from "../core/registry";
 import { USAGE } from "./args";
 import { errorLine, json, maskSensitive, prettyJson, renderGrid, renderTable } from "./format";
@@ -68,8 +71,13 @@ async function info(ctx: CliContext, id: string): Promise<CommandInfo | undefine
   return (await ctx.engine()).commands().find((c) => c.id === id);
 }
 
+/** Commands that take a password or key: on the CLI only `login` runs them, so a secret is never in --params, a file or a script. */
+export const LOGIN_ONLY = new Set(["auth.login.start"]);
+export const LOGIN_ONLY_MESSAGE = "Sign in with cam-ui login; it asks on the terminal, so the password is never in a file or the shell history.";
+
 /** Runs one command id with the CLI's params and confirm flags. */
 async function runOne(io: CliIo, ctx: CliContext, id: string): Promise<number> {
+  if (LOGIN_ONLY.has(id)) return usage(io, ctx, LOGIN_ONLY_MESSAGE);
   let params: Params;
   try {
     params = await readParams(ctx.args.flags.params, ctx);
@@ -159,12 +167,101 @@ export async function runStatus(_argv: string[], io: CliIo, ctx: CliContext): Pr
   return report(await (await ctx.engine()).execute("auth.status", {}), io, ctx);
 }
 
-/** The message `login` and `logout` give until the Wyze client lands (M3). */
-export const SIGN_IN_LATER = "Wyze sign-in comes in a later milestone.";
+// ---------------------------------------------------------------------------
+// login and logout: prompts on the terminal, then auth.login.start,
+// auth.login.verify and auth.logout. Secrets are typed with echo off and are
+// never taken from flags, --params or piped input.
 
-/** `login` and `logout`: not yet. Answers not_supported (exit 7), in the chosen format. */
-export async function runLogin(_argv: string[], io: CliIo, ctx: CliContext): Promise<number> {
-  return report({ ok: false, error: { code: "not_supported", message: SIGN_IN_LATER } }, io, ctx);
+/** How many codes `login` asks for before it gives up. */
+export const CODE_TRIES = 3;
+
+type Signable = { brand: string; label: string; setup: SetupSpec };
+
+/** The brand named on the line, or the only one with an account. A message when that is unclear. */
+async function pickBrand(ctx: CliContext, verb: string): Promise<Signable | string> {
+  const named = ctx.args.positionals[1];
+  const brands = (await ctx.engine()).backends.filter((b) => b.setup.kind === "account");
+  if (named) return brands.find((b) => b.brand === named) ?? `No ${named} account to ${verb}. Brands: ${brands.map((b) => b.brand).join(", ") || "none"}.`;
+  if (brands.length === 1) return brands[0] as Signable;
+  if (brands.length === 0) return "No camera brand to sign in to.";
+  return `Name the brand: cam-ui ${verb === "sign in to" ? "login" : "logout"} <brand> (${brands.map((b) => b.brand).join(", ")}).`;
 }
 
-export const runLogout = runLogin;
+/** Checks shared by login and logout: no --params, at most a brand on the line. */
+function lineProblem(ctx: CliContext, name: string): string | null {
+  if (ctx.args.flags.params !== null) return `${name} asks on the terminal and never takes --params.`;
+  const extra = ctx.args.positionals[2];
+  return extra ? `Unexpected argument "${extra}".` : null;
+}
+
+const cancelled = (io: CliIo, what: string) => {
+  io.stderr(`${what} cancelled.\n`);
+  return EXIT.interrupted;
+};
+
+/** Prints a finished sign-in or sign-out in the chosen format. */
+function done(result: ExecuteResult, io: CliIo, ctx: CliContext, line: string): number {
+  if (!result.ok || ctx.format === "json") return report(result, io, ctx);
+  if (!ctx.args.flags.quiet) io.stdout(`${line}\n`);
+  return EXIT.ok;
+}
+
+/** `login [brand]`: asks for the brand's fields on the terminal (secrets hidden), then a code if the brand wants one. */
+export async function runLogin(_argv: string[], io: CliIo, ctx: CliContext): Promise<number> {
+  const problem = lineProblem(ctx, "login");
+  if (problem) return usage(io, ctx, problem);
+  if (!ctx.host.inputIsTTY) return usage(io, ctx, "login asks for your password, so it needs a terminal. Run it in one (input cannot be piped).");
+  const picked = await pickBrand(ctx, "sign in to");
+  if (typeof picked === "string") return report({ ok: false, error: { code: "not_supported", message: picked } }, io, ctx);
+  const { brand, label, setup } = picked;
+  const engine = await ctx.engine();
+
+  io.stderr(`Sign in to ${label}.\n`);
+  const fields: Record<string, string> = {};
+  for (const f of setup.fields) {
+    if (f.hint) io.stderr(`${f.hint}\n`);
+    const answer = f.secret ? await ctx.host.promptSecret(`${f.label}: `) : await ctx.host.prompt(`${f.label}: `);
+    if (answer === null) return cancelled(io, "Sign-in");
+    fields[f.name] = answer;
+  }
+  let result = await engine.execute<LoginOutcome>("auth.login.start", { brand, fields });
+  for (let tries = 0; result.ok && result.result.state === "needs_verification"; ) {
+    if (tries === 0) io.stderr(`${result.result.hint ?? `${label} sent a sign-in code.`}\n`);
+    const code = await ctx.host.prompt("Code: ");
+    if (code === null) return cancelled(io, "Sign-in");
+    const verified = await engine.execute<LoginOutcome>("auth.login.verify", { brand, code });
+    tries++;
+    // A wrong code (the brand refused it) asks again, a few times.
+    if (!verified.ok && verified.error.code === "brand_error" && tries < CODE_TRIES) {
+      io.stderr(errorLine(verified.error, ctx.style));
+      continue;
+    }
+    result = verified;
+    break;
+  }
+  const account = result.ok && result.result.state === "signed_in" ? result.result.account : null;
+  return done(result, io, ctx, `Signed in to ${label}${account ? ` as ${account}` : ""}.`);
+}
+
+/** `logout [brand]`: asks first (or takes --confirm), then auth.logout. */
+export async function runLogout(_argv: string[], io: CliIo, ctx: CliContext): Promise<number> {
+  const problem = lineProblem(ctx, "logout");
+  if (problem) return usage(io, ctx, problem);
+  const picked = await pickBrand(ctx, "sign out of");
+  if (typeof picked === "string") return report({ ok: false, error: { code: "not_supported", message: picked } }, io, ctx);
+  const { brand, label } = picked;
+  if (!ctx.args.flags.confirm) {
+    const question = `Sign out of ${label}? Its tokens and camera keys are forgotten on this computer. [y/N] `;
+    if (!ctx.host.inputIsTTY) {
+      const error = { code: "needs_confirm" as const, message: `Signing out forgets ${label}'s tokens and camera keys on this computer. Pass --confirm to sign out without asking.` };
+      return report({ ok: false, error }, io, ctx);
+    }
+    const answer = await ctx.host.prompt(question);
+    if (answer === null || !/^y(es)?$/i.test(answer.trim())) {
+      io.stderr("Not signed out.\n");
+      return EXIT.needsConfirm;
+    }
+  }
+  const result = await (await ctx.engine()).execute("auth.logout", { brand });
+  return done(result, io, ctx, `Signed out of ${label}.`);
+}
