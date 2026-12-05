@@ -594,7 +594,7 @@ each add one section), `src/cli/format.ts`,
 - scope: Route `#/camera/:id` in place of the Coming soon page: crumbs with the camera switcher, subtitle, Prev and Next (`[` and `]`), the video at the largest 16:9 size reusing the wall's `useWebRtc` player at HD, the control bar (state and latency, Mute and volume, Quality, Snapshot disabled until M4.4 lands, Full screen), the 340px panel shell with the Details section from `camera.get` and `stream.status`, and the Camera off and Not supported states. Controls, Pan and tilt and Actions are empty sections that M4.7 and M4.8 fill.
 - done when: component tests cover the route, the switcher, Prev and Next, each state and Details; `ui:shot` of the view in light and dark on demo, and at 1000px width with the panel under the video.
 
-### M4.6 Pan and tilt in streamd ☐
+### M4.6 Pan and tilt in streamd ✅ (#101)
 - issue: [#90](https://github.com/pkkid/cam-ui/issues/90)
 - after: M3.R
 - docs: architecture/stream-server.md (ptz, Wyze paths), open-questions.md (4), m0-proof-of-concept.md
