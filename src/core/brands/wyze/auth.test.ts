@@ -13,7 +13,7 @@ import type { BrandSecrets } from "../../backend";
 import { runErr, runOk } from "../../commands/testkit";
 import { createEngine } from "../../engine";
 import { BackendError } from "../../errors";
-import type { BrandStatus, LoginOutcome } from "../../model";
+import type { AccountSummary, BrandStatus, LoginOutcome } from "../../model";
 import { CAM_PLUS } from "./account";
 import { HINTS, PENDING_MS } from "./auth";
 import { createWyzeBackend, type WyzeStored } from "./backend";
@@ -295,7 +295,7 @@ describe("session", () => {
 });
 
 describe("through engine.execute", () => {
-  it("auth.login.start, auth.login.verify and auth.logout", async () => {
+  it("auth.login.start, auth.login.verify, account.get and auth.logout", async () => {
     const s = store();
     const engine = createEngine({ backends: [backend(s)], surface: "cli" });
     const start = await runOk<LoginOutcome>("auth.login.start", { brand: "wyze", fields: fields(TOTP) }, engine);
@@ -304,9 +304,15 @@ describe("through engine.execute", () => {
     expect(await runOk<LoginOutcome>("auth.login.verify", { brand: "wyze", code: TOTP.code }, engine)).toEqual({ brand: "wyze", state: "signed_in", account: TOTP.email });
     seen.push(start);
 
+    const accounts = await runOk<AccountSummary[]>("account.get", {}, engine);
+    expect(accounts).toEqual([expect.objectContaining({ brand: "wyze", signedIn: true, email: TOTP.email, name: "Totp Example", plan: CAM_PLUS })]);
+    expect(accounts[0]?.cameras).toBeGreaterThan(0);
+    seen.push(accounts);
+
     const out = await runOk<BrandStatus>("auth.logout", { brand: "wyze" }, engine);
     expect(out).toMatchObject({ brand: "wyze", signedIn: false });
     expect(s.data).toBeNull();
+    expect(await runOk("camera.list", {}, engine)).toEqual([]);
   });
 
   it("wrong password and rate limits come back as plain errors", async () => {
