@@ -13,8 +13,8 @@
   "homepage": "https://github.com/pkkid/cam-ui",
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
-    "dev": "electron-vite dev",
-    "dev:demo": "CAM_UI_DEMO=1 electron-vite dev",
+    "dev": "node scripts/cam-ui-dev.mjs --ensure-streamd && electron-vite dev",
+    "dev:demo": "node scripts/cam-ui-dev.mjs --ensure-streamd && CAM_UI_DEMO=1 electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "dist": "pnpm build && pnpm dlx electron-builder@26.18.0 --publish never",

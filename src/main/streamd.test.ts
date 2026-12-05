@@ -1,0 +1,251 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { FAKE_STREAMD, seen } from "../../test/fake-streamd/server";
+import { createDemoBackend } from "../core/demo";
+import { createStreamdHost, findStreamd, MISSING_STREAMD, type StreamdHost, stopOnQuit, streamdPath } from "./streamd";
+
+const ROOT = path.resolve(__dirname, "../..");
+/** The real binary, when this checkout has built it (pnpm streamd). */
+const REAL = streamdPath({ packaged: false, resourcesPath: "", appPath: ROOT, platform: process.platform });
+const hasReal = existsSync(REAL);
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const hosts: StreamdHost[] = [];
+const children: ChildProcess[] = [];
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((h) => h.stopAll()));
+  for (const c of children.splice(0)) c.kill("SIGKILL");
+});
+
+/** A host whose "binary" is the fake stream server under node. */
+const fakeHost = (extra: { parentPid?: number } = {}) => {
+  const log = vi.fn();
+  const host = createStreamdHost({
+    command: process.execPath,
+    log,
+    client: { args: [FAKE_STREAMD, "--mode", "normal"], backoffMs: () => 20, ...extra },
+  });
+  hosts.push(host);
+  return { host, log };
+};
+
+describe("streamd binary", () => {
+  it("is resources/bin in a dev checkout and <resources>/bin when packaged", () => {
+    expect(streamdPath({ packaged: false, resourcesPath: "/opt/Cam UI/resources", appPath: "/src/cam-ui", platform: "linux" })).toBe(
+      path.join("/src/cam-ui", "resources", "bin", "cam-ui-streamd"),
+    );
+    expect(streamdPath({ packaged: true, resourcesPath: "/opt/Cam UI/resources", appPath: "/opt/Cam UI/resources/app.asar", platform: "darwin" })).toBe(
+      path.join("/opt/Cam UI/resources", "bin", "cam-ui-streamd"),
+    );
+    expect(streamdPath({ packaged: true, resourcesPath: "C:/Cam UI/resources", appPath: "", platform: "win32" })).toBe(
+      path.join("C:/Cam UI/resources", "bin", "cam-ui-streamd.exe"),
+    );
+  });
+
+  it("is null when missing", () => {
+    const inputs = { packaged: false, resourcesPath: "", appPath: "/src/cam-ui", platform: "linux" as const };
+    expect(findStreamd(inputs, () => false)).toBeNull();
+    expect(findStreamd(inputs, () => true)).toBe(streamdPath(inputs));
+  });
+});
+
+describe("createStreamdHost", () => {
+  it("starts the server on first need, not before, and sends demo cameras as demo: sources", async () => {
+    const { host, log } = fakeHost();
+    const backend = createDemoBackend();
+    const streams = host.demoStreams(backend);
+    const client = host.clients[0];
+    expect(client?.process.status).toBe("idle");
+
+    const all = await streams.status();
+    expect(client?.process.status).toBe("running");
+    // Live numbers come from the server (the fake reports 20 fps, 1920x1080).
+    const live = all.filter((s) => s.state === "live");
+    expect(live.length).toBeGreaterThan(0);
+    for (const s of live) expect(s).toMatchObject({ fps: 20, width: 1920, height: 1080, route: "lan" });
+
+    // Offline and off cameras are the world's to report, and never reach the server.
+    const world = backend.world.fixtures().cameras;
+    const streaming = world.filter((dc) => dc.camera.online && dc.camera.on).map((dc) => dc.camera.id);
+    expect(streaming.length).toBeLessThan(world.length);
+    const ep = await client!.process.ready();
+    expect((await seen(ep)).cameras).toEqual(streaming);
+    for (const dc of world.filter((dc) => !dc.camera.online)) expect(all.find((s) => s.camera === dc.camera.id)?.state).toBe("offline");
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("sends connect, restart and quality to the server, and resends the list on a world change", async () => {
+    const { host } = fakeHost();
+    const backend = createDemoBackend();
+    const streams = host.demoStreams(backend);
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on && c.camera.capabilities.includes("quality") && c.stream.sd);
+    expect(dc).toBeDefined();
+    const id = dc!.camera.id;
+    expect(await streams.connect(id, "v=0\r\n")).toMatch(/^v=0/);
+    await streams.restart(id);
+    await streams.setQuality(id, "sd");
+    expect((await streams.status(id))[0]).toMatchObject({ width: 640, height: 360 });
+    const ep = await host.clients[0]!.process.ready();
+    const calls = (await seen(ep)).requests.filter((r) => r.path.startsWith("/cameras/")).map((r) => `${r.method} ${r.path}`);
+    const p = `/cameras/${encodeURIComponent(id)}`;
+    expect(calls).toEqual([`POST ${p}/webrtc`, `POST ${p}/restart`, `POST ${p}/quality`]);
+
+    // Turning the camera off drops it from the server's list.
+    dc!.camera.on = false;
+    expect((await streams.status(id))[0]?.state).toBe("off");
+    expect((await seen(ep)).cameras).not.toContain(id);
+  });
+
+  it("waits for a changed camera list to reach the server before a camera call", async () => {
+    // slow-hello applies every stdin line 300ms late, as a busy server might.
+    const host = createStreamdHost({ command: process.execPath, log: () => {}, client: { args: [FAKE_STREAMD, "--mode", "slow-hello"], backoffMs: () => 20 } });
+    hosts.push(host);
+    const backend = createDemoBackend();
+    const streams = host.demoStreams(backend);
+    const dc = backend.world.fixtures().cameras.find((c) => c.camera.online && c.camera.on)!;
+    dc.camera.on = false;
+    await streams.status();
+    dc.camera.on = true;
+    expect(await streams.connect(dc.camera.id, "v=0\r\n")).toMatch(/^v=0/);
+
+    // Calls that arrive together share the wait: none reaches the server before the list does.
+    dc.camera.on = false;
+    await streams.status();
+    dc.camera.on = true;
+    const answers = await Promise.all([streams.connect(dc.camera.id, "v=0\r\n"), streams.restart(dc.camera.id), streams.connect(dc.camera.id, "v=0\r\n")]);
+    expect(answers[0]).toMatch(/^v=0/);
+    expect(answers[2]).toMatch(/^v=0/);
+  });
+
+  it("passes this process as the parent and nothing secret in argv", async () => {
+    const { host } = fakeHost();
+    await host.demoStreams(createDemoBackend()).status();
+    const s = await seen(await host.clients[0]!.process.ready());
+    expect(s.argv.slice(-4)).toEqual(["--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+    expect(s.argv.join(" ")).not.toMatch(/demo:/);
+  });
+
+  it("falls back to simulated status with one log line when the binary is missing", async () => {
+    const log = vi.fn();
+    const host = createStreamdHost({ command: null, log });
+    hosts.push(host);
+    const streams = host.demoStreams(createDemoBackend());
+    expect(host.clients).toHaveLength(0);
+    expect(log).not.toHaveBeenCalled();
+    const all = await streams.status();
+    expect(all.some((s) => s.state === "live" && typeof s.fps === "number")).toBe(true);
+    await streams.status();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(MISSING_STREAMD));
+  });
+
+  it("stopAll stops every server it started", async () => {
+    const { host } = fakeHost();
+    await host.demoStreams(createDemoBackend()).status();
+    const pid = host.clients[0]!.process.pid as number;
+    expect(alive(pid)).toBe(true);
+    await host.stopAll();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    expect(host.clients[0]?.process.status).toBe("closed");
+  });
+});
+
+describe("stopOnQuit", () => {
+  const fakeApp = () => {
+    let listener: ((e: { preventDefault(): void }) => void) | null = null;
+    const app = {
+      on: (_event: "will-quit", fn: (e: { preventDefault(): void }) => void) => {
+        listener = fn;
+      },
+      quit: vi.fn(() => {
+        listener?.({ preventDefault: () => {} });
+      }),
+    };
+    const quit = () => {
+      const e = { preventDefault: vi.fn() };
+      listener?.(e);
+      return e;
+    };
+    return { app, quit };
+  };
+
+  it("holds the quit until the server has stopped, then quits again", async () => {
+    const { host } = fakeHost();
+    await host.demoStreams(createDemoBackend()).status();
+    const pid = host.clients[0]!.process.pid as number;
+    const { app, quit } = fakeApp();
+    stopOnQuit(app, host);
+    const e = quit();
+    expect(e.preventDefault).toHaveBeenCalled();
+    await vi.waitFor(() => expect(app.quit).toHaveBeenCalledTimes(1));
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("does not hold a quit when no server ever started", () => {
+    const { host } = fakeHost();
+    host.demoStreams(createDemoBackend());
+    const { app, quit } = fakeApp();
+    stopOnQuit(app, host);
+    expect(quit().preventDefault).not.toHaveBeenCalled();
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+});
+
+describe("a child that dies with the app", () => {
+  /** A stand-in for the app: a process we can kill without stopStreamd ever running. */
+  const fakeAppProcess = (): ChildProcess => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    children.push(child);
+    return child;
+  };
+
+  const diesWithParent = async (host: StreamdHost) => {
+    await host.demoStreams(createDemoBackend()).status();
+    const pid = host.clients[0]!.process.pid as number;
+    expect(alive(pid)).toBe(true);
+    return pid;
+  };
+
+  it("the server exits when its parent pid disappears (fake)", async () => {
+    const parent = fakeAppProcess();
+    const { host } = fakeHost({ parentPid: parent.pid as number });
+    const pid = await diesWithParent(host);
+    parent.kill("SIGKILL");
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5_000, interval: 50 });
+  });
+
+  it.skipIf(!hasReal)("the real cam-ui-streamd exits when its parent pid disappears", async () => {
+    const parent = fakeAppProcess();
+    const host = createStreamdHost({ command: REAL, log: () => {}, client: { parentPid: parent.pid as number, backoffMs: () => 60_000 } });
+    hosts.push(host);
+    const pid = await diesWithParent(host);
+    parent.kill("SIGKILL");
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 100 });
+  });
+
+  it.skipIf(!hasReal)("demo status flows through the real cam-ui-streamd", async () => {
+    const backend = createDemoBackend();
+    const host = createStreamdHost({ command: REAL, log: () => {} });
+    hosts.push(host);
+    const all = await host.demoStreams(backend).status();
+    const streaming = backend.world.fixtures().cameras.filter((dc) => dc.camera.online && dc.camera.on);
+    // Before M2.4 the real server has no demo producer yet, so streaming cameras are connecting with no fps.
+    for (const dc of streaming) {
+      const s = all.find((x) => x.camera === dc.camera.id);
+      expect(["connecting", "live"]).toContain(s?.state);
+    }
+    expect(host.clients[0]?.process.status).toBe("running");
+  });
+});

@@ -193,6 +193,28 @@ through electron-builder `extraResources`); in dev they are read from
 `test/fixtures/demo/`. Same API, same WebRTC
 path, so the window behaves exactly as it does with real cameras.
 
+How the hosts wire it (`src/main/streamd.ts`, `src/core/demo/streams.ts`):
+
+- Each demo camera that is online and on goes on the camera list as
+  `demo:<clip>` (`demo:front-door`, `demo:living-room`, ...; the map is
+  `DEMO_CLIPS`), path `demo`, with the camera's quality. Turning a camera
+  off or taking it offline drops it from the list; the demo world still
+  reports `offline`, `off` and a camera restart, which the stream server
+  cannot know. Everything else in `stream.status` (state, codec,
+  resolution, fps, kbps, `lastError`) is the stream server's.
+- A quality change resends the list and calls `/quality`; a server that
+  answers that with 501 still gets the quality from the list.
+- Main finds the binary in `resources/bin/` in a checkout and
+  `<resources>/bin/` when packaged. It starts on the first stream call
+  (window, CLI or MCP alike), so a command that never touches a stream
+  never starts it, and stops on app quit or CLI exit.
+- No binary (a dev checkout without Go): demo falls back to simulated
+  stream status and logs one line on the first stream call; never an error
+  dialog. `pnpm dev` builds the binary first when it is missing and Go is
+  there.
+- Where streamd finds the clips is M2.4's to define; the host does not
+  pass a clips directory yet.
+
 ## Building
 
 `pnpm streamd` runs `go build` for the host into `resources/bin/`

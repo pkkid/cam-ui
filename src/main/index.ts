@@ -14,6 +14,11 @@
  * - otherwise every registered brand (src/core/brands; none in M1), each
  *   with its own section of the SecretStore.
  *
+ * Stream server: `cam-ui-streamd` from src/main/streamd.ts, started on the
+ * first stream call and stopped on quit (window) or exit (CLI). Demo sends
+ * its cameras to it as `demo:` sources; without the binary demo falls back
+ * to simulated stream status.
+ *
  * Paths: `<appData>/cam-ui`, or `--user-data-dir` / `CAM_UI_USER_DATA_DIR`
  * (src/main/paths.ts).
  *
@@ -31,7 +36,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, 
 import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { BRANDS, createBrandBackends } from "../core/brands";
-import { createDemoBackend, createDemoStreams } from "../core/demo";
+import { createDemoBackend } from "../core/demo";
 import { createEngine, type Engine } from "../core/engine";
 import { fileSettings } from "../core/settings";
 import type { HostActions, Surface } from "../core/spec";
@@ -43,6 +48,7 @@ import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
+import { createStreamdHost, findStreamd, stopOnQuit } from "./streamd";
 import { fitWindowState, readWindowState, trackWindowState, writeWindowState } from "./window-state";
 
 /** Matches --titlebar-height in the renderer's index.css (design-system.md: 44px). */
@@ -62,13 +68,24 @@ const cliIndex = argv.indexOf("--cli");
 const isCli = cliIndex !== -1;
 /** When the app became ready in a CLI run (cliExitDelay). */
 let cliReadyAt: number | null = null;
+
+/** Every stream server this process starts (src/main/streamd.ts). */
+const streamd = createStreamdHost({
+  // Dev: the checkout root, two up from out/main (app.getAppPath() is out/main when Electron runs the file directly).
+  command: findStreamd({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: path.resolve(__dirname, "../.."), platform: process.platform }),
+  log: (line) => console.error(line),
+});
 /**
  * Ends a CLI run. On Windows it first lets Chromium's startup settle after
  * `ready` (cliExitDelay in src/main/cli-host.ts), or the exit can crash and
  * lose the exit code. After ready it uses app.exit, which shuts Chromium
- * down in order.
+ * down in order. Any stream server it started stops first.
  */
 const cliExit = (code: number): void => {
+  // A CLI run stops the stream server it started before it exits.
+  void streamd.stopAll().finally(() => exitNow(code));
+};
+const exitNow = (code: number): void => {
   if (!app.isReady()) {
     process.exit(code);
     return;
@@ -114,6 +131,8 @@ let handedOff = false;
  */
 function devHandOff(args: string[]): void {
   handedOff = true;
+  // This process lives on until the child exits; its stream server is no longer needed.
+  void streamd.stopAll();
   const child = spawnProcess(process.execPath, args, { stdio: "inherit", env: process.env });
   child.on("exit", (code) => app.exit(code ?? 0));
   child.on("error", () => app.exit(1));
@@ -138,7 +157,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
     // One demo world for the backend and the stream server, so writes show in stream status.
     const demo = createDemoBackend();
     backends = [demo];
-    streams = createDemoStreams(demo);
+    streams = streamd.demoStreams(demo);
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
     backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
@@ -313,6 +332,8 @@ if (isCli) {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
+
+  stopOnQuit(app, streamd);
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin" && !handedOff) app.quit();
