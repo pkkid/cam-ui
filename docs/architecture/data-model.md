@@ -154,6 +154,9 @@ opaque (M4.3):
   brand moves each camera's saved prefs (quality, path, name, group, order,
   hidden) to its new id with `moveCameraPrefs` (settings.ts); prefs already
   under the new id win, and the old entry is dropped, so the move runs once.
+  It waits until the id key is kept in a real keychain and reads back;
+  without one the key is new on every start, so prefs stay under the old
+  ids rather than move to ids the next start would not list.
   Connection details stored under an old id are carried over too; a source
   read that finds old ids reads the list first.
 - The MAC itself stays in the secrets section with the other connection
