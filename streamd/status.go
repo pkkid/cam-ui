@@ -33,10 +33,18 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 func ptr[T any](v T) *T { return &v }
 
-// setLive marks a camera as playing video of the given shape.
+func positive[T int | float64](v T) *T {
+	if v <= 0 {
+		return nil
+	}
+	return &v
+}
+
+// setLive marks a camera as playing video of the given shape. A width,
+// height or fps of 0 is unknown (null).
 func (st *CameraStatus) setLive(codec string, width, height int, fps float64) {
 	st.State = "live"
-	st.Codec, st.Width, st.Height, st.FPS = ptr(codec), ptr(width), ptr(height), ptr(fps)
+	st.Codec, st.Width, st.Height, st.FPS = ptr(codec), positive(width), positive(height), positive(fps)
 	st.Kbps = nil
 	if st.Since == nil {
 		st.Since = ptr(now())
@@ -48,7 +56,7 @@ func (st *CameraStatus) setLive(codec string, width, height int, fps float64) {
 // go back to unknown.
 func (st *CameraStatus) setFailed(state, code, msg string) {
 	st.State = state
-	st.Codec, st.Width, st.Height, st.FPS, st.Kbps, st.Since = nil, nil, nil, nil, nil, nil
+	st.Route, st.Codec, st.Width, st.Height, st.FPS, st.Kbps, st.Since = nil, nil, nil, nil, nil, nil, nil
 	st.LastError = &LastError{Code: code, Message: msg, At: now()}
 }
 
@@ -60,6 +68,9 @@ func (c *camera) snapshot() CameraStatus {
 	if st.State == "live" {
 		if b := c.bytesPerSec.Load(); b >= 0 {
 			st.Kbps = ptr(math.Round(float64(b)*8/1000*10) / 10)
+		}
+		if f := c.framesPerSec.Load(); st.FPS == nil && f > 0 {
+			st.FPS = ptr(float64(f))
 		}
 	}
 	return st

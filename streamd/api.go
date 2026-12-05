@@ -17,7 +17,8 @@ import (
 // changes.
 type camera struct {
 	cfg     CameraConfig
-	clip    string // demo clip name; "" when the source was refused
+	clip    string      // demo clip name; "" unless a demo source
+	wyze    *wyzeSource // nil unless a Wyze source
 	status  CameraStatus
 	viewers map[*webrtc.Conn]struct{}
 
@@ -28,10 +29,12 @@ type camera struct {
 
 	stop chan struct{} // closes the running player
 	done chan struct{} // closed when that player has returned
+	gen  uint64        // bumped on every halt, so a stale player's report is dropped
 
 	// Touched only by the running player; players never overlap.
-	ts          uint32
-	bytesPerSec atomic.Int64 // last second's bytes, -1 until measured
+	ts           uint32
+	bytesPerSec  atomic.Int64 // last second's bytes, -1 until measured
+	framesPerSec atomic.Int64 // last second's frames when the source does not say, -1 until measured
 }
 
 // Server holds the camera list and answers the HTTP API.
@@ -81,8 +84,9 @@ func (s *Server) SetCameras(list []CameraConfig) {
 			cam.status.Path = ptr(c.Path)
 		}
 		if err := s.accept(cam); err != nil {
-			cam.status.setFailed("unsupported", "stream_error", err.Error())
-			s.log.Warn("source_refused", Entry{Camera: c.ID, Code: "stream_error", Msg: err.Error()})
+			code := errorCode(err)
+			cam.status.setFailed("unsupported", code, err.Error())
+			s.log.Warn("source_refused", Entry{Camera: c.ID, Code: code, Msg: err.Error()})
 		} else {
 			s.restart(cam)
 		}
@@ -105,10 +109,15 @@ func (s *Server) SetCameras(list []CameraConfig) {
 // accept checks a camera's source against the allowlist and reads what the
 // player needs from it.
 func (s *Server) accept(cam *camera) error {
-	if _, err := checkSource(cam.cfg.Source); err != nil {
+	scheme, err := checkSource(cam.cfg.Source)
+	if err != nil {
 		return err
 	}
-	name, err := demoClipName(cam.cfg.Source) // demo is the only scheme today
+	if scheme == "wyze" {
+		cam.wyze, err = parseWyzeSource(cam.cfg.Source)
+		return err
+	}
+	name, err := demoClipName(cam.cfg.Source)
 	if err != nil {
 		return err
 	}
@@ -121,6 +130,10 @@ func (s *Server) accept(cam *camera) error {
 func (s *Server) restart(cam *camera) {
 	cam.halt()
 	cam.status.State, cam.status.Since = "connecting", nil
+	if cam.wyze != nil {
+		s.startWyze(cam)
+		return
+	}
 	c, err := loadClip(s.demoDir, cam.clip, cam.cfg.Quality)
 	if err != nil {
 		cam.status.setFailed("offline", "stream_error", err.Error())
@@ -140,6 +153,7 @@ func (s *Server) restart(cam *camera) {
 
 // halt stops the player and waits for it, so two never feed the receiver.
 func (cam *camera) halt() {
+	cam.gen++
 	if cam.stop == nil {
 		return
 	}
@@ -197,7 +211,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *camera {
 		writeError(w, http.StatusNotFound, "not_found", "unknown camera")
 		return nil
 	}
-	if cam.clip == "" {
+	if cam.clip == "" && cam.wyze == nil {
 		writeError(w, http.StatusNotImplemented, "not_supported", "camera source is not supported")
 		return nil
 	}
