@@ -389,7 +389,7 @@ edits by anyone).
 - scope: `auth.login.start` (brand plus the brand's `SetupSpec` fields, validated from it; may answer `needs_verification` with what was offered), `auth.login.verify` (`brand`, `code`) and `auth.logout` (`brand`; forgets tokens and camera keys), surfaces ui and cli, never MCP. Fields marked `secret` never reach the audit log or an error. The demo backend signs in from the `signed_out` scenario (any password, code `123456` when the email asks for one), so the Settings sign-in dialog and the CLI can be built and tested without Wyze. The CLI's `login` prompts on the TTY (password and API Key hidden, never accepted as flags or params files) and `logout` asks first; both stop answering "comes in a later milestone".
 - done when: tests through `engine.execute` on demo cover each command, `needs_verification`, `bad_params`, wrong code, `not_supported` for a brand without a second factor, and that no secret field reaches the audit log; `cam-ui --demo login` and `logout` work in a scripted TTY test.
 
-### M3.3 Wyze source in streamd ☐
+### M3.3 Wyze source in streamd ✅ (#72)
 - issue: [#57](https://github.com/pkkid/cam-ui/issues/57)
 - after: M2.R
 - docs: architecture/stream-server.md (sources, Wyze paths, stale IPs), architecture/security.md, m0-proof-of-concept.md

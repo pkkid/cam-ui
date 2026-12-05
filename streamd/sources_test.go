@@ -13,11 +13,14 @@ func TestSourceAllowlist(t *testing.T) {
 	if _, err := checkSource("DEMO://front"); err != nil {
 		t.Errorf("scheme case: %v", err)
 	}
+	if s, err := checkSource("Wyze://192.0.2.7?uid=X"); err != nil || s != "wyze" {
+		t.Errorf("wyze refused: %s %v", s, err)
+	}
 	refused := []string{
 		"exec:ffmpeg -i x", "ffmpeg:rtsp://x", "echo:/bin/sh", "expr:let x", "ngrok:x",
 		"pinggy:x", "webtorrent:x", "EXEC:x",
 		// Not listed yet, so refused too.
-		"wyze://1.2.3.4", "rtsp://cam/1", "http://x", "tapo://x",
+		"rtsp://cam/1", "http://x", "tapo://x",
 	}
 	for _, src := range refused {
 		_, err := checkSource(src)
