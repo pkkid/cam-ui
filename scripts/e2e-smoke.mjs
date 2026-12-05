@@ -62,7 +62,7 @@ function parseArgs(argv) {
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!(opts.timeout > 0)) throw new Error("--timeout must be a positive number of ms");
+  if (!Number.isFinite(opts.timeout) || !(opts.timeout > 0)) throw new Error("--timeout must be a positive number of ms");
   return opts;
 }
 
