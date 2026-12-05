@@ -3,7 +3,8 @@
  * with its backends and the `safeStorage` SecretStore, exposes it to the
  * window over src/main/ipc.ts, and keeps every web contents locked down.
  * With `--cli` it creates no window and hands the argv after the flag to
- * `runCli` (docs/architecture/cli-and-mcp.md). A CLI host never shows a
+ * `cliMain` with the Electron CLI host, which builds the same engines
+ * (docs/architecture/cli-and-mcp.md). A CLI host never shows a
  * dialog: error boxes and uncaught errors print to stderr and exit non-zero
  * (`guardCliHost`).
  *
@@ -29,11 +30,11 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from "electron";
 import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
-import { createBrandBackends } from "../core/brands";
+import { BRANDS, createBrandBackends } from "../core/brands";
 import { createDemoBackend, createDemoStreams } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
-import type { HostActions } from "../core/spec";
-import { runCli } from "../cli";
+import type { HostActions, Surface } from "../core/spec";
+import { type CliHost, cliMain, NO_LIVE_BACKEND, nodeHost } from "../cli";
 import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
@@ -122,32 +123,52 @@ function windowActions(): HostActions {
   return { relaunch: createDemoSwitch({ app, argv: process.argv, env: process.env, handOff: devHandOff }) };
 }
 
+type EngineMode = "demo" | "live";
+
 /**
- * The window's engine. Demo never opens the SecretStore or the saved
- * settings. Settings stay in memory until M1.7 adds the settings.json store.
+ * The engine for any surface. Demo never opens the SecretStore. Settings stay
+ * in memory until M1.7 adds the settings.json store. Only the window gets
+ * host actions.
  */
-function createAppEngine(): Engine {
+function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   let backends: Backend[];
-  if (isDemo) {
+  if (mode === "demo") {
     backends = [createDemoBackend()];
   } else {
-    const secrets = createSecretStore({ file: paths.session, safeStorage, platform: process.platform });
+    const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
     backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand) }));
   }
   return createEngine({
     backends,
-    ...(isDemo ? { streams: createDemoStreams() } : {}),
+    ...(mode === "demo" ? { streams: createDemoStreams() } : {}),
     settings: memorySettings(),
-    surface: "ui",
+    surface,
     host: {
       version: appVersion,
       electron: process.versions.electron ?? null,
-      configDir,
-      keychainName: isDemo ? null : keychainName(safeStorage, process.platform),
-      demo: isDemo,
-      actions: windowActions(),
+      configDir: dir,
+      keychainName: mode === "demo" ? null : keychainName(safeStorage, process.platform),
+      demo: mode === "demo",
+      ...(surface === "ui" ? { actions: windowActions() } : {}),
     },
   });
+}
+
+/**
+ * The Electron CLI host: nodeHost's terminal handling plus this app's paths
+ * and the keychain-backed live engine. With no brand registered yet (M1) a
+ * live run says so instead of answering with an empty account.
+ */
+function electronCliHost(): CliHost {
+  const base = nodeHost();
+  return {
+    ...base,
+    createEngine({ mode, surface, userDataDir }) {
+      const dir = userDataDir ? path.resolve(userDataDir) : configDir;
+      if (mode === "live" && BRANDS.length === 0) throw new Error(NO_LIVE_BACKEND);
+      return buildEngine(mode, surface, dir);
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -259,20 +280,16 @@ function lockDownSession(): void {
 
 if (isCli) {
   app.dock?.hide();
-  void app.whenReady().then(async () => {
+  void app.whenReady().then(() => {
     cliReadyAt = Date.now();
     lockDownSession();
-    const code = await runCli(argv.slice(cliIndex + 1)).catch((err: unknown) => {
-      process.stderr.write(`cam-ui: ${err instanceof Error ? (err.message.split("\n")[0] ?? "") : String(err)}\n`);
-      return 1;
-    });
-    cliExit(code);
+    return cliMain(argv.slice(cliIndex + 1), electronCliHost(), cliExit);
   });
 } else {
   if (isHeadless) app.dock?.hide();
   void app.whenReady().then(() => {
     lockDownSession();
-    const engine = createAppEngine();
+    const engine = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
     registerIpc(ipcMain, {
       engine,
       isAppUrl,

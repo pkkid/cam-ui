@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CLI_CRASH_EXIT, cliExitDelay, crashLine, guardCliHost, WIN_EXIT_SETTLE_MS } from "./cli-host";
 
@@ -55,6 +56,44 @@ describe("guardCliHost", () => {
     expect(crashLine("x".repeat(500))).toHaveLength(303);
   });
 });
+
+type Plan = { argv: string[]; env: Record<string, string | undefined>; userDataDir: string | null };
+type LaunchPlan = (o: { main: string; args: string[]; env: Record<string, string>; platform: string; tmp: string }) => Plan;
+
+async function launchPlan(): Promise<LaunchPlan> {
+  const path = "../../scripts/cam-ui-dev.mjs";
+  return ((await import(/* @vite-ignore */ path)) as { launchPlan: LaunchPlan }).launchPlan;
+}
+
+describe("dev launcher (scripts/cam-ui-dev.mjs)", () => {
+  const env = { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", ELECTRON_RUN_AS_NODE: "1", DBUS_SESSION_BUS_ADDRESS: "unix:path=/bus" };
+
+  it("on Linux strips the display and runs ozone headless, keeping the session bus for the keychain", async () => {
+    const plan = (await launchPlan())({ main: "out/main/index.js", args: ["--demo", "run", "camera.list"], env, platform: "linux", tmp: "/tmp" });
+    expect(plan.env.DISPLAY).toBeUndefined();
+    expect(plan.env.WAYLAND_DISPLAY).toBeUndefined();
+    expect(plan.env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+    expect(plan.env.DBUS_SESSION_BUS_ADDRESS).toBe("unix:path=/bus");
+    expect(plan.argv.slice(0, 2)).toEqual(["out/main/index.js", "--cli"]);
+    expect(plan.argv).toContain("--ozone-platform=headless");
+    expect(plan.argv).toContain("--disable-gpu");
+    expect(plan.argv.slice(-3)).toEqual(["--demo", "run", "camera.list"]);
+  });
+
+  it("uses a scratch user data dir unless one is given", async () => {
+    const plan = (await launchPlan())({ main: "m", args: [], env: {}, platform: "linux", tmp: "/scratch" });
+    expect(plan.argv).toContain(`--user-data-dir=${join("/scratch", "cam-ui-dev-cli")}`);
+    const given = (await launchPlan())({ main: "m", args: ["--user-data-dir=/x"], env: {}, platform: "linux", tmp: "/scratch" });
+    expect(given.userDataDir).toBeNull();
+  });
+
+  it("adds no Linux switches on other platforms", async () => {
+    const plan = (await launchPlan())({ main: "m", args: [], env: {}, platform: "darwin", tmp: "/t" });
+    expect(plan.argv).not.toContain("--ozone-platform=headless");
+  });
+});
+
+
 describe("cliExitDelay", () => {
   it("waits out the settle time after ready on Windows", () => {
     expect(cliExitDelay("win32", 1_000, 1_000)).toBe(WIN_EXIT_SETTLE_MS);
