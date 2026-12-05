@@ -20,10 +20,11 @@
  *   --json             print one JSON result line at the end
  *
  * Frames are read the way a person would see them: from the wall's tile
- * `<video>` (getVideoPlaybackQuality). If the wall has no `<video>` yet, the
- * check opens its own RTCPeerConnection in the page and signals it through
- * `window.cam.execute("stream.connect")`, the same IPC path the player uses;
- * the page never sees the stream server's port or token.
+ * `<video data-camera-video>` (getVideoPlaybackQuality), once a tile's
+ * player has connected (`data-rtc="live"`, src/renderer/src/features/wall).
+ * The page only uses the app's own player, which signals through
+ * `window.cam.execute("stream.connect")`; it never sees the stream
+ * server's port or token.
  *
  * Never shows a window: CAM_UI_HEADLESS=1 (offscreen), and on Linux no
  * DISPLAY or WAYLAND_DISPLAY and `--ozone-platform=headless`, as in
@@ -245,74 +246,25 @@ function alive(pid) {
 // The checks, run in the page
 
 /**
- * Waits for a wall tile `<video>` that has decoded `want` frames. With no
- * `<video>` on the wall, plays the first camera through its own
- * RTCPeerConnection over `stream.connect` instead. Resolves with what it saw.
+ * Waits up to 10s for a wall tile's player to connect, then up to `timeout`
+ * for a tile `<video>` to decode `want` frames. Resolves with what it saw.
  */
 const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const videos = () => [...document.querySelectorAll("video[data-camera-video]")];
   const decoded = (v) => v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
-  // Give the wall a moment to mount its players.
-  let tiles = [];
-  for (let t = Date.now() + 3000; Date.now() < t; await sleep(100)) {
-    tiles = [...document.querySelectorAll("video")];
-    if (tiles.length) break;
+  const live = () => document.querySelectorAll('[data-rtc="live"]').length;
+  for (let t = Date.now() + 10000; !live() && Date.now() < t; ) await sleep(100);
+  const connected = live() > 0;
+  // The frame wait starts once a player is connected (or gave up), so slow signaling cannot eat it.
+  const deadline = Date.now() + timeout;
+  let frames = 0;
+  while (Date.now() < deadline) {
+    frames = Math.max(0, ...videos().map(decoded));
+    if (frames >= want) break;
+    await sleep(200);
   }
-  if (tiles.length) {
-    const deadline = Date.now() + timeout;
-    let best = 0;
-    while (Date.now() < deadline) {
-      best = Math.max(0, ...tiles.map(decoded));
-      if (best >= want) break;
-      await sleep(200);
-      tiles = [...document.querySelectorAll("video")];
-    }
-    return { via: "wall", videos: tiles.length, frames: best, width: Math.max(0, ...tiles.map((v) => v.videoWidth)) };
-  }
-  // No player on the wall yet: the same signaling path, driven from here.
-  // The first camera the stream server has live (some demo cameras are offline on purpose).
-  let camera = null;
-  let states = [];
-  for (let t = Date.now() + 8000; !camera && Date.now() < t; ) {
-    const status = await window.cam.execute("stream.status", {});
-    if (!status.ok) return { via: "peer", error: "stream.status: " + status.error.code };
-    states = status.result.map((s) => s.state);
-    camera = status.result.find((s) => s.state === "live")?.camera ?? null;
-    if (!camera) await sleep(250);
-  }
-  if (!camera) return { via: "peer", error: "no camera is live on the stream server (states: " + states.join(", ") + ")" };
-  const pc = new RTCPeerConnection();
-  pc.addTransceiver("video", { direction: "recvonly" });
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.style.cssText = "position:fixed;left:0;top:0;width:320px;height:180px";
-  pc.ontrack = (e) => {
-    video.srcObject = e.streams[0] ?? new MediaStream([e.track]);
-    void video.play().catch(() => {});
-  };
-  document.body.append(video);
-  try {
-    await pc.setLocalDescription(await pc.createOffer());
-    // streamd answers with every candidate inside (no trickle), so send the offer once gathering is done.
-    for (let t = Date.now() + 5000; pc.iceGatheringState !== "complete" && Date.now() < t; ) await sleep(50);
-    const res = await window.cam.execute("stream.connect", { camera, offer: pc.localDescription.sdp });
-    if (!res.ok) return { via: "peer", camera, error: "stream.connect: " + JSON.stringify(res.error) };
-    await pc.setRemoteDescription({ type: "answer", sdp: res.result.answer });
-    // The frame wait starts once signaling is done, so slow signaling cannot eat it.
-    const deadline = Date.now() + timeout;
-    let frames = 0;
-    while (Date.now() < deadline) {
-      frames = decoded(video);
-      if (frames >= want) break;
-      await sleep(200);
-    }
-    const ice = pc.iceConnectionState;
-    return { via: "peer", camera, frames, ice, connected: ice === "connected" || ice === "completed", width: video.videoWidth };
-  } finally {
-    pc.close();
-    video.remove();
-  }
+  return { videos: videos().length, connected, live: live(), frames, width: Math.max(0, ...videos().map((v) => v.videoWidth)) };
 }`;
 
 // ---------------------------------------------------------------------------
@@ -366,7 +318,7 @@ async function main() {
   }
 
   const problems = [];
-  if (result.error) problems.push(result.error);
+  if (result.videos === 0) problems.push("the wall has no camera <video>");
   if (!result.streamd.length) problems.push("no cam-ui-streamd process was running under the app");
   if (result.frames < FRAMES) problems.push(`decoded ${result.frames} frame(s), wanted ${FRAMES}`);
   if (result.appExit && (result.appExit.code !== 0 || result.appExit.signal)) problems.push(`the app exited with ${result.appExit.signal ?? result.appExit.code}, not 0`);

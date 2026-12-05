@@ -23,7 +23,7 @@ const STREAMD = join(ROOT, "resources/bin/cam-ui-streamd");
 /** Only under `pnpm test:e2e` (or CAM_UI_E2E=1); plain `pnpm test` skips this file. */
 const enabled = process.env.npm_lifecycle_event === "test:e2e" || process.env.CAM_UI_E2E === "1";
 
-type Result = { ok: boolean; frames?: number; via?: string; connected?: boolean; streamd?: number[]; streamdExited?: boolean | null; problems: string[] };
+type Result = { ok: boolean; frames?: number; videos?: number; connected?: boolean; streamd?: number[]; streamdExited?: boolean | null; problems: string[] };
 
 /** Runs the smoke script and returns its JSON result line and exit code. */
 function smoke(args: string[]): Promise<{ code: number | null; result: Result; output: string }> {
@@ -114,6 +114,6 @@ describe.skipIf(!enabled || process.platform !== "linux")("app and streamd toget
     expect(result.connected).toBe(true);
     expect(result.frames ?? 0).toBe(0);
     expect(result.problems.join("\n")).toMatch(/decoded 0 frame/);
-    expect(result.problems.join("\n")).not.toMatch(/stream\.connect|no camera is live/);
+    expect(result.problems.join("\n")).not.toMatch(/no camera <video>/);
   });
 });
