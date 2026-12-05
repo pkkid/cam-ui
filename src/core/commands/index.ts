@@ -9,6 +9,7 @@
 
 export { commands as account } from "./account";
 export { commands as app } from "./app";
+export { commands as appDemo } from "./app-demo";
 export { commands as auth } from "./auth";
 export { commands as camera } from "./camera";
 export { commands as demo } from "./demo";

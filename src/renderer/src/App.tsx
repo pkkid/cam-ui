@@ -1,34 +1,43 @@
 /**
- * The root component. Empty until M1.8 builds the shell (topbar, routes and
- * navigation) here; it mounts the theme editor and the toast stack, which
- * float over every view. In development `#/dev/ui` shows the primitive
- * gallery (features/gallery/UiGallery.tsx); M1.8 moves that into the routes.
+ * The window: the no-brand screen or the shell (docs/ux/overview.md#window-layout).
+ * Started without `--demo` and with no brand signed in, `NoBrandYet` stands
+ * in for sign-in until it is built; otherwise the shell shows the topbar
+ * over the routed view. Both host the floating theme editor and the toast
+ * stack (bottom right, at most 3, docs/ux/overview.md#toasts).
  */
-import { lazy, Suspense, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
+import { RouterOutlet, useNavigationShortcuts } from "~/app/router";
+import { followHostEvents, useQuery } from "~/app/useCommand";
 import { Toaster } from "~/components/ui/toast";
+import { NoBrandYet, shellMode } from "~/features/shell/NoBrandYet";
+import { TopBar, TopBarProvider } from "~/features/shell/TopBar";
 import { ThemeEditorHost } from "~/features/themeEditor/ThemeEditorHost";
 
-const UiGallery = import.meta.env.DEV ? lazy(() => import("~/features/gallery/UiGallery").then((m) => ({ default: m.UiGallery }))) : null;
-
-const subscribeHash = (listener: () => void) => {
-  window.addEventListener("hashchange", listener);
-  return () => window.removeEventListener("hashchange", listener);
-};
-
 export function App() {
-  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash);
+  const auth = useQuery("auth.status");
+  useEffect(() => followHostEvents(), []);
+
+  // Wait for the first answer so a start with no brand does not flash the shell.
+  const waiting = auth.data === undefined && auth.error === null;
+  const mode = shellMode(auth.data, auth.error);
   return (
     <>
-      <main aria-label="Cam UI" className="h-full">
-        {UiGallery && hash === "#/dev/ui" && (
-          <Suspense fallback={null}>
-            <UiGallery />
-          </Suspense>
-        )}
-      </main>
+      {waiting ? <div className="drag-region h-full bg-background" /> : mode.noBrand ? <NoBrandYet /> : <Shell demo={mode.demo} />}
       <ThemeEditorHost />
       <Toaster />
     </>
+  );
+}
+
+function Shell({ demo }: { demo: boolean }) {
+  useNavigationShortcuts();
+  return (
+    <TopBarProvider>
+      <main aria-label="Cam UI" className="flex h-full min-w-0 flex-col bg-background">
+        <TopBar demo={demo} />
+        <RouterOutlet />
+      </main>
+    </TopBarProvider>
   );
 }
