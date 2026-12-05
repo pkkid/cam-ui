@@ -138,6 +138,21 @@ describe("createLiveStreams", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/wyze:\/\//);
   });
 
+  it("keeps a brand's cameras when its sources fail to read, and reads again on the next call", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    const sources = a.backend.sources;
+    a.backend.sources = async () => Promise.reject(new Error("network"));
+    await live.resync();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A"]);
+    a.backend.sources = sources;
+    a.state.sources = [src("wyze:A", "192.0.2.10"), src("wyze:B", "192.0.2.11")];
+    await live.status();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A", "wyze:B"]);
+  });
+
   describe("a TUTK timeout", () => {
     it("refreshes the camera once and sends a changed address", async () => {
       const a = fakeBackend([src("wyze:A", "192.0.2.10")]);

@@ -96,14 +96,22 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const prefs = opts.settings ? (await opts.settings()).cameras : {};
     const cameras: StreamCamera[] = [];
     const owner = new Map<CameraId, Backend>();
+    let failed = false;
     for (const backend of opts.backends) {
       let sources: StreamSource[];
       try {
         if (!(await backend.status()).signedIn) continue;
         sources = await backend.sources();
       } catch {
-        // One brand failing leaves the others streaming. The error could name a host: never log it.
+        // One brand failing leaves the others streaming, and its own cameras as last sent; the next call tries again.
+        // The error could name a host: never log it.
         log(`[cam-ui] ${backend.label} stream sources could not be read`);
+        failed = true;
+        for (const c of current?.cameras ?? []) {
+          if (current?.owner.get(c.id) !== backend || owner.has(c.id)) continue;
+          owner.set(c.id, backend);
+          cameras.push(c);
+        }
         continue;
       }
       for (const s of sources) {
@@ -117,6 +125,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         });
       }
     }
+    if (failed) dirty = true;
     return { cameras, owner };
   };
 
