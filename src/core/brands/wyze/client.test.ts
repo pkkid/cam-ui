@@ -16,7 +16,7 @@ import { BLOCKED_MESSAGE } from "../../../../test/setup";
 import { type BrandSecrets, missingMethods } from "../../backend";
 import { BackendError } from "../../errors";
 import { createWyzeBackend, createWyzeContext, WYZE_CAPABILITIES, WYZE_SETUP } from "./backend";
-import { hashPassword, type RequestLogEntry, WYZE_HOSTS, WyzeClient, type WyzeClientOptions, type WyzeTokens } from "./client";
+import { DEFAULT_IDENTITY, hashPassword, SC_SV_BY_PATH, type RequestLogEntry, WYZE_HOSTS, WyzeClient, type WyzeClientOptions, type WyzeTokens } from "./client";
 import { MESSAGES } from "./errors";
 import { RateLimiter } from "./limiter";
 
@@ -167,9 +167,23 @@ describe("app requests", () => {
       effect: "query",
     });
     expect(info.property_list.map((p) => p.pid)).toContain("P3");
-    const iotc = await c.app<{ params: { p2p_id: string; enr: string } }>({ path: PATHS.iotcInfo, body: { device_mac: nursery?.mac, device_model: nursery?.product_model }, effect: "query" });
-    expect(iotc.params.p2p_id).toBeTruthy();
-    expect(iotc.params.enr).toBeTruthy();
+    // get_device_Info carries the P2P keys (capture 2026-12-05) and takes its own sc/sv; the list takes the default pair.
+    const p2p = info as unknown as { p2p_id: string; enr: string };
+    expect(p2p.p2p_id).toBeTruthy();
+    expect(p2p.enr).toBeTruthy();
+    expect(wyze.requests.at(-1)?.body).toMatchObject({ device_mac: nursery?.mac, ...SC_SV_BY_PATH[PATHS.deviceInfo] });
+    await list(c);
+    expect(wyze.requests.at(-1)?.body).toMatchObject({ sc: DEFAULT_IDENTITY.sc, sv: DEFAULT_IDENTITY.sv });
+  });
+
+  it("get_iotc_info's gateway error (the capture's shape) is brand_error with the status, asked once", async () => {
+    const c = await signedIn();
+    const before = wyze.count(PATHS.iotcInfo);
+    expect(await failure(c.app({ path: PATHS.iotcInfo, body: { device_mac: "02AA00000007", device_model: "HL_PAN3" }, effect: "query" }))).toMatchObject({
+      code: "brand_error",
+      detail: { status: 400 },
+    });
+    expect(wyze.count(PATHS.iotcInfo)).toBe(before + 1);
   });
 
   it("is not_signed_in without tokens, and sends nothing", async () => {
@@ -437,7 +451,7 @@ describe("error mapping", () => {
       message: MESSAGES.device,
       detail: { brandCode: "3001" },
     });
-    expect(await failure(c.app({ path: PATHS.iotcInfo, body: {}, effect: "query" }))).toMatchObject({ code: "brand_error", message: MESSAGES.param, detail: { brandCode: "1001" } });
+    expect(await failure(c.app({ path: PATHS.deviceInfo, body: {}, effect: "query" }))).toMatchObject({ code: "brand_error", message: MESSAGES.param, detail: { brandCode: "1001" } });
   });
 
   it("an unknown path is brand_error with the status", async () => {
@@ -565,7 +579,7 @@ describe("secrets", () => {
  it("no error or log line from any test above holds a token, key, password or camera secret", () => {
   // Every error and log line from every test above: no token, key, password or camera secret.
   for (const a of ACCOUNTS) for (const v of [a.password, hashPassword(a.password), a.keyId, a.apiKey]) secrets.add(v);
-  for (const d of DEVICES) for (const v of [d.p2p_id, d.enr, d.device_params.ip]) if (v) secrets.add(v);
+  for (const d of DEVICES) for (const v of [d.device_params.p2p_id, d.enr, d.device_params.ip]) if (v) secrets.add(v);
   for (const v of ["fake-at-", "fake-rt-", "fake-sms-", "fake-apikey", "fake-keyid", "fakeEnr", "FAKEP2P", "192.0.2."]) secrets.add(v);
   const text = JSON.stringify([
     seenLogs,

@@ -13,10 +13,11 @@
 import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
-import { IOTC_INFO_PATH, listCameras, storedConnections, type WyzeConnection } from "./cameras";
+import { DEVICE_INFO_PATH, IOTC_INFO_PATH, listCameras, storedConnections, type WyzeConnection } from "./cameras";
+import type { WyzeClient } from "./client";
 import { modelInfo } from "./models";
 
-/** How long details from `get_iotc_info` are trusted before `sources()` asks again. */
+/** How long details asked per camera are trusted before `sources()` asks again. */
 export const IOTC_TTL_MS = 60 * 60 * 1000;
 
 /** The go2rtc source URL for one camera, or null when a detail is missing. */
@@ -30,9 +31,28 @@ export function sourceUrl(c: WyzeConnection): string | null {
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 /**
- * Fills the p2p id and `enr` from `get_iotc_info` for supported cameras the
- * list left without them (or whose last answer is older than an hour, or
- * that are in `fresh`), and stores them. One request per such camera, in turn.
+ * One per-camera read that Wyze may refuse: its data, or null when Wyze
+ * refused it for this camera (unknown device, bad parameter, or the gateway
+ * error `get_iotc_info` answered in the capture). Anything else (no
+ * session, rate limit, network) ends the read.
+ */
+async function ask(client: WyzeClient, path: string, c: WyzeConnection): Promise<Record<string, unknown> | null> {
+  try {
+    const data = await client.app<Record<string, unknown> | null>({ path, body: { device_mac: c.mac, device_model: c.model }, effect: "query" });
+    return data && typeof data === "object" ? data : null;
+  } catch (err) {
+    if (err instanceof BackendError && err.code === "brand_error") return null;
+    throw err;
+  }
+}
+
+/**
+ * Fills the p2p id and `enr` for supported cameras the list left without
+ * them (or whose last answer is older than an hour, or that are in
+ * `fresh`), and stores them. First `get_iotc_info` (`data.params`, as public
+ * clients describe it); when that gives no keys, `get_device_Info`, which
+ * the capture (2026-12-05) shows carrying `p2p_id`, `enr`, `ip` and `dtls`
+ * while `get_iotc_info` answered a gateway error. In turn, one camera at a time.
  */
 async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, WyzeConnection>, fresh: ReadonlySet<M.CameraId>): Promise<Record<M.CameraId, WyzeConnection>> {
   const now = ctx.clock();
@@ -46,19 +66,10 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
   const client = await ctx.client();
   const filled: Record<M.CameraId, WyzeConnection> = {};
   for (const [id, c] of stale) {
-    let p: Record<string, unknown> = {};
-    try {
-      const data = await client.app<{ params?: Record<string, unknown> }>({
-        path: IOTC_INFO_PATH,
-        body: { device_mac: c.mac, device_model: c.model },
-        effect: "query",
-      });
-      p = data?.params ?? {};
-    } catch (err) {
-      // Wyze refusing one camera (unknown device, bad parameter) leaves that camera with its old details until the next hour.
-      // Anything else (no session, rate limit, network) ends the read.
-      if (!(err instanceof BackendError && err.code === "brand_error")) throw err;
-    }
+    const iotc = await ask(client, IOTC_INFO_PATH, c);
+    let p: Record<string, unknown> = iotc?.params && typeof iotc.params === "object" ? (iotc.params as Record<string, unknown>) : {};
+    if (!str(p.p2p_id) || !str(p.enr)) p = (await ask(client, DEVICE_INFO_PATH, c)) ?? {};
+    // Refused both ways: the camera keeps its old details until the next hour.
     filled[id] = {
       ...c,
       p2pId: str(p.p2p_id) ?? c.p2pId,
@@ -79,8 +90,8 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
 /**
  * Sources for every supported camera with complete details. Reads the
  * camera list first when nothing is stored yet. `fresh`: cameras whose keys
- * the stream server just refused (`auth`); their details come from
- * `get_iotc_info` again whatever their age.
+ * the stream server just refused (`auth`); their details are asked again
+ * whatever their age.
  */
 export async function listSources(ctx: WyzeContext, fresh: readonly M.CameraId[] = []): Promise<M.StreamSource[]> {
   if ((await ctx.load()).cameras === undefined) await listCameras(ctx);

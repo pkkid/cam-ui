@@ -10,7 +10,10 @@ import type { WyzeContext } from "./backend";
 import { isCameraDevice, modelCapabilities, modelInfo } from "./models";
 
 export const OBJECT_LIST_PATH = "/app/v2/home_page/get_object_list";
+/** Public clients' P2P call. The capture (2026-12-05) got a gateway error from it; sources.ts falls back to DEVICE_INFO_PATH. */
 export const IOTC_INFO_PATH = "/app/v2/device/get_iotc_info";
+/** One device's details; the capture shows it carrying `p2p_id`, `enr`, `ip` and `dtls`. */
+export const DEVICE_INFO_PATH = "/app/v2/device/get_device_Info";
 
 /** One device as `get_object_list` lists it; only the fields Cam UI reads. */
 export type WyzeDevice = {
@@ -42,7 +45,7 @@ export type WyzeConnection = {
   p2pId: string | null;
   enr: string | null;
   dtls: boolean;
-  /** Epoch ms the p2p id and `enr` came from `get_iotc_info` (the list lacked them). */
+  /** Epoch ms the p2p id and `enr` were last asked per camera (`get_iotc_info` or `get_device_Info`); the name is kept for stored data. */
   iotcAt?: number;
 };
 
@@ -80,7 +83,7 @@ export function toCamera(d: WyzeDevice): M.Camera | null {
   };
 }
 
-/** A camera's connection details from the list (the p2p id may sit at the top or in `device_params`). */
+/** A camera's connection details from the list. The capture has `enr` at the top and `p2p_id`, `ip`, `dtls` in `device_params`; a top-level `p2p_id` is still read. */
 export function connectionFrom(d: WyzeDevice): WyzeConnection {
   const params = d.device_params ?? {};
   return {
@@ -100,7 +103,7 @@ export async function storedConnections(ctx: WyzeContext): Promise<Record<M.Came
 
 /**
  * Reads the device list, stores every camera's connection details (keeping
- * the p2p id and `enr` an earlier `get_iotc_info` found when the list lacks
+ * the p2p id and `enr` an earlier per-camera read found when the list lacks
  * them, and dropping cameras no longer listed), and answers the cameras.
  */
 export async function listCameras(ctx: WyzeContext): Promise<M.Camera[]> {

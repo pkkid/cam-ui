@@ -90,10 +90,13 @@ describe("Wyze sources", () => {
         ...(info.dtls === 1 ? { dtls: "true" } : {}),
       });
     }
-    // Read the list itself (nothing stored yet), and asked get_iotc_info only for Nursery.
+    // Read the list itself (nothing stored yet), and asked get_iotc_info only for Nursery; its gateway
+    // error (as in the capture) sent the client on to get_device_Info, which carries the keys.
     expect(wyze.count(PATHS.objectList)).toBe(1);
     expect(wyze.count(PATHS.iotcInfo)).toBe(1);
     expect(wyze.requests.find((r) => r.path === PATHS.iotcInfo)?.body).toMatchObject({ device_mac: "02AA00000007", device_model: "HL_PAN3" });
+    expect(wyze.count(PATHS.deviceInfo)).toBe(1);
+    expect(wyze.requests.find((r) => r.path === PATHS.deviceInfo)?.body).toMatchObject({ device_mac: "02AA00000007", device_model: "HL_PAN3" });
   });
 
   it("reuses stored details, and asks get_iotc_info again after an hour", async () => {
@@ -136,7 +139,7 @@ describe("Wyze sources", () => {
 
   it("keeps every other source when Wyze refuses one camera's details, and does not ask again within the hour", async () => {
     const { ctx, secrets } = await signedIn();
-    // The fake answers DeviceNotFound for get_iotc_info on a device it does not type as a camera.
+    // get_iotc_info answers the gateway error, and get_device_Info has no P2P keys for a device the fake does not type as a camera.
     const nursery = wyze.devicesOf(PLAIN.email).find((d) => d.mac === "02AA00000007");
     if (nursery) nursery.product_type = "Doorbell";
     const sources = await listSources(ctx);

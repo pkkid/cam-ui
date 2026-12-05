@@ -58,7 +58,7 @@ async function signedIn(account: FakeAccount = PLAIN): Promise<{ secrets: Memory
 
 /** Every key-like value the fake knows for its devices. */
 function deviceKeys(): string[] {
-  return DEVICES.flatMap((d) => (d.product_type === "Camera" ? [iotcInfo(d).p2p_id, iotcInfo(d).enr, d.p2p_id, d.enr] : [])).filter((v): v is string => !!v);
+  return DEVICES.flatMap((d) => (d.product_type === "Camera" ? [iotcInfo(d).p2p_id, iotcInfo(d).enr, d.device_params.p2p_id, d.enr] : [])).filter((v): v is string => !!v);
 }
 
 describe("Wyze cameras", () => {
@@ -98,7 +98,7 @@ describe("Wyze cameras", () => {
     const cams = await listCameras(ctx);
     const stored = secrets.data?.cameras as Record<string, WyzeConnection>;
     expect(Object.keys(stored).sort()).toEqual(cams.map((c) => c.id).sort());
-    expect(stored[cameraId("02AA00000003")]).toEqual({ mac: "02AA00000003", model: "HL_CAM4", ip: "192.0.2.13", p2pId: DEVICES[2]?.p2p_id, enr: DEVICES[2]?.enr, dtls: true });
+    expect(stored[cameraId("02AA00000003")]).toEqual({ mac: "02AA00000003", model: "HL_CAM4", ip: "192.0.2.13", p2pId: DEVICES[2]?.device_params.p2p_id, enr: DEVICES[2]?.enr, dtls: true });
     expect(stored[cameraId("02AA00000004")]?.dtls).toBe(false);
     // Nursery: the list lacks its p2p details.
     expect(stored[cameraId("02AA00000007")]).toMatchObject({ p2pId: null, enr: null });
