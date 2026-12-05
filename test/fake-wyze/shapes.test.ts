@@ -75,7 +75,7 @@ afterAll(async () => {
 const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
 
 describe("fake Wyze shapes match the capture", () => {
-  it("has a capture for every endpoint M3 reads", () => {
+  it("has a capture for every endpoint the capture script calls", () => {
     expect(files).toEqual(expect.arrayContaining(["login.json", "get_object_list.json"]));
     expect(files.some((f) => f.startsWith("get_device_Info."))).toBe(true);
     expect(files.some((f) => f.startsWith("get_iotc_info."))).toBe(true);
