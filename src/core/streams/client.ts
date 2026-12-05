@@ -14,6 +14,8 @@ import { type Endpoint, StreamdProcess, type StreamdOptions } from "./process";
 import { parseStatus, type StreamCamera } from "./protocol";
 
 export const REQUEST_TIMEOUT_MS = 15_000;
+/** The only `lastError.message` surfaces see; `code` says what failed. */
+export const STREAM_FAILED = "The stream failed.";
 
 export type StreamClient = StreamServer & {
   setCameras(cameras: StreamCamera[]): Promise<void>;
@@ -76,13 +78,8 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
       } catch {
         throw fail("The stream server sent a status it could not read.", camera);
       }
-      // lastError comes from streamd and reaches surfaces: never let a secret or URL through.
-      for (const s of all) {
-        if (s.lastError) {
-          const msg = proc.redact(s.lastError.message);
-          s.lastError = { ...s.lastError, message: msg.includes("[redacted]") || msg.includes("://") ? "The stream failed." : msg };
-        }
-      }
+      // lastError reaches surfaces and streamd's text could carry a key: keep its code, use a fixed message.
+      for (const s of all) if (s.lastError) s.lastError = { ...s.lastError, message: STREAM_FAILED };
       return camera === undefined ? all : all.filter((s) => s.camera === camera);
     },
 

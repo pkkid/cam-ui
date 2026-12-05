@@ -121,6 +121,18 @@ describe("StreamdProcess", () => {
     expect(res.status).toBe(200);
   });
 
+  it("sends a camera list set while it was starting", async () => {
+    const proc = make(fakeOptions("slow-hello"));
+    proc.setCameras(CAMERAS);
+    const starting = proc.ready();
+    await vi.waitFor(() => expect(proc.pid).toBeDefined());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(proc.status).toBe("starting");
+    proc.setCameras(CAMERAS.slice(1));
+    const ep = await starting;
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual(["cam-2"]), { timeout: 2_000 });
+  });
+
   it("redacts tokens from earlier starts and URLs no longer sent, raw or JSON-escaped", async () => {
     const proc = make(fakeOptions());
     proc.setCameras(CAMERAS);

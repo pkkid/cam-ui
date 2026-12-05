@@ -165,6 +165,8 @@ export class StreamdProcess {
         if (this.state !== "starting") throw new BackendError("stream_error", "The stream server is stopped.");
         this.state = "running";
         this.endpoint = endpoint;
+        // A setCameras() during the readiness probe only updated the cache: send the latest list.
+        this.send({ type: "cameras", cameras: this.cameras });
         this.pending = null;
         this.flushWaiters(null, endpoint);
         return endpoint;
