@@ -139,7 +139,7 @@ export function readyLine(bin, timeoutMs = 15_000) {
     let ready = null;
     // One timer covers both the ready line and the exit after stdin closes.
     const timer = setTimeout(() => {
-      child.kill();
+      child.kill("SIGKILL"); // SIGTERM asks for a graceful shutdown, which may be what hangs
       reject(new Error(`${ready ? "did not exit after stdin closed" : "no ready line"} within ${timeoutMs / 1000}s\n${stderr}`));
     }, timeoutMs);
     child.stderr.on("data", (d) => (stderr += d));
