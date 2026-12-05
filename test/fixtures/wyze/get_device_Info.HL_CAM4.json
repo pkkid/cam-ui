@@ -1,0 +1,309 @@
+{
+  "endpoint": "POST /app/v2/device/get_device_Info",
+  "captured": "2026-12-05",
+  "response": {
+    "code": "1",
+    "ts": "integer",
+    "msg": "string",
+    "data": {
+      "mac": "string:hex",
+      "dtls": "integer",
+      "main_device_dtls": "integer",
+      "first_activation_ts": "integer",
+      "first_binding_ts": "integer",
+      "enr": "string",
+      "nickname": "string",
+      "timezone_name": "string",
+      "product_model": "HL_CAM4",
+      "product_type": "Camera",
+      "hardware_ver": "string:ipv4",
+      "firmware_ver": "string:ipv4",
+      "user_role": "integer",
+      "binding_user_nickname": "string",
+      "parent_device_mac": "string:empty",
+      "parent_device_enr": "string:empty",
+      "binding_ts": "integer",
+      "p2p_id": "string",
+      "p2p_type": "integer",
+      "ssid": "string",
+      "ip": "string:ipv4",
+      "public_ip": "string:ipv4",
+      "property_list": [
+        {
+          "pid": "P1",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1001",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1002",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1003",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1004",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1005",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1006",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1007",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1008",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1010",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1014",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1015",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1017",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1018",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1019",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1020",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1021",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1022",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1033",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1035",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1047",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1048",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1049",
+          "value": "2",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1050",
+          "value": "string:digits",
+          "ts": "integer"
+        },
+        {
+          "pid": "P18",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P2",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P20",
+          "value": "2",
+          "ts": "integer"
+        },
+        {
+          "pid": "P3",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P4",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P5",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1077",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P21",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1063",
+          "value": "2",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1076",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1067",
+          "value": "255",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1068",
+          "value": "3",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1069",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1070",
+          "value": "30",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1071",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1072",
+          "value": "7",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1622",
+          "value": "string",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1623",
+          "value": "string",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1056",
+          "value": "2",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1074",
+          "value": "string:empty",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1075",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1078",
+          "value": "string",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1079",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1060",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1061",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P3000",
+          "value": "0",
+          "ts": "integer"
+        },
+        {
+          "pid": "P30",
+          "value": "1",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1080",
+          "value": "string:empty",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1081",
+          "value": "string:empty",
+          "ts": "integer"
+        },
+        {
+          "pid": "P1013",
+          "value": "67",
+          "ts": "integer"
+        }
+      ],
+      "device_setting": {},
+      "device_setting_channel": "integer",
+      "timezone_gmt_offset": "integer"
+    },
+    "traceId": "string:hex"
+  }
+}

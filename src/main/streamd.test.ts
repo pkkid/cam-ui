@@ -257,7 +257,7 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     for (const id of webrtc) expect(list.ok && list.result.find((c) => c.id === id)?.state).toBe("unsupported");
   });
 
-  it("resends the list after an import and after sign-out", async () => {
+  it("resends the list after an import, stops the server on the last sign-out and starts a new one on the next sign-in", async () => {
     const { host, engine, signIn } = await liveEngine();
     await signIn();
     await engine.execute("stream.status");
@@ -272,8 +272,23 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     await vi.waitFor(async () => expect((await seen(ep)).cameras).not.toContain(cameraId(gone.mac)));
     expect((await seen(ep)).cameras.length).toBe(supported.length - 1);
 
+    const client = host.clients[0]!;
+    const pid = client.process.pid as number;
+    expect(alive(pid)).toBe(true);
     expect((await engine.execute("auth.logout", { brand: "wyze" })).ok).toBe(true);
-    await vi.waitFor(async () => expect((await seen(ep)).cameras).toEqual([]));
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    expect(client.process.status).toBe("idle");
+    // The wall polling while signed out starts nothing.
+    expect(await engine.execute("stream.status")).toMatchObject({ ok: true, result: [] });
+    expect(client.process.pid).toBeUndefined();
+
+    // Signing in again starts a new server that gets the sources on stdin.
+    expect(await signIn()).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(client.process.status).toBe("running"));
+    const next = client.process.pid as number;
+    expect(next).not.toBe(pid);
+    const s = await seen(await client.process.ready());
+    expect(s.cameras.length).toBe(supported.length - 1);
   });
 
   it("dev:fake plays the fake's cameras as demo clips with --clips", async () => {

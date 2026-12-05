@@ -13,23 +13,26 @@ Tests and `pnpm dev:fake` use it; nothing in it is real.
   administered (`02AA...`), IPs come from `192.0.2.0/24`, and p2p ids,
   `enr` values, keys and tokens are made up (`fake-...`).
 
-Shapes follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md)
-until the read-only capture (M3.11) checks them against Wyze.
+Keys and value types follow the read-only capture in
+[test/fixtures/wyze/](../fixtures/wyze/README.md) (2026-12-05):
+`shapes.test.ts` asks the fake each captured request and compares the
+answer's keys and types with the capture. Endpoints the capture did not
+cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 
 ## Endpoints
 
 | Path | What the fake does |
 | --- | --- |
-| `POST /api/user/login` | Checks the `keyid` and `apikey` headers (401, `errorCode` 1003), then the email and the password hashed MD5 three times (400, `errorCode` 1000). With a second factor, the first call answers `mfa_options` (`TotpVerificationCode` with `mfa_details.totp_apps`, or `PrimaryPhone` with `sms_session_id`) and empty tokens; the second call adds `mfa_type`, `verification_id` and `verification_code` (wrong: 400, `errorCode` 1100). Success: `access_token`, `refresh_token`, `user_id` |
+| `POST /api/user/login` | Answers as captured: tokens, `user_id`, and `mfa_options`, `mfa_details`, `sms_session_id`, `email_session_id`. Checks the `keyid` and `apikey` headers (401, `errorCode` 1003), then the email and the password hashed MD5 three times (400, `errorCode` 1000). With a second factor, the first call answers `mfa_options` (`TotpVerificationCode` with `mfa_details.totp_apps`, or `PrimaryPhone` with `sms_session_id`) and empty tokens; the second call adds `mfa_type`, `verification_id` and `verification_code` (wrong: 400, `errorCode` 1100). Success: `access_token`, `refresh_token`, `user_id` |
 | `POST /user/login/sendSmsCode` | Query `mfaPhoneType`, `sessionId`, `userId`. Answers a new `session_id` and counts `smsSent` |
 | `POST /app/user/refresh_token` | Body `refresh_token`. A new pair in `data`; the old refresh token stops working. Refused: code 2002 |
 | `POST /app/user/get_user_info` | `data`: `user_id`, `email`, `nickname`, and `cam_plus` (a placeholder for wherever Wyze reports the plan) |
-| `POST /app/v2/home_page/get_object_list` | `data.device_list`: every device in the account |
-| `POST /app/v2/device/get_device_Info` | `device_mac`, `device_model`. `data.property_list` (`pid`, `value`). Unknown device: code 3001; no `device_mac`: 1001 |
-| `POST /app/v2/device/get_iotc_info` | `device_mac`, `device_model`. `data.params` (`p2p_id`, `enr`, `ip`, `dtls`), also for cameras the list lacks them for |
+| `POST /app/v2/home_page/get_object_list` | `data.device_list`: every device in the account (`enr` at the top; `p2p_id`, `ip`, `dtls` in `device_params`), one group of the cameras in `device_group_list`, and `device_sort_list` |
+| `POST /app/v2/device/get_device_Info` | `device_mac`, `device_model`. The device's details with `p2p_id`, `enr`, `ip`, `dtls` at the top (also for cameras the list lacks them for; devices that are not cameras get the list's empty ones) and `property_list` (`pid`, `value`, `ts`). Unknown device: code 3001; no `device_mac`: 1001 |
+| `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
 
 Every app host request needs a valid `access_token` in the body (else code
-2001) and gets Wyze's envelope, `{ code: "1", msg: "SUCCESS", data }`, with
+2001) and gets Wyze's envelope, `{ code: "1", ts, msg: "SUCCESS", data, traceId }`, with
 `X-RateLimit-Remaining` and `X-RateLimit-Reset-By` headers. Past the budget
 (300 a minute by default) it answers 429 by itself.
 
@@ -49,8 +52,8 @@ Passwords, Key IDs and API Keys are in `fixtures.ts`.
 Every camera model Cam UI plays in M3 over LAN TUTK (Doorbell, Cam v2, v3,
 v3 Pro, v4, Pan v1, v2, v3, Floodlight v2, Doorbell v2), one camera that
 only streams over WebRTC (`GW_BE1`, unsupported in M3), one offline, one
-turned off, one whose P2P details are missing from the list (Nursery: the
-backend asks `get_iotc_info`), and two devices that are not cameras (a plug
+turned off, one whose P2P details are empty in the list (Nursery: the
+backend asks `get_iotc_info`, then `get_device_Info`), and two devices that are not cameras (a plug
 and a lock). `EXPECTATIONS` says which are cameras and which are supported.
 
 ## Controls
@@ -70,7 +73,9 @@ Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`, and
 
 ## Codes not confirmed yet
 
-The rate-limit envelope code (1015), the device codes (3001, 3002) and the
-auth `errorCode`s (1000, 1003, 1100) and `get_user_info`'s `cam_plus` come from public clients or are
-placeholders; `src/core/brands/wyze/errors.ts` maps the same set. M3.11
-compares them with the capture and fixes both sides.
+The capture (2026-12-05) saw only success answers and `get_iotc_info`'s
+gateway error. The rate-limit envelope code (1015), the device codes
+(3001, 3002), the parameter code (1001), the auth `errorCode`s (1000,
+1003, 1100), the token codes (2001, 2002), the second-factor route and
+`get_user_info`'s `cam_plus` still come from public clients or are
+placeholders; `src/core/brands/wyze/errors.ts` maps the same set.

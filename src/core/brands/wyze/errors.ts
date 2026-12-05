@@ -6,8 +6,9 @@
  * The Wyze code goes in `detail.brandCode` so the backend can refine a
  * message (sign-in.md) without parsing text.
  *
- * Codes come from public open source clients and the fake; the read-only
- * capture (M3.11) confirms them. See docs/wyze-api/endpoints.md.
+ * Codes come from public open source clients and the fake. The read-only
+ * capture (2026-12-05) confirmed only the success code ("1", a string); the
+ * rest are still unconfirmed. See docs/wyze-api/endpoints.md.
  */
 
 import { BackendError, type ErrorDetail } from "../../errors";

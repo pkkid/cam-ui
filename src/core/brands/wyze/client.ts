@@ -57,7 +57,7 @@ export type WyzeAppIdentity = {
   userAgent: string;
   appName: string;
   appVersion: string;
-  /** "sc" and "sv" in every app host body. */
+  /** "sc" and "sv" in every app host body, except the paths in `SC_SV_BY_PATH`. */
   sc: string;
   sv: string;
   /** A random id per install; the backend keeps it with the tokens. */
@@ -70,7 +70,16 @@ export const DEFAULT_IDENTITY: Omit<WyzeAppIdentity, "phoneId"> = {
   appName: "com.hualai.WyzeCam",
   appVersion: DEFAULT_APP_VERSION,
   sc: "9f275790cab94a72bd206c8876429f3c",
-  sv: "e1fe392906d54888a9b99b88de4162d7",
+  sv: "9d74946e652647e9b6c9d59326aef104",
+};
+
+/**
+ * Paths that take their own "sc" and "sv". The default pair answered
+ * `get_object_list` and this one `get_device_Info` in the read-only capture
+ * (2026-12-05), both as go2rtc v1.10.0 and public clients send them.
+ */
+export const SC_SV_BY_PATH: Readonly<Record<string, { sc: string; sv: string }>> = {
+  "/app/v2/device/get_device_Info": { sc: "01dd431d098546f9baf5233724fa2ee2", sv: "0bc2c3bedf6c4be688754c9ad42bbf2e" },
 };
 
 export const DEFAULT_TIMEOUT_MS = 20_000;
@@ -288,7 +297,7 @@ export class WyzeClient {
 
       let answer: Answer;
       try {
-        answer = await this.send(new URL(req.path, this.hosts.app), this.appHeaders(), JSON.stringify(this.appBody(req.body, tokens.accessToken)));
+        answer = await this.send(new URL(req.path, this.hosts.app), this.appHeaders(), JSON.stringify(this.appBody(req.path, req.body, tokens.accessToken)));
       } catch (err) {
         const canRetry = effect === "query" && retries < this.backoff.length && err instanceof BackendError && err.code === "network_error";
         log(null, null, canRetry ? "retry" : "error", err);
@@ -362,7 +371,7 @@ export class WyzeClient {
       answer = await this.send(
         new URL(path, this.hosts.app),
         this.appHeaders(),
-        JSON.stringify({ ...this.appBody({}, ""), access_token: undefined, refresh_token: used.refreshToken }),
+        JSON.stringify({ ...this.appBody(path, {}, ""), access_token: undefined, refresh_token: used.refreshToken }),
       );
     } catch (err) {
       this.log("app", path, null, null, started, "error", err);
@@ -447,8 +456,9 @@ export class WyzeClient {
   }
 
   /** The fields every app host request carries. */
-  private appBody(body: Record<string, unknown> | undefined, accessToken: string): Record<string, unknown> {
+  private appBody(path: string, body: Record<string, unknown> | undefined, accessToken: string): Record<string, unknown> {
     const id = this.identity;
+    const pair = SC_SV_BY_PATH[path] ?? id;
     return {
       ...body,
       app_name: id.appName,
@@ -456,8 +466,8 @@ export class WyzeClient {
       app_version: id.appVersion,
       phone_id: id.phoneId,
       phone_system_type: 1,
-      sc: id.sc,
-      sv: id.sv,
+      sc: pair.sc,
+      sv: pair.sv,
       ts: this.clock(),
       access_token: accessToken,
     };

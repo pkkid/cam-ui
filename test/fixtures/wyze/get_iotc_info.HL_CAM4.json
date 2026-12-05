@@ -1,0 +1,11 @@
+{
+  "endpoint": "POST /app/v2/device/get_iotc_info",
+  "captured": "2026-12-05",
+  "response": {
+    "timestamp": "string",
+    "path": "string",
+    "status": "integer",
+    "error": "string",
+    "requestId": "string"
+  }
+}

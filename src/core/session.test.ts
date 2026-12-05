@@ -56,11 +56,15 @@ function fakeServer() {
   const lists: StreamCamera[][] = [];
   const errors = new Map<CameraId, { code: string; at: string }>();
   const calls: string[] = [];
+  /** Stream calls that reached the server (a stopped one starts again on any of them). */
+  let reached = 0;
   const server: ListStreamServer = {
     setCameras: async (cameras) => {
       lists.push(cameras);
     },
-    status: async () =>
+    stop: async () => void calls.push("stop"),
+    status: async () => (
+      reached++,
       (lists.at(-1) ?? []).map((c): StreamStatus => {
         const e = errors.get(c.id);
         return {
@@ -77,12 +81,13 @@ function fakeServer() {
           since: null,
           lastError: e ? { code: e.code, message: "The stream failed.", at: e.at } : null,
         };
-      }),
+      })
+    ),
     connect: async (camera) => (calls.push(`connect ${camera}`), "v=0"),
     restart: async (camera) => void calls.push(`restart ${camera}`),
     setQuality: async (camera, q) => void calls.push(`quality ${camera} ${q}`),
   };
-  return { server, lists, errors, calls };
+  return { server, lists, errors, calls, reached: () => reached };
 }
 
 describe("createLiveStreams", () => {
@@ -136,6 +141,119 @@ describe("createLiveStreams", () => {
     live.afterExecute("auth.login.verify");
     await live.resync();
     expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A", "wyze:B"]);
+  });
+
+  it("stops the server when the last account signs out, never touches it while signed out, and sends the list again on sign-in", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists, calls, reached } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    expect(calls).toEqual([]);
+
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+    expect(lists.at(-1)).toEqual([]);
+    // The wall polling while signed out starts nothing.
+    const before = reached();
+    expect(await live.status()).toEqual([]);
+    expect(await live.status("wyze:A")).toEqual([]);
+    await expect(live.connect("wyze:A", "v=0")).rejects.toMatchObject({ code: "not_supported" });
+    expect(reached()).toBe(before);
+    expect(calls).toEqual(["stop"]);
+
+    a.state.signedIn = true;
+    live.afterExecute("auth.login.verify");
+    await live.resync();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A"]);
+    expect(reached()).toBeGreaterThan(before);
+    expect((await live.status()).map((s) => s.camera)).toEqual(["wyze:A"]);
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("stops the server on sign-out even when the first list failed to show in status", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists, calls } = fakeServer();
+    const status = server.status;
+    server.status = async () => {
+      throw new Error("The stream server did not answer.");
+    };
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await expect(live.status()).rejects.toThrow();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A"]);
+    server.status = status;
+
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("stops the server even when the empty list cannot be sent", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls } = fakeServer();
+    const setCameras = server.setCameras;
+    server.setCameras = async (cameras) => (cameras.length ? setCameras(cameras) : Promise.reject(new Error("settings unreadable")));
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("a sign-out during the first list's build still stops the server it starts", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, lists, calls } = fakeServer();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const sources = a.backend.sources.bind(a.backend);
+    let building = false;
+    a.backend.sources = async (o) => ((building = true), await gate, sources(o));
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    const first = live.status();
+    await vi.waitFor(() => expect(building).toBe(true));
+    a.state.signedIn = false;
+    const out = live.resync();
+    release();
+    await first;
+    await out;
+    expect(lists[0]?.map((c) => c.id)).toEqual(["wyze:A"]);
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("a sign-out while another account stays signed in resends the shorter list and keeps the server", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const b = fakeBackend([src("other:B", "192.0.2.20")], "other");
+    const { server, lists, calls } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend, b.backend], server, listWaitMs: 50 });
+    await live.status();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["wyze:A", "other:B"]);
+
+    a.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(lists.at(-1)?.map((c) => c.id)).toEqual(["other:B"]);
+    expect(calls).not.toContain("stop");
+
+    b.state.signedIn = false;
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).toEqual(["stop"]);
+  });
+
+  it("does not stop the server while a brand cannot say whether it is signed in", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    a.backend.status = async () => {
+      throw new Error("offline");
+    };
+    live.afterExecute("auth.logout");
+    await live.resync();
+    expect(calls).not.toContain("stop");
   });
 
   it("answers not_supported for a camera with no source, and passes calls through for one with a source", async () => {

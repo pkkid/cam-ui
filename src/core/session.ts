@@ -17,6 +17,11 @@
  * Cameras without a source (no path the app can play yet, such as WebRTC
  * in M3) never reach the server; `camera.list` shows them as unsupported.
  *
+ * When no backend is signed in (the last account signed out) the server is
+ * stopped (`stop`), closing its viewers, and nothing starts it again until
+ * an account signs in and a stream call needs it. A sign-out while another
+ * account stays signed in just resends the shorter list.
+ *
  * `rewriteSource` is for `pnpm dev:fake` and tests only: the fake Wyze's
  * sources become `demo:` clips. Logs never carry a source.
  */
@@ -36,7 +41,11 @@ export const DHCP_HINT = "The camera did not answer at the address its brand rep
 export const RESYNC_COMMANDS: readonly string[] = ["auth.login.start", "auth.login.verify", "auth.logout", "camera.import", "stream.path.set", "stream.quality.set"];
 
 /** A stream server that takes a camera list (the host's `createStreamClient`, wrapped in `keepQuality`). */
-export type ListStreamServer = StreamServer & Required<Pick<StreamServer, "setCameras">>;
+export type ListStreamServer = StreamServer &
+  Required<Pick<StreamServer, "setCameras">> & {
+    /** Stops the server until the next call needs it (the host's stream client). */
+    stop?(): Promise<void>;
+  };
 
 export type LiveStreamsOptions = {
   backends: readonly Backend[];
@@ -72,8 +81,11 @@ function addressOf(url: string): string {
   }
 }
 
-/** `failed`: backends whose sources could not be read; their cameras are as last sent. */
-type Built = { cameras: StreamCamera[]; owner: Map<CameraId, Backend>; failed: Set<Backend> };
+/**
+ * `failed`: backends whose sources could not be read; their cameras are as last sent.
+ * `signedIn`: backends signed in (a failed one may be, so it counts).
+ */
+type Built = { cameras: StreamCamera[]; owner: Map<CameraId, Backend>; failed: Set<Backend>; signedIn: number };
 
 export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const { server } = opts;
@@ -85,6 +97,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   let current: Built | null = null;
   let dirty = true;
   let syncing: Promise<Built> | null = null;
+  /** A list went to the server (which may have started it) since the last stop. */
+  let sent = false;
   /** Failures already acted on: `camera|at`. */
   const handled = new Set<string>();
   /** When each camera was last re-imported after an `auth` failure. */
@@ -101,10 +115,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const cameras: StreamCamera[] = [];
     const owner = new Map<CameraId, Backend>();
     const failed = new Set<Backend>();
+    let signedIn = 0;
     for (const backend of opts.backends) {
       let sources: StreamSource[];
+      let counted = false;
       try {
         if (!(await backend.status()).signedIn) continue;
+        signedIn++;
+        counted = true;
         // Asked once: a failed read retries under the brand's normal cache rules.
         const want = fresh.get(backend);
         fresh.delete(backend);
@@ -114,6 +132,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         // The error could name a host: never log it.
         log(`[cam-ui] ${backend.label} stream sources could not be read`);
         failed.add(backend);
+        // A brand that could not say whether it is signed in may still be.
+        if (!counted) signedIn++;
         for (const c of current?.cameras ?? []) {
           if (current?.owner.get(c.id) !== backend || owner.has(c.id)) continue;
           owner.set(c.id, backend);
@@ -134,7 +154,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       }
     }
     if (failed.size) dirty = true;
-    return { cameras, owner, failed };
+    return { cameras, owner, failed, signedIn };
   };
 
   /** Sends a list and waits until the server's status lists exactly those cameras (stdin can lag a call). */
@@ -156,8 +176,22 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     const run = (async () => {
       dirty = false;
       const built = await build();
-      const changed = !current || JSON.stringify(current.cameras) !== JSON.stringify(built.cameras);
-      if (changed) await send(built);
+      if (built.signedIn === 0 && server.stop) {
+        // The last account signed out: no server until one signs in again. Before any list, nothing ran.
+        if (sent) {
+          // The empty list is tidiness (stop forgets the list anyway): its failure must not skip the stop.
+          await server.setCameras([]).catch(() => {});
+          await server.stop();
+          sent = false;
+        }
+        current = built;
+        return built;
+      }
+      const changed = !current || current.signedIn === 0 || JSON.stringify(current.cameras) !== JSON.stringify(built.cameras);
+      if (changed) {
+        sent = true;
+        await send(built);
+      }
       current = built;
       return built;
     })();
@@ -238,12 +272,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const resync = async (): Promise<void> => {
     dirty = true;
     // Only a server already serving needs the new list now; otherwise the next stream call builds it.
-    if (current) await sync().catch(() => {});
+    if (current || sent || syncing) await sync().catch(() => {});
   };
 
   return {
     status: async (camera) => {
-      await sync();
+      const built = await sync();
+      // Nobody signed in: the server is stopped and nothing here starts it.
+      if (built.signedIn === 0 && server.stop) return [];
       const all = await server.status();
       react(all);
       const out = withHints(all);

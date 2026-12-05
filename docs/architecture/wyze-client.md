@@ -46,13 +46,16 @@ checked against the live API by us yet.
 - `get_object_list` returns every device; the client keeps cameras (by
   product type and model) and maps them to `Camera` in `model.ts`.
 - Each camera's connection details (`p2pId`, `enr`, MAC, model, LAN IP,
-  DTLS flag) come from the same list plus `get_iotc_info` where needed
-  (the list lacks them, or the last answer is over an hour old).
+  DTLS flag) come from the same list, plus `get_iotc_info` and then
+  `get_device_Info` where needed (the list lacks them, or the last answer
+  is over an hour old). The 2026-12-05 capture saw `get_iotc_info` answer a
+  gateway error, so `get_device_Info` is the working fallback.
   They are stored in the `SecretStore`, never in `settings.json`, never
   returned by a command.
 - `camera.import` re-reads them. The engine also runs it when a TUTK
   connect fails with an auth error, once per camera per hour, and then
-  asks `get_iotc_info` for that camera again whatever its age
+  asks for that camera's details again (`get_iotc_info`, then
+  `get_device_Info`) whatever their age
   (`sources({ fresh })`), so the retry never reuses the keys that failed.
 
 ## Controls
