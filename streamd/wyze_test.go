@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
+	"github.com/AlexxIT/go2rtc/pkg/h264"
 	"github.com/AlexxIT/go2rtc/pkg/tutk"
 	"github.com/pion/rtp"
 )
@@ -92,6 +94,8 @@ func TestParseWyzeSource(t *testing.T) {
 		"wyze://192.168.1.20?uid=bad-uid&enr=x&mac=" + testMAC + "&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=a%20b&mac=" + testMAC + "&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=nothex&dtls=true",
+		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=A..........B&dtls=true",
+		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=D0:3F:27:A1:B2&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=" + testMAC + "&model=a/b&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=x&mac=" + testMAC + "&dtls=true&dtls=true",
 		"wyze://192.168.1.20?uid=" + testUID + "&enr=%zz&mac=" + testMAC + "&dtls=true",
@@ -455,5 +459,116 @@ func TestWyzeDroppedWhileDialing(t *testing.T) {
 	}
 	if strings.Contains(h.stderr.String(), `"event":"stream_error"`) {
 		t.Errorf("late dial result logged:\n%s", h.stderr)
+	}
+}
+
+// A bare IDR gets the active producer's SPS and PPS, so a viewer attached
+// before a quality switch never gets the other resolution's; frames that
+// carry their own, and other frames, pass unchanged.
+func TestWithParams(t *testing.T) {
+	sd, err := loadClip(testDemoDir, "front-door", "sd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps := h264.JoinNALU(h264.GetParameterSet(sd.codec.FmtpLine))
+	full := sd.frames[0]
+	var idr []byte
+	for _, nalu := range h264.SplitNALU(full) {
+		if h264.NALUType(nalu) == h264.NALUTypeIFrame {
+			idr = h264.JoinNALU(nalu[4:])
+		}
+	}
+	if len(ps) == 0 || idr == nil {
+		t.Fatal("clip has no parameter sets or IDR")
+	}
+	got := withParams(idr, ps)
+	if types := h264.NALUTypes(got); len(types) != 3 || types[0] != h264.NALUTypeSPS || types[2] != h264.NALUTypeIFrame {
+		t.Errorf("bare IDR became %v", types)
+	}
+	sps, _ := h264.GetParameterSet(sd.codec.FmtpLine)
+	if s := h264.DecodeSPS(got[4 : 4+len(sps)]); s == nil || s.Width() != 640 {
+		t.Errorf("prepended SPS is not the SD one")
+	}
+	if got := withParams(full, ps); !bytes.Equal(got, full) {
+		t.Errorf("keyframe with its own SPS changed")
+	}
+	if p := sd.frames[1]; !bytes.Equal(withParams(p, ps), p) {
+		t.Errorf("P-frame changed")
+	}
+}
+
+// A producer that ends at once leaves the camera failed, never live: the
+// live and failure reports apply in order.
+func TestWyzeReportsInOrder(t *testing.T) {
+	setDialer(t, func(string) (wyzeProducer, error) {
+		c, err := loadClip(testDemoDir, "front-door", "hd")
+		if err != nil {
+			return nil, err
+		}
+		p := &fakeProducer{medias: []*core.Media{{Kind: core.KindVideo, Codecs: []*core.Codec{c.codec}}}, clip: c, stop: make(chan struct{})}
+		p.Stop()
+		return p, nil
+	})
+	h := start(t)
+	h.hello()
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("w%d", i)
+		h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: id, Source: wyzeURL("192.0.2.7")}}})
+		h.waitFor(id, 3*time.Second, func(c CameraStatus) bool { return c.LastError != nil })
+		time.Sleep(20 * time.Millisecond) // a late live report would land here
+		if c := h.camera(id); c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout {
+			t.Fatalf("round %d: %+v", i, c)
+		}
+	}
+}
+
+// Restarts and quality switches while a dial is running never dial the
+// same camera twice at once.
+func TestWyzeDialsDoNotOverlap(t *testing.T) {
+	var mu sync.Mutex
+	var now, peak, calls int
+	setDialer(t, func(string) (wyzeProducer, error) {
+		mu.Lock()
+		now, calls = now+1, calls+1
+		peak = max(peak, now)
+		mu.Unlock()
+		time.Sleep(150 * time.Millisecond)
+		mu.Lock()
+		now--
+		mu.Unlock()
+		return nil, errors.New("discovery timeout")
+	})
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.7"), Quality: "hd"}}})
+	for _, q := range []string{"sd", "hd", "sd"} {
+		if res, _ := h.post("/cameras/w/quality", "application/json", `{"quality":"`+q+`"}`); res.StatusCode != 204 {
+			t.Fatalf("quality: %d", res.StatusCode)
+		}
+	}
+	h.post("/cameras/w/restart", "application/json", "")
+	h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "offline" })
+	mu.Lock()
+	defer mu.Unlock()
+	if peak != 1 || calls == 0 {
+		t.Errorf("peak concurrent dials %d over %d calls", peak, calls)
+	}
+}
+
+// A refused camera resent at another quality stays refused as it was.
+func TestRefusedCameraQualityChange(t *testing.T) {
+	fakeWyze(t, nil)
+	h := start(t)
+	h.hello()
+	nodtls := "wyze://192.0.2.7?uid=" + testUID + "&enr=x&mac=" + testMAC
+	for _, q := range []string{"hd", "sd"} {
+		h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "old", Source: nodtls, Quality: q}, {ID: "bad", Source: "exec:x", Quality: q}}})
+	}
+	h.eventually(func() bool { return strings.Count(h.stderr.String(), `"event":"cameras"`) == 2 })
+	if c := h.camera("old"); c.State != "unsupported" || c.LastError.Code != codeUnsupported {
+		t.Errorf("old: %+v %+v", c, c.LastError)
+	}
+	if c := h.camera("bad"); c.State != "unsupported" || c.LastError.Code != "stream_error" || c.LastError.Message != errSchemeRefused.Error() {
+		t.Errorf("bad: %+v %+v", c, c.LastError)
 	}
 }

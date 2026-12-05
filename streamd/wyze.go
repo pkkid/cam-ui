@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"net"
 	"net/url"
@@ -57,7 +58,7 @@ func errorCode(err error) string {
 
 var (
 	wyzeUID   = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
-	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f][0-9A-Fa-f:.-]{10,22}[0-9A-Fa-f]$`)
+	wyzeMAC   = regexp.MustCompile(`^([0-9A-Fa-f]{12}|([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2})$`)
 	wyzeModel = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 	wyzeENR   = regexp.MustCompile(`^[!-~]{1,256}$`) // printable ASCII, no spaces
 )
@@ -224,81 +225,102 @@ func (s *Server) startWyze(cam *camera) {
 	cam.bytesPerSec.Store(-1)
 	cam.framesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
-	go s.playWyze(cam, cam.wyze.url(cam.cfg.Quality), cam.cfg.Quality, cam.gen, cam.stop, cam.done)
+	prev := cam.dialing
+	cam.dialing = make(chan struct{})
+	go s.playWyze(cam, cam.wyze.url(cam.cfg.Quality), cam.cfg.Quality, cam.gen, prev, cam.dialing, cam.stop, cam.done)
 }
 
-// report applies a player's status change unless the camera was restarted,
-// halted or dropped since. It runs on its own goroutine so a player never
-// waits on s.mu (halt holds it while it waits for the player).
-func (s *Server) report(cam *camera, gen uint64, apply func()) {
+// reporter applies a player's status changes in order, each only if the
+// camera was not restarted, halted or dropped since. It runs on its own
+// goroutine so a player never waits on s.mu (halt holds it while it waits
+// for the player). Close the channel when the player ends.
+func (s *Server) reporter(cam *camera, gen uint64) chan<- func() {
+	ch := make(chan func(), 4) // a player sends at most two
 	go func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if cam.gen == gen && s.cameras[cam.cfg.ID] == cam {
-			apply()
+		for apply := range ch {
+			s.mu.Lock()
+			if cam.gen == gen && s.cameras[cam.cfg.ID] == cam {
+				apply()
+			}
+			s.mu.Unlock()
 		}
 	}()
+	return ch
 }
 
-func (s *Server) wyzeFailed(cam *camera, gen uint64, err error) {
+func (s *Server) wyzeFailed(cam *camera, report chan<- func(), err error) {
 	code := errorCode(err)
 	state := "offline"
 	if code == codeUnsupported {
 		state = "unsupported"
 	}
-	s.report(cam, gen, func() {
+	report <- func() {
 		cam.status.setFailed(state, code, err.Error())
 		s.log.Warn("stream_error", Entry{Camera: cam.cfg.ID, Code: code, Msg: err.Error()})
-	})
+	}
 }
 
 // playWyze connects to the camera, then feeds its H.264 into the camera's
 // receiver until stop closes or the camera stops sending. The dial cannot
 // be cancelled, so a stop during it returns at once and the dial is closed
-// when it ends.
-func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, stop <-chan struct{}, done chan<- struct{}) {
+// when it ends. Dials to one camera never overlap: each waits for the one
+// before (prev) and closes dialing once its connection is handed over or
+// closed.
+func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-chan struct{}, dialing chan<- struct{}, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
+	report := s.reporter(cam, gen)
+	defer close(report)
 	type dialed struct {
 		prod wyzeProducer
 		err  error
 	}
-	ch := make(chan dialed, 1)
+	ch := make(chan dialed) // unbuffered: the player or the dial owns the producer, never both
 	go func() {
+		defer close(dialing)
+		if prev != nil {
+			<-prev // even when stopped, so the next dial waits for the one before
+		}
+		select {
+		case <-stop:
+			return
+		default:
+		}
 		p, err := (*dialWyze.Load())(src)
-		ch <- dialed{p, err}
+		select {
+		case ch <- dialed{p, err}:
+		case <-stop:
+			if p != nil {
+				_ = p.Stop()
+			}
+		}
 	}()
 	var d dialed
 	select {
 	case <-stop:
-		go func() {
-			if d := <-ch; d.prod != nil {
-				_ = d.prod.Stop()
-			}
-		}()
 		return
 	case d = <-ch:
 	}
 	if d.err != nil {
-		s.wyzeFailed(cam, gen, classifyWyze(d.err))
+		s.wyzeFailed(cam, report, classifyWyze(d.err))
 		return
 	}
 	prod := d.prod
 	media, codec := h264Video(prod.GetMedias())
 	if media == nil {
 		_ = prod.Stop()
-		s.wyzeFailed(cam, gen, errWyzeCodec)
+		s.wyzeFailed(cam, report, errWyzeCodec)
 		return
 	}
 	track, err := prod.GetTrack(media, codec)
 	if err != nil {
 		_ = prod.Stop()
-		s.wyzeFailed(cam, gen, errWyzeFailed)
+		s.wyzeFailed(cam, report, errWyzeFailed)
 		return
 	}
-	track.Input = cam.wyzeFeed()
+	track.Input = cam.wyzeFeed(codec)
 
 	width, height := spsSize(codec)
-	s.report(cam, gen, func() {
+	report <- func() {
 		cam.feed.Lock()
 		if cam.recv == nil {
 			cam.recv = core.NewReceiver(&core.Media{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{codec}}, codec)
@@ -307,7 +329,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, stop <-c
 		cam.status.setLive("h264", width, height, 0)
 		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only
 		s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
-	})
+	}
 
 	ended := make(chan error, 1)
 	go func() { ended <- prod.Start() }()
@@ -317,37 +339,50 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, stop <-c
 		<-ended
 	case <-ended:
 		_ = prod.Stop()
-		s.wyzeFailed(cam, gen, errWyzeStopped)
+		s.wyzeFailed(cam, report, errWyzeStopped)
 	}
+}
+
+// withParams puts this producer's SPS and PPS before a keyframe that has
+// none. The camera's receiver keeps the codec of its first player, and
+// go2rtc's WebRTC sender prepends that codec's SPS and PPS to a bare IDR,
+// which after a quality switch would be the other resolution's.
+func withParams(payload, ps []byte) []byte {
+	if len(ps) == 0 || !h264.IsKeyframe(payload) || bytes.IndexByte(h264.NALUTypes(payload), h264.NALUTypeSPS) >= 0 {
+		return payload
+	}
+	return h264.Join(ps, payload)
 }
 
 // wyzeFeed returns the producer track's input: each frame goes into the
 // camera's receiver with its RTP timestamp moved to carry on from the
 // previous player, and the bitrate and frame rate are measured each
 // second. It runs on the producer's goroutine only.
-func (cam *camera) wyzeFeed() func(*core.Packet) {
+func (cam *camera) wyzeFeed(codec *core.Codec) func(*core.Packet) {
+	ps := h264.JoinNALU(h264.GetParameterSet(codec.FmtpLine))
 	var first uint32
 	started := false
 	base := cam.ts
 	window := time.Now()
-	var bytes, frames int64
+	var size, frames int64
 	return func(p *core.Packet) {
 		if !started {
 			first, started = p.Timestamp, true
 		}
 		ts := base + (p.Timestamp - first)
+		payload := withParams(p.Payload, ps)
 		cam.feed.Lock()
 		if cam.recv != nil {
-			cam.recv.WriteRTP(&rtp.Packet{Header: rtp.Header{SequenceNumber: p.SequenceNumber, Timestamp: ts}, Payload: p.Payload})
+			cam.recv.WriteRTP(&rtp.Packet{Header: rtp.Header{SequenceNumber: p.SequenceNumber, Timestamp: ts}, Payload: payload})
 		}
 		cam.feed.Unlock()
 		cam.ts = ts + 90000/20 // the next player starts a frame later
-		bytes += int64(len(p.Payload))
+		size += int64(len(p.Payload))
 		frames++
 		if el := time.Since(window); el >= time.Second {
-			cam.bytesPerSec.Store(int64(float64(bytes) / el.Seconds()))
+			cam.bytesPerSec.Store(int64(float64(size) / el.Seconds()))
 			cam.framesPerSec.Store(int64(float64(frames)/el.Seconds() + 0.5))
-			bytes, frames, window = 0, 0, time.Now()
+			size, frames, window = 0, 0, time.Now()
 		}
 	}
 }

@@ -30,6 +30,9 @@ type camera struct {
 	stop chan struct{} // closes the running player
 	done chan struct{} // closed when that player has returned
 	gen  uint64        // bumped on every halt, so a stale player's report is dropped
+	// dialing is closed when the camera's last Wyze dial has ended, so
+	// dials never overlap. Touched under s.mu.
+	dialing chan struct{}
 
 	// Touched only by the running player; players never overlap.
 	ts           uint32
@@ -75,7 +78,9 @@ func (s *Server) SetCameras(list []CameraConfig) {
 			next[c.ID] = old
 			if old.cfg.Quality != c.Quality {
 				old.cfg.Quality = c.Quality
-				s.restart(old)
+				if old.clip != "" || old.wyze != nil { // a refused source stays refused
+					s.restart(old)
+				}
 			}
 			continue
 		}
