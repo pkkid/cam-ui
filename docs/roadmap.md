@@ -167,7 +167,7 @@ there for every later command test).
 - scope: The wall from [01-wall](mockups/01-wall.html) and wall.md with placeholder pictures in place of video: Auto and fixed layouts (layout math in `layout.ts`), Group and Layout dropdowns in the topbar (view state, per group), the topbar subtitle from live data, tiles with name chip, motion label, hover tools (Mute, Snapshot and Spotlight shown only when the camera has the capability, disabled until M2 and M4; Open goes to the Camera placeholder), stream badge from `stream.status`, the tile menu, drag to swap (`app.cameras.set`), and every camera state from `cameraState.ts`. `PlaceholderVideo` draws the camera's scene from `scenes.ts` with a slow pan so tiles read as live; M2 replaces it with a `<video>`.
 - done when: layout and state mapping tests pass; the Shed camera shows no Snapshot or Spotlight tools; `ui:shot` of the wall (all live, one of each state, a group, 1 + 5 layout) in light and dark, in the PR.
 
-### M1.12 Package build and CI smoke ☐
+### M1.12 Package build and CI smoke ✅ (#22)
 - after: M1.3, M1.4
 - docs: platform/build-and-release.md, testing.md
 - files: electron-builder.yml, .github/workflows/ci.yml, scripts/dist-smoke.mjs, package.json
