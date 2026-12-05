@@ -22,17 +22,26 @@ files:
   - "!**/*.map"
 asar: true
 
-# The stream server binary (cam-ui-streamd, M2) lands in resources/bin/ and
-# ships as <resources>/bin/ (docs/architecture/stream-server.md). Empty
-# until then; the .gitkeep only keeps the folder in git.
+# The stream server binary (cam-ui-streamd) ships as <resources>/bin/
+# (docs/architecture/stream-server.md). `pnpm streamd:all` builds one per
+# target into resources/bin/<os>-<arch>/, and each platform below copies its
+# own: mac-universal (already a fat binary, so the universal merge keeps it
+# as is), win-x64 or win-arm64, linux-x64 or linux-arm64. A missing folder
+# means streamd:all was not run, and dist:smoke fails on the missing binary.
+#
+# Demo mode streams the looping demo clips (test/fixtures/demo/*.h264, about
+# 11 MB), so every package carries them as <resources>/demo/. This top-level
+# list is merged with each platform's own extraResources.
 extraResources:
-  - from: resources/bin
-    to: bin
+  - from: test/fixtures/demo
+    to: demo
     filter:
-      - "**/*"
-      - "!.gitkeep"
+      - "*.h264"
 
 mac:
+  extraResources:
+    - from: resources/bin/mac-universal
+      to: bin
   category: public.app-category.utilities
   target:
     - target: dmg
@@ -53,6 +62,9 @@ dmg:
   artifactName: Cam-UI-${version}-${arch}.${ext}
 
 win:
+  extraResources:
+    - from: resources/bin/win-${arch}
+      to: bin
   target:
     - target: nsis
       arch: [x64, arm64]
@@ -67,6 +79,9 @@ nsis:
   allowToChangeInstallationDirectory: true
 
 linux:
+  extraResources:
+    - from: resources/bin/linux-${arch}
+      to: bin
   executableName: cam-ui
   category: Video
   synopsis: Every Wyze camera on one screen
