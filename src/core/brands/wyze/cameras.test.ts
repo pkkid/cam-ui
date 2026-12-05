@@ -11,7 +11,7 @@ import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/
 import type { BrandSecrets } from "../../backend";
 import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backend";
 import { createEngine, memorySettings } from "../../engine";
-import { cameraId, isOpaqueId, legacyCameraId, listCameras, toCamera, type WyzeConnection } from "./cameras";
+import { cameraId, idKeyOf, isOpaqueId, legacyCameraId, listCameras, toCamera, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { listSources } from "./sources";
 
@@ -183,6 +183,28 @@ describe("Wyze camera ids", () => {
     for (const m of macs()) expect(text).not.toContain(m);
   });
 
+  it("make one key when two first reads run at once", async () => {
+    const { secrets, ctx } = await signedIn();
+    delete secrets.data?.idKey;
+    const [a, b] = await Promise.all([idKeyOf(ctx), idKeyOf(ctx)]);
+    expect(a).toBe(b);
+    expect(secrets.data?.idKey).toBe(a);
+    expect((await listCameras(ctx)).map((c) => c.id)).toContain(cameraId("02AA00000001", a));
+  });
+
+  it("move stored connection details to the new ids, and a source read on M3 ids reads the list first", async () => {
+    const { secrets } = await signedIn();
+    const porch = "02AA00000001";
+    secrets.data = { ...secrets.data, cameras: { [legacyCameraId(porch)]: { mac: porch, model: "WYZE_CAKP2JFUS", ip: "192.0.2.11", p2pId: "OLDP2P", enr: "OLDENR", dtls: true } } };
+    const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
+    const before = wyze.count(PATHS.objectList);
+    const sources = await backend.sources();
+    expect(wyze.count(PATHS.objectList) - before).toBe(1);
+    expect(sources.length).toBeGreaterThan(0);
+    expect(sources.every((s) => isOpaqueId(s.camera))).toBe(true);
+    expect(Object.keys(secrets.data?.cameras as object).every(isOpaqueId)).toBe(true);
+  });
+
   it("keep their key across a sign-out, so a new sign-in lists the same ids", async () => {
     const { secrets } = await signedIn();
     const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
@@ -203,16 +225,14 @@ describe("Wyze camera ids", () => {
     secrets.data = { ...secrets.data, cameras: { [legacyCameraId(porch)]: { mac: porch, model: "WYZE_CAKP2JFUS", ip: "192.0.2.11", p2pId: "OLDP2P", enr: "OLDENR", dtls: true, iotcAt: now } } };
     const backend = createWyzeBackend({ secrets, settings, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });
 
-    // The first source read after the upgrade sees the old ids and reads the list, which moves them.
-    const sources = await backend.sources();
-    expect(sources.map((s) => s.camera).every(isOpaqueId)).toBe(true);
-    expect(Object.keys(secrets.data?.cameras as object).every(isOpaqueId)).toBe(true);
-    expect((await settings.get()).cameras).toEqual({ [idOf(porch)]: prefs, [idOf(hallway)]: { order: 1 }, "demo:cam1": { order: 0 } });
-
-    // The camera list through the engine shows the moved name, group and order on the new id.
+    // The first camera list after the upgrade already shows the moved name, group and order on the new id.
     const engine = createEngine({ backends: [{ ...backend, status: async () => ({ ...(await backend.status()), signedIn: true }) }], settings });
-    const list = await engine.execute<{ id: string; displayName: string; group: string | null; order: number | null }[]>("camera.list");
-    expect(list.ok && list.result.find((c) => c.id === idOf(porch))).toMatchObject({ displayName: "Steps", group: "Outside", order: 2 });
+    const list = await engine.execute<{ id: string; displayName: string; group: string | null; order: number | null }[]>("camera.list", { group: "outside" });
+    expect(list.ok && list.result.map((c) => c.id)).toEqual([idOf(porch)]);
+    expect(list.ok && list.result[0]).toMatchObject({ displayName: "Steps", group: "Outside", order: 2 });
+    expect((await settings.get()).cameras).toEqual({ [idOf(porch)]: prefs, [idOf(hallway)]: { order: 1 }, "demo:cam1": { order: 0 } });
+    expect(Object.keys(secrets.data?.cameras as object).every(isOpaqueId)).toBe(true);
+    expect((secrets.data?.cameras as Record<string, WyzeConnection>)[idOf(porch)]?.p2pId).toBe(DEVICES[0]?.device_params.p2p_id);
 
     // Once: a later change under the new id is not overwritten by another list.
     await settings.update({ cameras: { ...(await settings.get()).cameras, [idOf(porch)]: { ...prefs, quality: "hd" } } });

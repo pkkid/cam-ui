@@ -279,6 +279,20 @@ describe("createLiveStreams", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/wyze:\/\//);
   });
 
+  it("applies prefs a brand moved to new camera ids while reading its sources, on the first list", async () => {
+    const a = fakeBackend([src("wyze:new", "192.0.2.10")]);
+    const { server, lists } = fakeServer();
+    const settings = memorySettings({ cameras: { "wyze:OLD": { quality: "sd", path: "webrtc" } } });
+    const sources = a.backend.sources;
+    a.backend.sources = async (opts) => {
+      await settings.update({ cameras: { "wyze:new": { quality: "sd", path: "webrtc" } } });
+      return sources(opts);
+    };
+    const live = createLiveStreams({ backends: [a.backend], server, settings: () => settings.get(), listWaitMs: 50 });
+    await live.status();
+    expect(lists[0]?.[0]).toMatchObject({ id: "wyze:new", quality: "sd", path: "webrtc" });
+  });
+
   it("keeps a brand's cameras when its sources fail to read, and reads again on the next call", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
     const { server, lists, errors } = fakeServer();

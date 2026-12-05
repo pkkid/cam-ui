@@ -164,14 +164,16 @@ export const commands: AnyCommand[] = [
     topic: "cameras",
     poll: POLL.cameras,
     run: async (ctx, p): Promise<CameraView[]> => {
+      // Cameras and streams first: listing them may move saved prefs to new camera ids.
+      const cameras = await ctx.cameras();
+      const streams = await streamsById(ctx);
       const settings = await ctx.settings.get();
       let group: string | null = null;
       if (p.group !== undefined) {
         group = settings.groups.find((g) => g.toLowerCase() === p.group?.toLowerCase()) ?? null;
         if (!group) throw new CommandError("bad_params", `No group named "${p.group}".`);
       }
-      const streams = await streamsById(ctx);
-      const views = (await ctx.cameras()).map((c) => cameraView(c, settings, streams.get(c.id)));
+      const views = cameras.map((c) => cameraView(c, settings, streams.get(c.id)));
       return views.filter((v) => group === null || v.group === group).sort(byWallOrder);
     },
   }),

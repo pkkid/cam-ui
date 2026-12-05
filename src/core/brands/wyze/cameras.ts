@@ -76,13 +76,24 @@ export function legacyCameraId(mac: string): M.CameraId {
 /** True for an id made by `cameraId`. */
 export const isOpaqueId = (id: string): boolean => /^wyze:[0-9a-f]{10}$/.test(id);
 
-/** The install's id key from the stored section, made and saved the first time. */
+/** First reads in flight per context, so two lists at once never make two keys. */
+const making = new WeakMap<WyzeContext, Promise<string>>();
+
+/** The install's id key from the stored section, made and saved the first time (single-flight). */
 export async function idKeyOf(ctx: WyzeContext): Promise<string> {
   const stored = await ctx.load();
   if (stored.idKey) return stored.idKey;
-  const idKey = randomBytes(32).toString("hex");
-  await ctx.save({ idKey });
-  return idKey;
+  let made = making.get(ctx);
+  if (!made) {
+    const idKey = randomBytes(32).toString("hex");
+    made = ctx.save({ idKey }).then(() => idKey);
+    making.set(ctx, made);
+    made.then(
+      () => making.delete(ctx),
+      () => making.delete(ctx),
+    );
+  }
+  return made;
 }
 
 /** One listed device to a Camera, or null when it is not a camera. */
