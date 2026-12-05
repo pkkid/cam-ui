@@ -10,7 +10,8 @@ home, and the pictures themselves.
 | --- | --- |
 | Wyze access and refresh tokens | Full control of the Wyze account and every device on it |
 | Key ID and API Key | Lets anyone with the password sign in as a third-party client |
-| Camera connection keys (`p2pId`, `enr`, MAC) | Open a live video and audio stream from the camera, without the account |
+| Camera connection keys (`p2pId`, `enr`, MAC) | Open a live video and audio stream from the camera, without the account. Camera ids never carry them: Wyze ids are a keyed hash of the MAC ([data-model.md](data-model.md#ids)) |
+| Camera id key (Wyze `idKey`) | Turns a MAC back into its camera id. Kept in the brand's secrets section, never returned; the one value kept across sign-out |
 | Video, snapshots, clips | Pictures of the inside and outside of a home |
 | The password | Only in memory during sign-in, never stored |
 
@@ -118,7 +119,7 @@ Shown in Settings, Command line and agents.
 
 ## Logging
 
-Logs carry camera ids and model names, never tokens, keys, `enr`, IPs from
+Logs carry camera ids (opaque, never a MAC) and model names, never tokens, keys, `enr`, MACs, IPs from
 the real network in shared output, or URLs with signatures. The stream
 server's stderr is filtered the same way before it reaches the dev tools
 panel.

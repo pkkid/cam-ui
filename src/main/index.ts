@@ -172,7 +172,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
     streams = streamd.demoStreams(demo, () => settings.get());
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
-    backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand), ...(fakeOrigin ? { fakeOrigin } : {}) }));
+    backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand), settings, ...(fakeOrigin ? { fakeOrigin } : {}) }));
     const live = streamd.liveStreams(backends, { settings: () => settings.get(), fakeSources: fakeOrigin !== null });
     streams = live;
     afterExecute = live.afterExecute;

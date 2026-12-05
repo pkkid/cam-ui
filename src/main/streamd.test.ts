@@ -203,8 +203,8 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     await wyze?.close();
   });
 
-  const memory = (): BrandSecrets => {
-    let data: Record<string, unknown> | null = null;
+  const memory = (initial: Record<string, unknown> | null = null): BrandSecrets => {
+    let data = initial;
     return {
       load: async () => data,
       save: async (d) => ((data = structuredClone(d)), "keychain"),
@@ -216,6 +216,7 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
   };
 
   /** The live engine as src/main/index.ts builds it, on the fake Wyze and the fake stream server. */
+  const ID_KEY = "00".repeat(32);
   const liveEngine = async (opts: { fakeSources?: boolean; clips?: string } = {}) => {
     wyze = await startFakeWyze();
     const log = vi.fn();
@@ -226,7 +227,9 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
       client: { args: [FAKE_STREAMD, "--mode", "normal"], backoffMs: () => 20 },
     });
     hosts.push(host);
-    const backends = createBrandBackends(() => ({ secrets: memory(), fakeOrigin: wyze.origin }));
+    // An invented id key, so the expected camera ids are known.
+    const secrets = memory({ idKey: ID_KEY });
+    const backends = createBrandBackends(() => ({ secrets, fakeOrigin: wyze.origin }));
     const settings = memorySettings();
     const live = host.liveStreams(backends, { settings: () => settings.get(), ...(opts.fakeSources ? { fakeSources: true } : {}) });
     const engine = createEngine({ backends, streams: live, settings, onExecuted: async (r) => live.afterExecute(r.id) });
@@ -234,7 +237,7 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     return { host, engine, live, log, signIn };
   };
 
-  const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
+  const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac, ID_KEY));
 
   it("sends every supported camera's source on stdin only, after sign-in, and never anywhere else", async () => {
     const { host, engine, log, signIn } = await liveEngine();
@@ -251,10 +254,13 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     expect(JSON.stringify(status)).not.toMatch(/wyze:\/\/|enr=/);
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/wyze:\/\/|enr=/);
     // The WebRTC-only camera never reaches the server and lists as unsupported.
-    const webrtc = EXPECTATIONS.filter((e) => e.camera && !e.supported).map((e) => cameraId(e.mac));
+    const webrtc = EXPECTATIONS.filter((e) => e.camera && !e.supported).map((e) => cameraId(e.mac, ID_KEY));
     expect(webrtc.length).toBeGreaterThan(0);
     const list = await engine.execute<{ id: string; state: string }[]>("camera.list");
     for (const id of webrtc) expect(list.ok && list.result.find((c) => c.id === id)?.state).toBe("unsupported");
+    // Camera ids are opaque: no MAC in results, the ids streamd holds, or the log.
+    const text = JSON.stringify([status, list, s.cameras, log.mock.calls]);
+    for (const e of EXPECTATIONS) expect(text).not.toContain(e.mac);
   });
 
   it("resends the list after an import, stops the server on the last sign-out and starts a new one on the next sign-in", async () => {
@@ -269,7 +275,7 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     const device = wyze.devicesOf(PLAIN.email).find((d) => d.mac === gone.mac)!;
     device.product_model = "GW_BE1";
     expect((await engine.execute("camera.import")).ok).toBe(true);
-    await vi.waitFor(async () => expect((await seen(ep)).cameras).not.toContain(cameraId(gone.mac)));
+    await vi.waitFor(async () => expect((await seen(ep)).cameras).not.toContain(cameraId(gone.mac, ID_KEY)));
     expect((await seen(ep)).cameras.length).toBe(supported.length - 1);
 
     const client = host.clients[0]!;

@@ -311,7 +311,8 @@ describe("through engine.execute", () => {
 
     const out = await runOk<BrandStatus>("auth.logout", { brand: "wyze" }, engine);
     expect(out).toMatchObject({ brand: "wyze", signedIn: false });
-    expect(s.data).toBeNull();
+    // Only the camera id key stays, so ids and their settings survive a sign-out.
+    expect(s.data).toEqual({ idKey: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(await runOk("camera.list", {}, engine)).toEqual([]);
   });
 

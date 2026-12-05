@@ -279,6 +279,20 @@ describe("createLiveStreams", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/wyze:\/\//);
   });
 
+  it("applies prefs a brand moved to new camera ids while reading its sources, on the first list", async () => {
+    const a = fakeBackend([src("wyze:new", "192.0.2.10")]);
+    const { server, lists } = fakeServer();
+    const settings = memorySettings({ cameras: { "wyze:OLD": { quality: "sd", path: "webrtc" } } });
+    const sources = a.backend.sources;
+    a.backend.sources = async (opts) => {
+      await settings.update({ cameras: { "wyze:new": { quality: "sd", path: "webrtc" } } });
+      return sources(opts);
+    };
+    const live = createLiveStreams({ backends: [a.backend], server, settings: () => settings.get(), listWaitMs: 50 });
+    await live.status();
+    expect(lists[0]?.[0]).toMatchObject({ id: "wyze:new", quality: "sd", path: "webrtc" });
+  });
+
   it("keeps a brand's cameras when its sources fail to read, and reads again on the next call", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
     const { server, lists, errors } = fakeServer();
@@ -383,8 +397,8 @@ describe("createLiveStreams", () => {
         body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
         apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
       });
-      secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
-      const nursery = cameraId("02AA00000007");
+      secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token }, idKey: "00".repeat(32) };
+      const nursery = cameraId("02AA00000007", "00".repeat(32));
       await createWyzeBackend({ secrets, hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] }).sources();
       // Keys cached inside the hour that the camera no longer takes.
       const stored = secrets.data?.cameras as Record<string, Record<string, unknown>>;

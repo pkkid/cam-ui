@@ -111,7 +111,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const work = new Set<Promise<void>>();
 
   const build = async (): Promise<Built> => {
-    const prefs = opts.settings ? (await opts.settings()).cameras : {};
+    const readPrefs = async () => (opts.settings ? (await opts.settings()).cameras : {});
+    let prefs = await readPrefs();
     const cameras: StreamCamera[] = [];
     const owner = new Map<CameraId, Backend>();
     const failed = new Set<Backend>();
@@ -127,6 +128,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         const want = fresh.get(backend);
         fresh.delete(backend);
         sources = await (want ? backend.sources({ fresh: [...want] }) : backend.sources());
+        // Read again: a brand may have moved saved prefs to new camera ids while reading its sources.
+        prefs = await readPrefs();
       } catch {
         // One brand failing leaves the others streaming, and its own cameras as last sent; the next call tries again.
         // The error could name a host: never log it.
