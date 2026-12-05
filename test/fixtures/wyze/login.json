@@ -1,0 +1,13 @@
+{
+  "endpoint": "POST /api/user/login",
+  "captured": "2026-12-05",
+  "response": {
+    "access_token": "string",
+    "refresh_token": "string",
+    "user_id": "string:hex",
+    "mfa_options": "null",
+    "mfa_details": "null",
+    "sms_session_id": "null",
+    "email_session_id": "null"
+  }
+}
