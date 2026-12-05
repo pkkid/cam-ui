@@ -107,6 +107,28 @@ describe("Wyze sources", () => {
     expect(wyze.count(PATHS.iotcInfo)).toBe(2);
   });
 
+  it("keeps every other source when Wyze refuses one camera's details, and does not ask again within the hour", async () => {
+    const { ctx, secrets } = await signedIn();
+    // The fake answers DeviceNotFound for get_iotc_info on a device it does not type as a camera.
+    const nursery = wyze.devicesOf(PLAIN.email).find((d) => d.mac === "02AA00000007");
+    if (nursery) nursery.product_type = "Doorbell";
+    const sources = await listSources(ctx);
+    const supported = EXPECTATIONS.filter((e) => e.supported).map((e) => cameraId(e.mac));
+    expect(sources.map((s) => s.camera).sort()).toEqual(supported.filter((id) => id !== cameraId("02AA00000007")).sort());
+    expect((secrets.data?.cameras as Record<string, { iotcAt?: number; enr: string | null }>)[cameraId("02AA00000007")]).toMatchObject({ iotcAt: now, enr: null });
+    await listSources(ctx);
+    expect(wyze.count(PATHS.iotcInfo)).toBe(1);
+  });
+
+  it("ends the read on a network failure, storing nothing new", async () => {
+    const { ctx, secrets } = await signedIn();
+    const { listCameras } = await import("./cameras");
+    await listCameras(ctx);
+    wyze.failNext({ kind: "drop", path: PATHS.iotcInfo, times: 3 });
+    await expect(listSources(ctx)).rejects.toMatchObject({ code: expect.any(String) });
+    expect((secrets.data?.cameras as Record<string, { iotcAt?: number }>)[cameraId("02AA00000007")]?.iotcAt).toBeUndefined();
+  });
+
   it("goes through the backend, and needs a session", async () => {
     const { secrets } = await signedIn();
     const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0] });

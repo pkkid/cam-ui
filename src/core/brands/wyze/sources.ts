@@ -10,6 +10,7 @@
  * stream server client uses these. See docs/architecture/stream-server.md.
  */
 
+import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
 import { IOTC_INFO_PATH, listCameras, storedConnections, type WyzeConnection } from "./cameras";
@@ -42,15 +43,22 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
   });
   if (stale.length === 0) return connections;
   const client = await ctx.client();
-  const next = { ...connections };
+  const filled: Record<M.CameraId, WyzeConnection> = {};
   for (const [id, c] of stale) {
-    const data = await client.app<{ params?: Record<string, unknown> }>({
-      path: IOTC_INFO_PATH,
-      body: { device_mac: c.mac, device_model: c.model },
-      effect: "query",
-    });
-    const p = data?.params ?? {};
-    next[id] = {
+    let p: Record<string, unknown> = {};
+    try {
+      const data = await client.app<{ params?: Record<string, unknown> }>({
+        path: IOTC_INFO_PATH,
+        body: { device_mac: c.mac, device_model: c.model },
+        effect: "query",
+      });
+      p = data?.params ?? {};
+    } catch (err) {
+      // Wyze refusing one camera (unknown device, bad parameter) leaves that camera with its old details until the next hour.
+      // Anything else (no session, rate limit, network) ends the read.
+      if (!(err instanceof BackendError && err.code === "brand_error")) throw err;
+    }
+    filled[id] = {
       ...c,
       p2pId: str(p.p2p_id) ?? c.p2pId,
       enr: str(p.enr) ?? c.enr,
@@ -59,6 +67,10 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
       iotcAt: now,
     };
   }
+  // Merge into what is stored now: a camera list read meanwhile wins for every camera but these.
+  const latest = await storedConnections(ctx);
+  const next = { ...latest };
+  for (const [id, c] of Object.entries(filled)) if (latest[id]?.mac === c.mac) next[id] = { ...latest[id], ...c, ip: latest[id]?.ip ?? c.ip };
   await ctx.save({ cameras: next });
   return next;
 }

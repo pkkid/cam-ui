@@ -60,17 +60,18 @@ export type ImportedCamera = {
   brand: BrandId;
   name: string;
   ready: boolean;
-  /** "Ready, local" or "Not supported". */
+  /** "Ready, local", "Missing connection details" (a supported camera without a source yet) or "Not supported". */
   status: string;
 };
 
-export type ImportResult = { cameras: ImportedCamera[]; message: string };
+/** `errors`: brands that failed while importing every brand; the others still report. */
+export type ImportResult = { cameras: ImportedCamera[]; errors: { brand: BrandId; code: string; message: string }[]; message: string };
 
 function importSummary(cameras: ImportedCamera[]): string {
   if (cameras.length === 0) return "No cameras found.";
   const ready = cameras.filter((c) => c.ready).length;
   const unsupported = cameras.length - ready;
-  const parts = [`${ready} ready`, ...(unsupported ? [`${unsupported} not supported`] : [])];
+  const parts = [`${ready} ready`, ...(unsupported ? [`${unsupported} not ready`] : [])];
   return `Imported ${cameras.length} camera${cameras.length === 1 ? "" : "s"}: ${parts.join(", ")}.`;
 }
 
@@ -133,21 +134,31 @@ export const commands: AnyCommand[] = [
     run: async (ctx, p): Promise<ImportResult> => {
       const backends = p.brand === undefined ? ctx.backends : [ctx.backend(p.brand)];
       const out: ImportedCamera[] = [];
+      const errors: ImportResult["errors"] = [];
       for (const backend of backends) {
-        const status = await backend.status();
-        if (!status.signedIn) {
-          if (p.brand !== undefined) throw new CommandError("not_signed_in", `Not signed in to ${backend.label}.`, { brand: backend.brand });
-          continue;
-        }
-        const cameras = await backend.cameras();
-        const ready = new Set((await backend.sources()).map((s) => s.camera));
-        for (const c of cameras) {
-          const ok = ready.has(c.id);
-          out.push({ camera: c.id, brand: c.brand, name: c.name, ready: ok, status: ok ? "Ready, local" : "Not supported" });
+        try {
+          const status = await backend.status();
+          if (!status.signedIn) {
+            if (p.brand !== undefined) throw new CommandError("not_signed_in", `Not signed in to ${backend.label}.`, { brand: backend.brand });
+            continue;
+          }
+          const cameras = await backend.cameras();
+          const ready = new Set((await backend.sources()).map((s) => s.camera));
+          for (const c of cameras) {
+            const ok = ready.has(c.id);
+            const status = ok ? "Ready, local" : c.path.preferred !== null ? "Missing connection details" : "Not supported";
+            out.push({ camera: c.id, brand: c.brand, name: c.name, ready: ok, status });
+          }
+        } catch (err) {
+          // One brand asked for by name fails the command; across every brand, the others still report.
+          if (p.brand !== undefined) throw err;
+          const e = err as { code?: unknown; message?: unknown };
+          errors.push({ brand: backend.brand, code: typeof e.code === "string" ? e.code : "brand_error", message: `${backend.label} cameras could not be read.` });
         }
       }
       out.sort((a, b) => a.name.localeCompare(b.name) || a.camera.localeCompare(b.camera));
-      return { cameras: out, message: importSummary(out) };
+      const message = importSummary(out) + errors.map((e) => ` ${e.message}`).join("");
+      return { cameras: out, errors, message };
     },
   }),
 ];

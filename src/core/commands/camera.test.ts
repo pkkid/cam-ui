@@ -130,8 +130,19 @@ describe("camera.import", () => {
     expect((await runErr("camera.import", { brand: "nope" })).code).toBe("bad_params");
     expect((await runErr("camera.import", { extra: 1 })).code).toBe("bad_params");
     const signedOut = demoEngine({ backend: createDemoBackend({ scenario: "signed_out" }) });
-    expect(await runOk<ImportResult>("camera.import", {}, signedOut)).toEqual({ cameras: [], message: "No cameras found." });
+    expect(await runOk<ImportResult>("camera.import", {}, signedOut)).toEqual({ cameras: [], errors: [], message: "No cameras found." });
     expect((await runErr("camera.import", { brand: "demo" }, signedOut)).code).toBe("not_signed_in");
+  });
+
+  it("reports the brands that still answer when one fails", async () => {
+    const demo = createDemoBackend();
+    const broken: Backend = { ...createDemoBackend(), brand: "broken", label: "Broken", cameras: async () => Promise.reject(new Error("boom")) };
+    const engine = createEngine({ backends: [demo, broken], settings: memorySettings() });
+    const res = await runOk<ImportResult>("camera.import", {}, engine);
+    expect(res.cameras).toHaveLength(7);
+    expect(res.errors).toEqual([{ brand: "broken", code: "brand_error", message: "Broken cameras could not be read." }]);
+    expect(res.message).toBe("Imported 7 cameras: 7 ready. Broken cameras could not be read.");
+    expect((await runErr("camera.import", { brand: "broken" }, engine)).code).toBe("brand_error");
   });
 
   it("is a write on the account that needs no confirm", async () => {
@@ -183,7 +194,8 @@ describe("camera.import", () => {
         const row = res.cameras.find((c) => c.camera === cameraId(e.mac));
         expect(row, e.mac).toMatchObject({ brand: "wyze", ready: e.supported, status: e.supported ? "Ready, local" : "Not supported" });
       }
-      expect(res.message).toBe(`Imported ${cams.length} cameras: ${cams.length - 1} ready, 1 not supported.`);
+      expect(res.message).toBe(`Imported ${cams.length} cameras: ${cams.length - 1} ready, 1 not ready.`);
+      expect(res.errors).toEqual([]);
       const stored = JSON.stringify(secrets.data?.cameras);
       for (const d of DEVICES.filter((x) => x.product_type === "Camera" && x.product_model !== "GW_BE1")) expect(stored).toContain(iotcInfo(d).enr);
     });
@@ -198,6 +210,11 @@ describe("camera.import", () => {
         await runOk("camera.get", { camera: "Nursery" }, engine),
         await runOk("camera.get", { camera: "Gate" }, engine),
       ];
+      // A supported camera Wyze gives no details for is not ready, not unsupported.
+      const nursery = wyze.devicesOf(PLAIN.email).find((d) => d.mac === "02AA00000007");
+      if (nursery) nursery.product_type = "Doorbell";
+      const again = await runOk<ImportResult>("camera.import", {}, createEngine({ backends: [(await wyzeEngine()).backend], settings: memorySettings() }));
+      expect(again.cameras.find((c) => c.name === "Nursery")).toMatchObject({ ready: false, status: "Missing connection details" });
       const tokens = Object.values((secrets.data?.tokens ?? {}) as Record<string, string>);
       expect(tokens.length).toBe(2);
       for (const r of results) {
