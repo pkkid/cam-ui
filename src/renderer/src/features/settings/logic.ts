@@ -2,12 +2,14 @@
  * Settings' pure logic, kept apart from the components so node tests can
  * import it (the components pull in the theme store, which needs a window):
  * section ids, the summary lines under each section title, the wall view
- * prefs parser, the wall order writes and the Edit groups plan.
+ * prefs parser, the wall order writes, the Edit groups plan and the
+ * Camera accounts rows and sign-in steps.
  * Imports are relative (no `~`), as Mesh UI's tested renderer logic.
  */
 import type { AuditList, AuditListEntry } from "../../../../core/audit";
+import type { ExecuteError } from "../../../../core/errors";
 import { nameList } from "../../../../core/format";
-import type { AccessLevel, AccountSummary, AppInfo, CameraView, Quality } from "../../../../core/model";
+import type { AccessLevel, AccountSummary, AppInfo, AuthStatus, CameraView, Quality, SessionStorageKind, SetupView, VerificationMethod } from "../../../../core/model";
 
 // ---------------------------------------------------------------------------
 // Page
@@ -215,4 +217,234 @@ const OS_NAME: Record<string, string> = { darwin: "macOS", win32: "Windows", lin
 /** "Electron 45.3.1 · Linux x64 · demo cameras". */
 export function platformLine(info: AppInfo): string {
   return [info.electron ? `Electron ${info.electron}` : null, `${OS_NAME[info.os] ?? info.os} ${info.arch}`, info.demo ? "demo cameras" : null].filter(Boolean).join(" · ");
+}
+
+// ---------------------------------------------------------------------------
+// Camera accounts and sign-in (docs/ux/pages/settings.md, Camera accounts; docs/ux/pages/sign-in.md)
+
+/** One brand's row in Camera accounts: `account.get` joined with its `auth.status` entry. */
+export type AccountRow = {
+  brand: string;
+  label: string;
+  signedIn: boolean;
+  /** Waiting for a sign-in code. */
+  pending: boolean;
+  email: string | null;
+  name: string | null;
+  plan: string | null;
+  cameras: number;
+  keyIdLast4: string | null;
+  since: string | null;
+  storage: SessionStorageKind | null;
+  setup: SetupView;
+};
+
+/** Every registered brand, in `account.get` order, with its sign-in state from `auth.status`. */
+export function accountRows(accounts: ReadonlyArray<AccountSummary>, auth: AuthStatus | undefined): AccountRow[] {
+  const status = new Map((auth?.brands ?? []).map((s) => [s.brand, s]));
+  return accounts.map((a) => {
+    const s = status.get(a.brand);
+    return {
+      brand: a.brand,
+      label: a.label,
+      signedIn: a.signedIn,
+      pending: s?.pending ?? false,
+      email: a.email,
+      name: a.name,
+      plan: a.plan,
+      cameras: a.cameras,
+      keyIdLast4: s?.keyIdLast4 ?? null,
+      since: s?.since ?? null,
+      storage: s?.storage ?? null,
+      setup: a.setup,
+    };
+  });
+}
+
+/** The section's summary: "Wyze signed in · 7 cameras", "Not signed in to Wyze", or "No camera brand is set up". */
+export function accountsSummary(rows: ReadonlyArray<AccountRow>): string {
+  if (rows.length === 0) return "No camera brand is set up";
+  const signedIn = rows.filter((r) => r.signedIn);
+  if (signedIn.length === 0) return `Not signed in to ${nameList(rows.map((r) => r.label))}`;
+  const cameras = signedIn.reduce((n, r) => n + r.cameras, 0);
+  return `${nameList(signedIn.map((r) => r.label))} signed in · ${cameras} ${cameras === 1 ? "camera" : "cameras"}`;
+}
+
+/** "Dec 5, 2026": when a session started, for the "Signed in since" line. */
+export function sinceText(iso: string | null, timeZone?: string): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone });
+}
+
+/** The Sign out… confirm: a reversible write, asked about because the camera keys go with the session. */
+export function signOutAsk(label: string): { title: string; message: string; confirmLabel: string } {
+  return {
+    title: `Sign out of ${label}?`,
+    message: `Your ${label} session and camera keys are forgotten on this computer, and its cameras leave the wall. Sign in again to bring them back.`,
+    confirmLabel: "Sign out",
+  };
+}
+
+/** The memory-only notice: shown in the dialog and on the account row when there is no OS keychain. */
+export const MEMORY_ONLY = "No keychain found. You will sign in again next time Cam UI starts.";
+
+// Sign-in steps ------------------------------------------------------------
+
+/** One field of a brand's sign-in, as `account.get` shows it. */
+export type SetupField = SetupView["fields"][number];
+
+/**
+ * Fields that make up an API key, asked on a step of their own with its own
+ * explanation (sign-in.md, step 2). Chosen by the setup's field names, so any
+ * brand whose sign-in takes a key id and key gets the same two steps; every
+ * other brand gets one form with all its fields.
+ */
+export const KEY_FIELDS = ["keyId", "apiKey"] as const;
+
+/** Where a person makes a Wyze API key (sign-in.md, step 2). */
+export const KEY_CONSOLE_URL = "https://developer-api-console.wyze.com";
+
+/** The form steps a brand's sign-in has before the code: [account fields, key fields], or one step with every field. */
+export function formSteps(setup: SetupView): SetupField[][] {
+  if (setup.kind !== "account") return [];
+  const isKey = (f: SetupField) => (KEY_FIELDS as readonly string[]).includes(f.name);
+  const keys = setup.fields.filter(isKey);
+  const rest = setup.fields.filter((f) => !isKey(f));
+  return keys.length === KEY_FIELDS.length && rest.length > 0 ? [rest, keys] : [setup.fields];
+}
+
+/** Whether a brand can be signed in to from Settings (it has an account to sign in to). */
+export const canSignIn = (setup: SetupView): boolean => setup.kind === "account" && setup.fields.length > 0;
+
+/** Where the dialog is. `form` is the index into formSteps; `code` waits for auth.login.verify; `cameras` shows camera.import. */
+export type SignInStep = { kind: "form"; index: number } | { kind: "code" } | { kind: "cameras" };
+
+/** The code step's lead: where the code comes from, from what the brand offered. */
+export function codeLead(label: string, offered: ReadonlyArray<VerificationMethod>, hint: string | null): string {
+  const where = offered.includes("totp")
+    ? "from your authenticator app"
+    : offered.includes("sms")
+      ? hint
+        ? `sent to ${hint}`
+        : "sent to your phone"
+      : offered.includes("email")
+        ? hint
+          ? `sent to ${hint}`
+          : "sent to your email"
+        : hint
+          ? `sent to ${hint}`
+          : "from your authenticator app or the message it sent";
+  return `Your ${label} account has two-step verification. Enter the 6-digit code ${where}.`;
+}
+
+/** The code length the boxes take. Wyze's codes are 6 digits. */
+export const CODE_LENGTH = 6;
+
+/**
+ * A failed sign-in, placed and worded for the dialog (sign-in.md, Errors):
+ * the form step it shows on, its words, and when a rate limit ends.
+ */
+export type SignInProblem = { step: number; message: string; retryAt: number | null };
+
+const keyFieldIssue = (e: ExecuteError) => (e.detail?.issues ?? []).some((i) => KEY_FIELDS.some((k) => i.path === `fields.${k}`));
+
+/** Where and how a failed `auth.login.start` shows. `steps` is formSteps' length; `now` is epoch ms. */
+export function loginProblem(e: ExecuteError, label: string, steps: number, now: number): SignInProblem {
+  const last = Math.max(0, steps - 1);
+  if (e.code === "rate_limited") {
+    const sec = Math.max(1, Math.round(e.detail?.retryAfterSec ?? 60));
+    return { step: last, message: `${label} is limiting sign-in attempts.`, retryAt: now + sec * 1000 };
+  }
+  // A rejected key shows on the key step; anything else about the account shows under the email and password.
+  if (steps > 1 && (keyFieldIssue(e) || /\b(api key|key id)\b/i.test(e.message))) {
+    return { step: last, message: `${label} did not accept this API key. Check it in the developer console, or make a new one.`, retryAt: null };
+  }
+  if (e.code === "network_error") return { step: last, message: `Could not reach ${label}. Check your connection and try again.`, retryAt: null };
+  return { step: e.code === "bad_params" || e.code === "brand_error" ? 0 : last, message: e.message, retryAt: null };
+}
+
+/** A failed `auth.login.verify`: a wrong code, a rate limit, or the brand's words. */
+export function verifyProblem(e: ExecuteError, label: string, now: number): { message: string; retryAt: number | null; wrong: boolean } {
+  if (e.code === "rate_limited") {
+    const sec = Math.max(1, Math.round(e.detail?.retryAfterSec ?? 60));
+    return { message: `${label} is limiting sign-in attempts.`, retryAt: now + sec * 1000, wrong: false };
+  }
+  if (e.code === "brand_error") return { message: "That code didn't work. Try the newest one.", retryAt: null, wrong: true };
+  if (e.code === "bad_params" && /no .* sign-in is waiting/i.test(e.message)) return { message: "This sign-in timed out. Go back and sign in again.", retryAt: null, wrong: false };
+  return { message: e.message, retryAt: null, wrong: false };
+}
+
+/** Seconds left before a rate limit ends, or 0. */
+export const secondsLeft = (retryAt: number | null, now: number): number => (retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - now) / 1000)));
+
+/** "Try again in 4:59" (sign-in.md, Rate limited); the button stays disabled while it counts. */
+export function countdownText(sec: number): string {
+  if (sec <= 0) return "Try again now.";
+  return `Try again in ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}.`;
+}
+
+// Cameras found ------------------------------------------------------------
+
+/** How a found camera will stream (sign-in.md, step 4). */
+export type FoundStatus = "local" | "cloud" | "ready" | "not_supported";
+
+export type FoundCamera = { id: string; name: string; model: string; status: FoundStatus };
+
+const STATUS_WORDS: Record<string, FoundStatus> = {
+  local: "local",
+  lan: "local",
+  ready_local: "local",
+  cloud: "cloud",
+  relay: "cloud",
+  remote: "cloud",
+  ready_cloud: "cloud",
+  ready: "ready",
+  not_supported: "not_supported",
+  unsupported: "not_supported",
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
+
+/**
+ * The Cameras found list from `camera.import`'s result (or `camera.list`'s
+ * when import is not there yet). Takes a list of cameras or `{ cameras }`;
+ * a camera's `status` (or `ready`) word says local, through the brand, or not
+ * supported, and without one a camera with no stream path is not supported.
+ */
+export function foundCameras(result: unknown): FoundCamera[] {
+  const list = Array.isArray(result) ? result : result && typeof result === "object" && Array.isArray((result as { cameras?: unknown }).cameras) ? (result as { cameras: unknown[] }).cameras : [];
+  const out: FoundCamera[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    const id = str(c.id) ?? str(c.camera) ?? "";
+    const name = str(c.displayName) ?? str(c.name) ?? id;
+    const word = str(c.status) ?? str(c.ready) ?? str(c.route);
+    let status: FoundStatus | undefined = word ? STATUS_WORDS[word.toLowerCase()] : undefined;
+    if (!status) {
+      const path = c.path as { preferred?: unknown; override?: unknown } | null | undefined;
+      status = path && typeof path === "object" && (str(path.preferred) || str(path.override)) ? "ready" : path === undefined ? "ready" : "not_supported";
+    }
+    out.push({ id, name, model: str(c.modelName) ?? str(c.model) ?? "", status });
+  }
+  return out;
+}
+
+/** "Ready, local", "Ready, through Wyze", "Ready", "Not supported". */
+export function foundStatusText(status: FoundStatus, label: string): string {
+  return status === "local" ? "Ready, local" : status === "cloud" ? `Ready, through ${label}` : status === "ready" ? "Ready" : "Not supported";
+}
+
+/** "7 cameras found" and "6 are ready.": the Cameras found title and lead. */
+export function foundSummary(cameras: ReadonlyArray<FoundCamera>): { title: string; lead: string } {
+  const n = cameras.length;
+  const ready = cameras.filter((c) => c.status !== "not_supported").length;
+  const title = n === 0 ? "No cameras found" : `${n} ${n === 1 ? "camera" : "cameras"} found`;
+  const lead =
+    n === 0
+      ? "This account has no cameras yet. Add them in the brand's own app, then use Re-import in Settings, Cameras."
+      : `${ready === n ? (n === 1 ? "It is ready." : `All ${n} are ready.`) : `${ready} ${ready === 1 ? "is" : "are"} ready.`} Connection keys are saved on this computer, so local cameras keep streaming without the cloud.`;
+  return { title, lead };
 }
