@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+
+import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../../../../core/demo";
+import { CAMERA_STATES, type CameraState, type CameraView, type StreamStatus } from "../../../../core/model";
+import { inMotion, MOTION_MS, stateOf, streamBadge, tileLook, wallSubtitle } from "./cameraState";
+
+const NOW = Date.parse("2026-12-04T16:42:07Z");
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const camera = (over: Partial<CameraView> = {}): CameraView =>
+  ({
+    id: "demo:1",
+    brand: "demo",
+    name: "Front door",
+    displayName: "Front door",
+    localName: null,
+    model: "X",
+    modelName: "Doorbell v2",
+    firmware: null,
+    online: true,
+    on: true,
+    lanIp: null,
+    signalDbm: null,
+    capabilities: [],
+    settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null },
+    path: { preferred: null, override: null },
+    thumbnailAt: null,
+    state: "live",
+    hidden: false,
+    group: null,
+    order: null,
+    ...over,
+  }) as CameraView;
+
+const stream = (over: Partial<StreamStatus> = {}): StreamStatus => ({
+  camera: "demo:1",
+  state: "live",
+  path: "tutk",
+  route: "lan",
+  codec: "h264",
+  width: 1920,
+  height: 1080,
+  fps: 20,
+  kbps: 1400,
+  since: iso(NOW - 3_600_000),
+  lastError: null,
+  ...over,
+});
+
+describe("tile look per state", () => {
+  it("maps every camera state to a word, a picture and at most one action", () => {
+    for (const state of CAMERA_STATES) {
+      const look = tileLook(camera({ state }), undefined, NOW);
+      expect(look.state).toBe(state);
+      expect(look.label.startsWith("Front door, ")).toBe(true);
+      // A state either has a picture or a watermark, never both.
+      expect(look.picture === "none").toBe(look.watermark !== null);
+      expect(look.picture === "dim").toBe(look.overlay !== null);
+    }
+  });
+
+  it("shows live video, and Motion for 30 seconds after an event", () => {
+    expect(tileLook(camera(), undefined, NOW)).toMatchObject({ look: "live", picture: "live", motion: false, action: null });
+    const recent = camera({ thumbnailAt: iso(NOW - 5_000) });
+    expect(tileLook(recent, undefined, NOW)).toMatchObject({ look: "motion", motion: true, picture: "live", label: "Front door, live, motion" });
+    expect(tileLook(recent, undefined, NOW - 5_000 + MOTION_MS)).toMatchObject({ motion: false, look: "live" });
+    // Motion never shows on a camera that is not live.
+    expect(tileLook(camera({ state: "offline", thumbnailAt: iso(NOW - 5_000) }), undefined, NOW).motion).toBe(false);
+  });
+
+  it("dims the last frame under Connecting and Reconnecting", () => {
+    expect(tileLook(camera({ state: "connecting" }), undefined, NOW)).toMatchObject({ look: "connecting", picture: "dim", overlay: "Connecting…" });
+    expect(tileLook(camera({ state: "reconnecting" }), undefined, NOW)).toMatchObject({ look: "reconnecting", picture: "dim", overlay: "Reconnecting…" });
+  });
+
+  it("shows Offline with when it was last seen and Retry", () => {
+    const look = tileLook(camera({ state: "offline" }), stream({ state: "offline", since: iso(NOW - 2 * 3_600_000) }), NOW);
+    expect(look.watermark).toEqual({ icon: "offline", title: "Offline", detail: "Last seen 2h ago" });
+    expect(look.action).toBe("retry");
+    expect(tileLook(camera({ state: "offline" }), undefined, NOW).watermark?.detail).toBeNull();
+  });
+
+  it("shows Camera off with since when and Turn on", () => {
+    const look = tileLook(camera({ state: "off" }), stream({ state: "off", since: iso(NOW - 40 * 60_000) }), NOW);
+    expect(look.watermark).toEqual({ icon: "off", title: "Camera off", detail: "Turned off 40m ago" });
+    expect(look.action).toBe("turn_on");
+  });
+
+  it("names the model when it is not supported, and waits for the cloud", () => {
+    expect(tileLook(camera({ state: "unsupported" }), undefined, NOW).watermark).toMatchObject({ title: "Not supported", detail: "Doorbell v2 is not supported yet" });
+    expect(tileLook(camera({ state: "needs_cloud" }), undefined, NOW)).toMatchObject({ look: "needs_cloud", watermark: { icon: "cloud" }, action: null });
+  });
+
+  it("prefers the stream server's state over the camera list's", () => {
+    expect(stateOf(camera({ state: "live" }), stream({ state: "reconnecting" }))).toBe("reconnecting");
+    expect(stateOf(camera({ state: "off" }), undefined)).toBe("off");
+  });
+
+  it("ignores a thumbnail time it cannot read or from the future", () => {
+    expect(inMotion({ thumbnailAt: "nope" }, NOW)).toBe(false);
+    expect(inMotion({ thumbnailAt: iso(NOW + 60_000) }, NOW)).toBe(false);
+  });
+});
+
+describe("stream badge", () => {
+  it("says the quality and the route", () => {
+    expect(streamBadge(stream())).toBe("HD · LAN");
+    expect(streamBadge(stream({ height: 360, route: "relay" }))).toBe("SD · Relay");
+    expect(streamBadge(stream({ route: null }))).toBe("HD");
+  });
+
+  it("shows nothing while nothing plays", () => {
+    expect(streamBadge(undefined)).toBeNull();
+    expect(streamBadge(stream({ state: "connecting", height: null }))).toBeNull();
+  });
+});
+
+describe("subtitle", () => {
+  it("counts the cameras by state", () => {
+    const states: CameraState[] = ["live", "live", "live", "live", "offline", "off"];
+    expect(wallSubtitle(states, 6, null)).toBe("6 cameras · 4 live, 1 offline, 1 off");
+    expect(wallSubtitle(["live"], 1, null)).toBe("1 camera · 1 live");
+    expect(wallSubtitle([], 0, null)).toBe("0 cameras");
+  });
+
+  it("names the group and how many of the cameras are in it", () => {
+    expect(wallSubtitle(["live", "live", "off", "live"], 6, "Outside")).toBe("4 of 6 cameras · Outside");
+  });
+});
+
+describe("on the demo cameras", () => {
+  it("shows every state in the states scenario, and the Shed as video only", async () => {
+    const backend = createDemoBackend({ scenario: "states" });
+    const streams = createDemoStreams(backend);
+    const now = backend.world.now();
+    const cams = await backend.cameras();
+    const status = await streams.status();
+    const looks = cams.map((c) => {
+      const s = status.find((x) => x.camera === c.id);
+      const view = camera({ ...c, displayName: c.name, state: s?.state ?? "connecting" });
+      return [c.id, tileLook(view, s, now)] as const;
+    });
+    const byId = Object.fromEntries(looks);
+    expect(byId[DEMO_IDS.frontDoor]?.look).toBe("motion");
+    expect(byId[DEMO_IDS.driveway]?.look).toBe("reconnecting");
+    expect(byId[DEMO_IDS.backyard]?.look).toBe("connecting");
+    expect(byId[DEMO_IDS.nursery]?.look).toBe("needs_cloud");
+    expect(byId[DEMO_IDS.garage]?.look).toBe("offline");
+    expect(byId[DEMO_IDS.livingRoom]?.look).toBe("off");
+    expect(byId[DEMO_IDS.shed]?.look).toBe("unsupported");
+    const shed = cams.find((c) => c.id === DEMO_IDS.shed);
+    expect(shed?.capabilities.includes("snapshot")).toBe(false);
+    expect(shed?.capabilities.includes("spotlight")).toBe(false);
+  });
+});

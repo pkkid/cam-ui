@@ -32,6 +32,19 @@ export type Shot = {
 /** The topbar alone: the whole window width, cropped to the header. */
 const topbar = (theme: "light" | "dark", route: string, name: string): Shot => ({ out: `topbar-${name}-${theme}.png`, route, theme, crop: "header" });
 
+/** Sets the wall's view state, then reloads (after the shot's script returns) so the wall reads it and every query starts fresh. */
+function wallView(prefs: { group: string | null; layouts: Record<string, string> }): string {
+  return `localStorage.setItem("cam-ui:wall:v1", ${JSON.stringify(JSON.stringify(prefs))});
+    setTimeout(() => location.reload(), 0);`;
+}
+
+/** Two groups for the demo cameras, written as Settings would (app.groups.set, app.cameras.set). */
+const WALL_GROUPS = `
+  await window.cam.execute("app.groups.set", { groups: ["Outside", "Inside"] });
+  for (const name of ["Front door", "Driveway", "Backyard", "Garage"]) await window.cam.execute("app.cameras.set", { camera: name, group: "Outside" });
+  for (const name of ["Nursery", "Living room"]) await window.cam.execute("app.cameras.set", { camera: name, group: "Inside" });
+`;
+
 export const SHOTS: Record<string, Shot[]> = {
   /** M1.8: the topbar on each route, light and dark, and the views behind it. */
   shell: [
@@ -44,4 +57,11 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: "shell-camera-dark.png", route: "#/camera/front-door", theme: "dark" },
     { out: "shell-events-light.png", route: "#/events", theme: "light" },
   ],
+  /** M1.11: the wall, all live (hovering Driveway), one camera in each state, the 1 + 5 layout and a group, light and dark. */
+  wall: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { out: `wall-live-${theme}.png`, theme, scenario: "all_live", hover: `[data-camera="wyze:02DE00000002"]` },
+    { out: `wall-states-${theme}.png`, theme, scenario: "states" },
+    { out: `wall-1plus5-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1+5" } }), wait: 2000 },
+    { out: `wall-group-${theme}.png`, theme, before: WALL_GROUPS + wallView({ group: "Outside", layouts: {} }), wait: 2000 },
+  ]),
 };

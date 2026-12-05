@@ -34,6 +34,8 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - **Name label**, bottom left: a small chip on `bg-background/72` with a
   backdrop blur, status dot then the name ("Front door"), plus the word "Motion" in
   the warning colour (the dot turns warning too) for 30s after a motion event. No gradient scrim.
+  Until the events commands land, the motion time is the camera's
+  `thumbnailAt` (the brand's latest event thumbnail).
 - **Hover tools**, top right, appear on hover and focus (opacity only), as
   chips on the same translucent surface: Mute or unmute, Snapshot,
   Spotlight (when the camera has one, shows on or off), Open. Nothing
@@ -44,7 +46,13 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
   Open, Snapshot, Reconnect, Mute, Hide from wall, Move to group.
 - States (Connecting, Reconnecting, Offline, Camera off, Not supported) as
-  in [../overview.md#camera-states](../overview.md#camera-states).
+  in [../overview.md#camera-states](../overview.md#camera-states). The state
+  is `stream.status`'s (polled every 2s) when it reports the camera, else
+  `camera.list`'s. The mapping is `features/wall/cameraState.ts`; the demo
+  scenario `states` puts one camera in each.
+- Tools and menu items whose command is not built yet (Mute, Snapshot,
+  Spotlight, Reconnect, Turn on in M1) show disabled with why in their
+  tooltip, never hidden, so the wall's shape does not change when they land.
 
 ## Full screen
 

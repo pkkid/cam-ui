@@ -28,7 +28,7 @@ export function Crumbs({ route, titleRef, subtitleRef }: CrumbsProps) {
   const detail = route.path.includes(":") && parent !== null;
   return (
     <nav aria-label="Breadcrumb" className="ms-1.5 flex min-w-0 items-baseline gap-3">
-      <ol className="m-0 flex min-w-0 list-none items-center gap-3 p-0 font-medium text-sm">
+      <ol className="m-0 flex min-w-0 max-w-full shrink-0 list-none items-center gap-3 p-0 font-medium text-sm">
         {parent && (
           <>
             <li className="flex shrink-0 items-center text-muted-foreground">
@@ -48,6 +48,7 @@ export function Crumbs({ route, titleRef, subtitleRef }: CrumbsProps) {
           </h1>
         </li>
       </ol>
+      {/* The crumbs keep their width (up to the whole bar) and the subtitle gives way, so a long one never squeezes the title. */}
       <span ref={subtitleRef} className="min-w-0 truncate whitespace-nowrap text-muted-foreground text-xs empty:hidden" />
     </nav>
   );

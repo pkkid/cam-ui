@@ -118,6 +118,7 @@ The code is in `src/core/demo/`:
   the Shed), with a night (grayscale infrared) variant and an optional
   timestamp, as placeholder pictures until there is video.
 - `scenario.ts`: `default`, `all_live`, `reconnecting` (Driveway drops),
+  `states` (one camera in each state, Front door with motion, for the wall),
   `empty` (no cameras), `slow` (every call waits about 1.5s) and
   `signed_out`. `setScenario` rebuilds the fixtures, undoing every write.
 

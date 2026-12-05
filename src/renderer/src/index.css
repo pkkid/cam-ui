@@ -422,6 +422,25 @@ html.dark[data-theme-id="rose"] [data-sidebar-surface] {
   }
 }
 
+/* The wall in full screen (F11): the topbar slides up and away after 3s
+   without pointer movement and the grid takes its height (features/wall/WallView.tsx
+   sets data-kiosk). Reduced motion: it fades instead of sliding. */
+main > header.drag-region {
+  transition:
+    margin-top 300ms ease,
+    opacity 300ms ease;
+}
+:root[data-kiosk="idle"] main > header.drag-region {
+  margin-top: calc(-1 * var(--titlebar-height));
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  main > header.drag-region {
+    transition: opacity 300ms ease;
+  }
+}
+
 /* Theme editor inspector (features/themeEditor/themeInspector.ts, from T3
    Code). Probing swaps color variables for a frame; no transition may
    paint the probe color. The spotlight dims everything except the elements

@@ -32,7 +32,7 @@ export type DemoVariant = { width: number; height: number; fps: number; kbps: nu
  */
 export type DemoStream = {
   /** While the camera is online and on. */
-  state: "live" | "connecting" | "reconnecting";
+  state: "live" | "connecting" | "reconnecting" | "needs_cloud" | "unsupported";
   path: StreamPath | null;
   reason: "model" | "fallback";
   route: "lan" | "relay";
