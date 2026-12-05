@@ -165,6 +165,20 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: `wall-video-1x1-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1x1" } }), wait: 7000 },
     { out: `wall-video-no-names-${theme}.png`, theme, before: wallSettings({ showNames: false, showBadge: false }), hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
   ]),
+  /** M4.5: the Camera view on demo (Nursery playing, its switcher open, Living room off, Shed not supported), and at 1000px with the panel under the video, light and dark. */
+  camera: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { out: `camera-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`, theme, wait: 7000 },
+    { out: `camera-narrow-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`, theme, size: "1000x1400", wait: 7000 },
+    { out: `camera-off-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000006")}`, theme },
+    { out: `camera-unsupported-${theme}.png`, route: "#/camera/rtsp%3Ashed", theme, scenario: "states" },
+    {
+      out: `camera-switcher-${theme}.png`,
+      route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`,
+      theme,
+      before: `document.querySelector('header [aria-label$="switch to another camera"]').click();`,
+      crop: "0,0,640,360",
+    },
+  ]),
   /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
   "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
