@@ -20,6 +20,8 @@ export type BrandDeps = {
   fetch?: typeof fetch;
   /** Epoch ms; injectable for tests. */
   clock?: () => number;
+  /** `pnpm dev:fake` only: the origin of the brand's fake server (test/fake-<brand>/), used for every host. */
+  fakeOrigin?: string;
 };
 
 export type BrandEntry = {

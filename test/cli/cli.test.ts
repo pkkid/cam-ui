@@ -185,7 +185,7 @@ describe("basics", () => {
   it("refuses the live backend under the Node host: nothing calls Wyze", async () => {
     const r = await cam(["run", "test.list"], { demo: false });
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("later milestone");
+    expect(r.stderr).toContain("demo mode only");
   });
 
   it("CAM_UI_DEMO=1 works like --demo", async () => {

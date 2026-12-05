@@ -218,7 +218,7 @@ export type DemoStreamsHost = {
   stopAll(): Promise<void>;
 };
 
-export const NO_LIVE_BACKEND = "Wyze sign-in comes in a later milestone, so there is no live backend yet. Use --demo (or CAM_UI_DEMO=1).";
+export const NO_LIVE_BACKEND = "This CLI runs without the app's OS keychain, so it has demo mode only. Use the cam-ui launcher for a camera account, or --demo (CAM_UI_DEMO=1).";
 
 /**
  * Reads one line from a terminal in raw mode, echoing typed characters only

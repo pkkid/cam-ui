@@ -22,15 +22,22 @@
  * stream status, with one log line when a stream is first asked for, never
  * an error dialog.
  *
+ * In live mode (`liveStreams`) the camera list comes from every signed-in
+ * backend's sources through the live session (src/core/session.ts). Under
+ * `pnpm dev:fake` (`fakeSources`) each fake Wyze source is rewritten to a
+ * `demo:` clip and the server gets `--clips`; never in a packaged app.
+ *
  * No Electron imports, so tests drive it with plain objects.
  */
 
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createDemoStreams, type DemoBackend, type RealStreamServer } from "../core/demo";
-import type { AppSettings, CameraId, Quality } from "../core/model";
-import type { StreamCamera, StreamServer } from "../core/streams";
+import type { Backend } from "../core/backend";
+import { createDemoStreams, DEMO_CLIPS, type DemoBackend, type RealStreamServer } from "../core/demo";
+import type { AppSettings, CameraId, Quality, StreamSource } from "../core/model";
+import { createLiveStreams, type LiveStreams } from "../core/session";
+import { noStreams, type StreamCamera, type StreamServer } from "../core/streams";
 import { createStreamClient, type StreamClient } from "../core/streams/client";
 import type { StreamdOptions } from "../core/streams/process";
 
@@ -67,6 +74,20 @@ export function findStreamd(inputs: BinaryInputs, exists: (file: string) => bool
 }
 
 export const MISSING_STREAMD = "stream server not found; demo shows simulated stream status (run pnpm streamd to build it)";
+export const MISSING_STREAMD_LIVE = "stream server not found; cameras show no video (run pnpm streamd to build it)";
+
+/** `pnpm dev:fake` only: the fake Wyze's sources play the demo clips, in turn. */
+export function fakeSource(_source: StreamSource, index: number): string {
+  const clips = Object.values(DEMO_CLIPS);
+  return `demo:${clips[index % clips.length]}`;
+}
+
+export type LiveStreamsHostOptions = {
+  /** The engine's settings: saved paths and qualities. */
+  settings?: () => Promise<AppSettings>;
+  /** `pnpm dev:fake` and tests only: play every source as a demo clip (`fakeSource`). */
+  fakeSources?: boolean;
+};
 
 export type StreamdHostOptions = {
   /** The binary from `findStreamd`, or null when missing. */
@@ -82,6 +103,13 @@ export type StreamdHostOptions = {
 export type StreamdHost = {
   /** The stream server for a demo engine: the real one over `demo:` sources, or the simulated fallback. */
   demoStreams(backend: DemoBackend, settings?: () => Promise<AppSettings>): StreamServer;
+  /**
+   * The stream server for a live engine: every signed-in backend's sources,
+   * started on first need. Without the binary, no video (one log line).
+   * Pass the engine's `onExecuted` to `afterExecute` so sign-in, sign-out
+   * and imports resend the list.
+   */
+  liveStreams(backends: readonly Backend[], opts?: LiveStreamsHostOptions): LiveStreams;
   /** Every client handed out, running or not. */
   readonly clients: readonly StreamClient[];
   /** Stops every server handed out. Safe to call twice. */
@@ -163,6 +191,22 @@ export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
       const client = createStreamClient({ ...opts.client, args, command: opts.command });
       clients.push(client);
       return createDemoStreams(backend, { server: keepQuality(client, settings), ...(settings ? { settings } : {}) });
+    },
+    liveStreams(backends, live = {}) {
+      if (!opts.command) {
+        const none = logOnFirstUse(noStreams, () => opts.log(`[cam-ui] ${MISSING_STREAMD_LIVE}`));
+        return { ...none, resync: async () => {}, afterExecute: () => {}, idle: async () => {} };
+      }
+      const clips = live.fakeSources && opts.clips ? ["--clips", opts.clips] : [];
+      const client = createStreamClient({ ...opts.client, args: [...(opts.client?.args ?? []), ...clips], command: opts.command });
+      clients.push(client);
+      return createLiveStreams({
+        backends,
+        server: keepQuality(client, live.settings),
+        ...(live.settings ? { settings: live.settings } : {}),
+        log: opts.log,
+        ...(live.fakeSources ? { rewriteSource: fakeSource } : {}),
+      });
     },
     async stopAll() {
       await Promise.all(clients.map((c) => c.close().catch(() => {})));

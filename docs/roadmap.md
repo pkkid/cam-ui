@@ -445,7 +445,7 @@ edits by anyone).
 - scope: With no signed-in camera account the app opens to the shell, not a sign-in page: the wall shows an empty state ("No camera account yet", **Open Settings** to the Camera accounts section, "Just looking? Try demo mode"). After signing out of the last account the app returns there. **Re-import from Wyze** in Settings, Cameras runs `camera.import` (brand neutral label from the account). Update ux/overview.md so Sign in is no longer outside the shell.
 - done when: tests cover the empty state and its two actions on the demo `signed_out` scenario and the return after the last sign-out; `ui:shot` of the empty wall in the PR.
 
-### M3.10 Live streams and dev:fake ☐
+### M3.10 Live streams and dev:fake ✅ (#77)
 - issue: [#64](https://github.com/pkkid/cam-ui/issues/64)
 - after: M3.3, M3.4, M3.6, M3.7
 - docs: architecture/overview.md (processes and hosts), architecture/stream-server.md (Wyze paths, stale IPs), architecture/backends.md (fakes), testing.md

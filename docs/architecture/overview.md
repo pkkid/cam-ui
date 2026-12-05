@@ -125,6 +125,27 @@ once works everywhere (Mesh UI's decision, for the same reasons). If the app
 is already running, the CLI still starts its own short-lived stream server;
 cameras accept several viewers.
 
+**What the stream server gets.** In live mode the host hands each engine a
+live session (`src/core/session.ts`): on the first stream call it builds the
+camera list from every signed-in backend's `sources()` and sends it on the
+stream server's stdin (never argv, env, a file or a log). It builds the list
+again after `auth.login.start`, `auth.login.verify`, `auth.logout`,
+`camera.import` and a saved path or quality, and when a session ends on its
+own. Cameras without a source (WebRTC-only models in M3) never reach the
+server and list as unsupported. It also acts on the server's failure codes:
+a `timeout` reads the cameras from the brand once for that failure (a new
+address is sent and redialed; the same one reports `stream_error` with a
+DHCP-reservation hint), and an `auth` failure re-imports the camera at most
+once an hour. Demo mode sends the demo cameras as `demo:` sources instead.
+
+**`pnpm dev:fake`.** Starts the fake Wyze (`test/fake-wyze/`) on a random
+loopback port and runs the app against it (`CAM_UI_FAKE_ORIGIN`, ignored in
+a packaged app) with a scratch config dir. Sign in from Settings, Camera
+accounts with a fake account (`plain@example.com`; the others ask for a
+code). The host rewrites the fake's sources to the demo clips in turn and
+passes `--clips`, so every supported fake camera plays. It never calls a
+real Wyze host.
+
 ## Config and files
 
 | OS | Config dir |
