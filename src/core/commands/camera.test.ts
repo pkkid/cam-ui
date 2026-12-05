@@ -409,6 +409,20 @@ describe("camera controls", () => {
     },
   ];
 
+  it("camera.siren.stop silences a sounding siren", async () => {
+    const w = controls();
+    await runOk("camera.siren.start", { camera: "Nursery", confirm: true }, w.engine);
+    expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(true);
+    await runOk("camera.siren.stop", { camera: "Nursery" }, w.engine);
+    expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(false);
+  });
+
+  it("renames an offline camera, as the rename changes only the brand's account", async () => {
+    const w = controls();
+    expect((await runOk<CameraChange>("camera.rename", { camera: "Garage", name: "Workshop" }, w.engine)).value).toBe("Workshop");
+    expect((await w.get(DEMO_IDS.garage)).name).toBe("Workshop");
+  });
+
   it("covers every control command in the catalogue", () => {
     const ids = allCommands().map((c) => c.id);
     for (const c of CASES) expect(ids, c.id).toContain(c.id);
