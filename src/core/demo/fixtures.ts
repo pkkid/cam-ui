@@ -2,7 +2,7 @@
  * The demo's invented world: the account, the seven cameras from
  * docs/architecture/backends.md (six imitating Wyze models, plus the
  * video-only "Shed" RTSP camera), what each camera's stream looks like, the
- * extras the model has no field for (spotlight, siren, pan and tilt, SD card)
+ * extras the model has no field for (siren, pan and tilt, SD card)
  * and a few days of events.
  *
  * Everything is invented. Camera ids use locally administered MACs (02:DE:...)
@@ -50,8 +50,6 @@ export type DemoPreset = { name: string; pan: number; tilt: number };
 
 /** State the model has no field for, per camera. Null where the camera lacks the capability. */
 export type DemoExtras = {
-  spotlight: boolean | null;
-  floodlight: boolean | null;
   /** Epoch ms the siren stops; null when silent. */
   sirenUntil: number | null;
   /** Degrees, for `ptz`. */
@@ -101,7 +99,7 @@ export const DEMO_IDS = {
 const HD: DemoVariant = { width: 1280, height: 720, fps: 15, kbps: 900 };
 const SD: DemoVariant = { width: 640, height: 360, fps: 15, kbps: 280 };
 
-const noExtras = (): DemoExtras => ({ spotlight: null, floodlight: null, sirenUntil: null, ptz: null, presets: [], tracking: null, sd: null, latestFirmware: null });
+const noExtras = (): DemoExtras => ({ sirenUntil: null, ptz: null, presets: [], tracking: null, sd: null, latestFirmware: null });
 
 /** A small seeded generator in [0, 1), as the mockups use. */
 export function rng(seed: number): () => number {
@@ -143,7 +141,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.21",
         signalDbm: -58,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: null },
+        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: null, spotlight: null, floodlight: null },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
@@ -165,7 +163,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.22",
         signalDbm: -64,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "power", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "flip", "spotlight", "siren", "sd_card", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false },
+        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false, spotlight: false, floodlight: null },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
@@ -178,7 +176,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         since: now - 52 * MIN,
         lastError: { code: "stream_error", message: "TUTK did not answer in time; using WebRTC.", at: now - 52 * MIN },
       }),
-      extras: { ...noExtras(), spotlight: false, sd: { totalMb: 128_000, freeMb: 41_300 }, latestFirmware: "4.52.9.4188" },
+      extras: { ...noExtras(), sd: { totalMb: 128_000, freeMb: 41_300 }, latestFirmware: "4.52.9.4188" },
       activity: { perDay: 9, types: [["vehicle", 5], ["person", 3], ["motion", 2]] },
     },
     {
@@ -195,13 +193,13 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.23",
         signalDbm: -69,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "power", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "flip", "floodlight", "siren", "sd_card", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: false, nightVision: "on", statusLight: false, flipped: false },
+        settings: { motionDetection: true, notifications: false, nightVision: "on", statusLight: false, flipped: false, spotlight: null, floodlight: false },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
       scene: "backyard",
       stream: live({ hd: { ...HD, kbps: 1100 } }),
-      extras: { ...noExtras(), floodlight: false, sd: { totalMb: 64_000, freeMb: 12_800 }, latestFirmware: "4.36.11.8391" },
+      extras: { ...noExtras(), sd: { totalMb: 64_000, freeMb: 12_800 }, latestFirmware: "4.36.11.8391" },
       activity: { perDay: 6, types: [["motion", 4], ["pet", 3], ["sound", 1]] },
     },
     {
@@ -217,7 +215,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.24",
         signalDbm: -51,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "power", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "flip", "siren", "ptz", "ptz_presets", "ptz_tracking", "sd_card", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: false, flipped: false },
+        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: false, flipped: false, spotlight: null, floodlight: null },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
@@ -251,14 +249,14 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.25",
         signalDbm: -78,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "power", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "flip", "spotlight", "siren", "sd_card", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false },
+        settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false, spotlight: false, floodlight: null },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
       scene: "garage",
       // Went offline two hours ago (the wall says "Last seen 2h ago").
       stream: live({ hd: { ...HD, kbps: 1050 }, since: now - 2 * HOUR, lastError: { code: "camera_offline", message: "Garage stopped answering.", at: now - 2 * HOUR } }),
-      extras: { ...noExtras(), spotlight: false, sd: { totalMb: 128_000, freeMb: 96_000 }, latestFirmware: "4.58.2.3110" },
+      extras: { ...noExtras(), sd: { totalMb: 128_000, freeMb: 96_000 }, latestFirmware: "4.58.2.3110" },
       activity: { perDay: 4, types: [["motion", 3], ["vehicle", 1]] },
     },
     {
@@ -274,14 +272,14 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         lanIp: "192.0.2.26",
         signalDbm: -55,
         capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "power", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "flip", "spotlight", "sd_card", "events", "event_clips", "event_delete"],
-        settings: { motionDetection: true, notifications: false, nightVision: "auto", statusLight: true, flipped: false },
+        settings: { motionDetection: true, notifications: false, nightVision: "auto", statusLight: true, flipped: false, spotlight: false, floodlight: null },
         path: { preferred: "webrtc", override: null },
         thumbnailAt: null,
       },
       scene: "living",
       // Turned off forty minutes ago (the wall says "Turned off 40m ago").
       stream: live({ path: "webrtc", since: now - 40 * MIN }),
-      extras: { ...noExtras(), spotlight: false, sd: { totalMb: 32_000, freeMb: 22_400 }, latestFirmware: "1.0.38.2210" },
+      extras: { ...noExtras(), sd: { totalMb: 32_000, freeMb: 22_400 }, latestFirmware: "1.0.38.2210" },
       activity: { perDay: 7, types: [["motion", 3], ["person", 2], ["pet", 3], ["sound", 1]] },
     },
     {
@@ -298,7 +296,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         signalDbm: null,
         // Video only: no extras, so every capability-gated command answers not_supported.
         capabilities: [],
-        settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null },
+        settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null, spotlight: null, floodlight: null },
         path: { preferred: "rtsp", override: null },
         thumbnailAt: null,
       },

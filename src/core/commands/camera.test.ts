@@ -7,8 +7,9 @@ import { createWyzeBackend } from "../brands/wyze/backend";
 import { cameraId } from "../brands/wyze/cameras";
 import { hashPassword, WyzeClient } from "../brands/wyze/client";
 import { createDemoBackend, DEMO_IDS } from "../demo";
+import { RESTART_MS, SIREN_MS } from "../demo/backend";
 import { createEngine, memorySettings } from "../engine";
-import type { CameraView } from "../model";
+import type { CameraChange, CameraView } from "../model";
 import { cameraParam, defineCommand } from "../spec";
 import { allCommands } from "../registry";
 import { byWallOrder, type ImportResult } from "./camera";
@@ -230,3 +231,262 @@ describe("camera.import", () => {
   });
 });
 
+
+describe("camera controls", () => {
+  const NOW = Date.parse("2026-12-04T16:42:07Z");
+
+  /** A demo engine on a clock the test moves, with its backend for the state the model has no field for. */
+  function controls() {
+    let t = NOW;
+    const backend = createDemoBackend({ clock: () => t });
+    const engine = demoEngine({ backend, clock: () => t });
+    return {
+      backend,
+      engine,
+      advance: (ms: number) => {
+        t += ms;
+      },
+      get: (camera: string) => runOk<CameraView>("camera.get", { camera }, engine),
+    };
+  }
+
+  type Case = {
+    id: string;
+    /** A camera that has the capability. */
+    camera: string;
+    /** Params besides camera for a success. */
+    params: Record<string, unknown>;
+    confirm: "always" | "when_off" | "never";
+    /** A bad value for the command's own param, or null when it takes none. */
+    bad: Record<string, unknown> | null;
+    setting: string;
+    value: string | boolean | null;
+    /** The demo state after the write. */
+    check(w: ReturnType<typeof controls>): Promise<void>;
+  };
+
+  const settingOf = async (w: ReturnType<typeof controls>, camera: string) => (await w.get(camera)).settings;
+
+  const CASES: Case[] = [
+    {
+      id: "camera.rename",
+      camera: "Backyard",
+      params: { name: "Back garden" },
+      confirm: "never",
+      bad: { name: "  " },
+      setting: "name",
+      value: "Back garden",
+      check: async (w) => expect((await w.get(DEMO_IDS.backyard)).name).toBe("Back garden"),
+    },
+    {
+      id: "camera.on",
+      camera: "Living room",
+      params: {},
+      confirm: "never",
+      bad: null,
+      setting: "on",
+      value: true,
+      check: async (w) => expect(await w.get(DEMO_IDS.livingRoom)).toMatchObject({ on: true, state: "live" }),
+    },
+    {
+      id: "camera.off",
+      camera: "Driveway",
+      params: {},
+      confirm: "always",
+      bad: null,
+      setting: "on",
+      value: false,
+      check: async (w) => expect(await w.get(DEMO_IDS.driveway)).toMatchObject({ on: false, state: "off" }),
+    },
+    {
+      id: "camera.restart",
+      camera: "Backyard",
+      params: {},
+      confirm: "always",
+      bad: null,
+      setting: "restart",
+      value: null,
+      check: async (w) => {
+        expect((await w.get(DEMO_IDS.backyard)).state).toBe("connecting");
+        w.advance(RESTART_MS + 1);
+        expect((await runOk<CameraView>("camera.get", { camera: DEMO_IDS.backyard }, w.engine)).state).toBe("live");
+      },
+    },
+    {
+      id: "camera.motion_detection.set",
+      camera: "Driveway",
+      params: { enabled: false },
+      confirm: "when_off",
+      bad: { enabled: "no" },
+      setting: "motionDetection",
+      value: false,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).motionDetection).toBe(false),
+    },
+    {
+      id: "camera.notifications.set",
+      camera: "Driveway",
+      params: { enabled: false },
+      confirm: "when_off",
+      bad: { enabled: 1 },
+      setting: "notifications",
+      value: false,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).notifications).toBe(false),
+    },
+    {
+      id: "camera.night_vision.set",
+      camera: "Driveway",
+      params: { mode: "off" },
+      confirm: "never",
+      bad: { mode: "dim" },
+      setting: "nightVision",
+      value: "off",
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).nightVision).toBe("off"),
+    },
+    {
+      id: "camera.status_light.set",
+      camera: "Driveway",
+      params: { enabled: false },
+      confirm: "never",
+      bad: { enabled: null },
+      setting: "statusLight",
+      value: false,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).statusLight).toBe(false),
+    },
+    {
+      id: "camera.flip.set",
+      camera: "Driveway",
+      params: { flipped: true },
+      confirm: "never",
+      bad: { flipped: "yes" },
+      setting: "flipped",
+      value: true,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).flipped).toBe(true),
+    },
+    {
+      id: "camera.spotlight.set",
+      camera: "Driveway",
+      params: { on: true },
+      confirm: "never",
+      bad: { on: "bright" },
+      setting: "spotlight",
+      value: true,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).spotlight).toBe(true),
+    },
+    {
+      id: "camera.floodlight.set",
+      camera: "Backyard",
+      params: { on: true },
+      confirm: "never",
+      bad: { on: 2 },
+      setting: "floodlight",
+      value: true,
+      check: async (w) => expect((await settingOf(w, DEMO_IDS.backyard)).floodlight).toBe(true),
+    },
+    {
+      id: "camera.siren.start",
+      camera: "Nursery",
+      params: {},
+      confirm: "always",
+      bad: null,
+      setting: "siren",
+      value: true,
+      check: async (w) => {
+        expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(true);
+        // The demo siren stops itself after 30 s on the demo clock.
+        w.advance(SIREN_MS + 1);
+        expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(false);
+      },
+    },
+    {
+      id: "camera.siren.stop",
+      camera: "Nursery",
+      params: {},
+      confirm: "never",
+      bad: null,
+      setting: "siren",
+      value: false,
+      check: async (w) => expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(false),
+    },
+  ];
+
+  it("covers every control command in the catalogue", () => {
+    const ids = allCommands().map((c) => c.id);
+    for (const c of CASES) expect(ids, c.id).toContain(c.id);
+    expect(CASES).toHaveLength(13);
+  });
+
+  for (const c of CASES) {
+    describe(c.id, () => {
+      it("applies the write to the demo and answers what changed", async () => {
+        const w = controls();
+        const confirm = c.confirm === "never" ? {} : { confirm: true };
+        const res = await runOk<CameraChange>(c.id, { camera: c.camera, ...c.params, ...confirm }, w.engine);
+        expect(res).toMatchObject({ setting: c.setting, value: c.value });
+        expect(res.camera).toMatch(/^wyze:/);
+        expect(res.message).toMatch(/\.$/);
+        await c.check(w);
+      });
+
+      it("answers bad_params for a missing camera, an unknown camera or a bad value", async () => {
+        const w = controls();
+        const confirm = { confirm: true };
+        expect((await runErr(c.id, { ...c.params, ...confirm }, w.engine)).code).toBe("bad_params");
+        expect((await runErr(c.id, { camera: "Nope", ...c.params, ...confirm }, w.engine)).code).toBe("bad_params");
+        expect((await runErr(c.id, { camera: c.camera, ...c.params, extra: 1, ...confirm }, w.engine)).code).toBe("bad_params");
+        if (c.bad) expect((await runErr(c.id, { camera: c.camera, ...c.bad, ...confirm }, w.engine)).code).toBe("bad_params");
+      });
+
+      it("answers not_supported on the video-only Shed, before any confirm", async () => {
+        const err = await runErr(c.id, { camera: "Shed", ...c.params });
+        expect(err.code).toBe("not_supported");
+      });
+
+      it(c.confirm === "never" ? "never asks to confirm" : c.confirm === "always" ? "needs confirm, and changes nothing without it" : "needs confirm only when turning off", async () => {
+        const w = controls();
+        const before = await w.get(c.camera);
+        const res = await run(c.id, { camera: c.camera, ...c.params }, w.engine);
+        if (c.confirm === "never") {
+          expect(res.ok).toBe(true);
+          return;
+        }
+        expect(res.ok ? null : res.error.code).toBe("needs_confirm");
+        if (!res.ok) expect(res.error.message).toContain(before.displayName);
+        // Nothing changed.
+        expect(await w.get(c.camera)).toMatchObject({ on: before.on, settings: before.settings, state: before.state });
+        if (c.confirm === "when_off") {
+          const key = Object.keys(c.params)[0] as string;
+          expect((await run(c.id, { camera: c.camera, [key]: true }, w.engine)).ok).toBe(true);
+        }
+      });
+    });
+  }
+
+  it("uses the local name in messages and confirms", async () => {
+    const engine = demoEngine({ settings: { cameras: { [DEMO_IDS.driveway]: { name: "Carport" } } } });
+    expect((await runErr("camera.off", { camera: "Carport" }, engine)).message).toBe(
+      "Turns off Carport. It stops streaming, recording and detecting motion until you turn it back on.",
+    );
+    expect((await runOk<CameraChange>("camera.night_vision.set", { camera: "Carport", mode: "on" }, engine)).message).toBe("Night vision on for Carport.");
+  });
+
+  it("answers camera_offline for an offline camera, and an off camera can only be turned on", async () => {
+    expect((await runErr("camera.night_vision.set", { camera: "Garage", mode: "on" })).code).toBe("camera_offline");
+    expect((await runErr("camera.restart", { camera: "Garage", confirm: true })).code).toBe("camera_offline");
+    const w = controls();
+    expect((await runErr("camera.night_vision.set", { camera: "Living room", mode: "on" }, w.engine)).code).toBe("camera_offline");
+    expect((await runOk<CameraChange>("camera.on", { camera: "Living room" }, w.engine)).value).toBe(true);
+  });
+
+  it("turning a camera off stops its siren", async () => {
+    const w = controls();
+    await runOk("camera.siren.start", { camera: "Driveway", confirm: true }, w.engine);
+    await runOk("camera.off", { camera: "Driveway", confirm: true }, w.engine);
+    expect(w.backend.extras(DEMO_IDS.driveway).siren).toBe(false);
+  });
+
+  it("keeps a local name over the brand's after a rename", async () => {
+    const engine = demoEngine({ settings: { cameras: { [DEMO_IDS.backyard]: { name: "Garden" } } } });
+    const res = await runOk<CameraChange>("camera.rename", { camera: "Garden", name: "Yard" }, engine);
+    expect(res).toMatchObject({ name: "Garden", value: "Yard", message: "Renamed Garden to Yard." });
+  });
+});

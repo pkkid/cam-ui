@@ -90,6 +90,10 @@ export type Camera = {
     nightVision: NightVision | null;
     statusLight: boolean | null;
     flipped: boolean | null;
+    /** On, for a camera with `spotlight`. Absent or null when the brand does not report it. */
+    spotlight?: boolean | null;
+    /** On, for a camera with `floodlight`. Absent or null when the brand does not report it. */
+    floodlight?: boolean | null;
   };
   /** `offered`: the paths `stream.path.set` can pin this camera to (none without `stream_path`). */
   path: { preferred: StreamPath | null; override: StreamPath | null; offered?: StreamPath[] };
@@ -257,6 +261,22 @@ export type HostEvent =
 
 // ---------------------------------------------------------------------------
 // Command results
+
+/**
+ * What a camera control command (`camera.rename`, `camera.on`,
+ * `camera.night_vision.set`, `camera.restart`, ...) answers: the setting or
+ * action it ran and the value it set, plus one line for people.
+ */
+export type CameraChange = {
+  camera: CameraId;
+  /** The camera's display name after the change. */
+  name: string;
+  /** The `Camera.settings` field, or `name`, `on`, `restart` or `siren`. */
+  setting: string;
+  /** The value set; null for an action without one (restart). */
+  value: string | boolean | null;
+  message: string;
+};
 
 /**
  * A camera as `camera.list` and `camera.get` return it: the brand's camera,
