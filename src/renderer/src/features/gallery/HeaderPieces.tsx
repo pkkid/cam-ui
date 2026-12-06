@@ -23,6 +23,7 @@ import {
   useSlashFocus,
 } from "~/components/ui/filter-bar";
 import { Status } from "~/components/ui/status";
+import { cn } from "~/lib/utils";
 
 /** 24 hourly slots ending now: quiet overnight, busier in the afternoon. Seeded so every render matches. */
 function hourly(seed: number, scale: number, peak: number): number[] {
@@ -38,7 +39,7 @@ const SERIES: ChartSeries[] = [
   { id: "motion", label: "Motion", color: "var(--series-orange)", values: hourly(9, 2, 1) },
   { id: "person", label: "Person", color: "var(--series-blue)", values: hourly(19, 1, 0.6) },
   { id: "sound", label: "Sound", color: "var(--series-purple)", values: hourly(29, 0.6, 0) },
-  { id: "vehicle", label: "Vehicle", color: "var(--series-aqua)", values: hourly(39, 0.4, 0) },
+  { id: "vehicle", label: "Vehicle", color: "var(--series-aqua)", values: hourly(39, 0.8, 0) },
 ];
 
 /** "5 PM" for each of the 24 hours ending at 4 PM, as the Events chart labels them. */
@@ -52,9 +53,9 @@ const TIPS = HOURS.map((h, i) => `${h} to ${HOURS[(i + 1) % 24]}`);
 const sum = (values: ReadonlyArray<number>) => values.reduce((a, b) => a + b, 0);
 const count = (v: number) => String(Math.round(v));
 
-function HeaderChart({ series = SERIES, loading = false }: { series?: ChartSeries[]; loading?: boolean }) {
+function HeaderChart({ series = SERIES, loading = false, className }: { series?: ChartSeries[]; loading?: boolean; className?: string }) {
   return (
-    <div className="flex w-[420px] flex-col gap-2.5">
+    <div className={cn("flex min-w-0 flex-col gap-2.5", className)}>
       <ChartLegend items={series.map((s) => ({ ...s, value: sum(s.values) }))} format={count} />
       <BarChart
         heightClassName="h-[92px]"
@@ -93,7 +94,7 @@ export function HeroGallery() {
             <Metric label="Busiest camera" value="Driveway" />
           </>
         }
-        aside={<HeaderChart />}
+        aside={<HeaderChart className="w-[420px]" />}
       />
     </Section>
   );
