@@ -634,7 +634,7 @@ each add one section), `src/cli/format.ts`,
 - scope: Settings re-read when the file changes, so the window sees what the CLI saved. A supported camera with missing connection details reports its own state ("Missing connection details") instead of `connecting`. `streamd` stops calling a camera `live` when its video stops but audio keeps coming. Harden `client.test.ts`'s `GET /status` count (failed once on Windows). Demo `camera.import` reports Shed by its real path. Fix the stale "later milestone" and "no-brand screen" wording. (It runs after M4.8 for `demo/backend.ts`.)
 - done when: a test saves a setting from the CLI engine and the window engine sees it; tests for the missing-details state and the video-stopped case; `client.test.ts` passes 20 runs in a row; the wording grep is clean.
 
-### M4.11 Camera view end to end on the fake ☐
+### M4.11 Camera view end to end on the fake ✅ (#110)
 - issue: [#95](https://github.com/pkkid/cam-ui/issues/95)
 - after: M4.2, M4.7, M4.8, M4.9
 - docs: testing.md (main and streamd together)
