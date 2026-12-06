@@ -101,8 +101,8 @@ On `HL_CAM4` night vision, status light, flip (rotate 180) and the Wyze
 logo are **not in `property_list`** (capture of 2026-12-06: the maintainer
 changed all four between two runs and no id moved but the spotlight's
 `P1063`), so they need the P2P session, not `set_property`. The capture
-showed no control changes on `WYZE_CAKP2JFUS`. Older tables (and this doc before M4) gave `P1`
-as the status light and `P3` as night vision; both public clients read
+showed no control changes on `WYZE_CAKP2JFUS`. Older tables (and this
+doc before M4) gave `P1` as the status light and `P3` as night vision; both public clients read
 them as notifications and power, and the capture's values fit that.
 
 ## Events
