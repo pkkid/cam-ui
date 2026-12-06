@@ -12,6 +12,7 @@ import type { BrandSecrets } from "../../backend";
 import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backend";
 import { cameraId, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
+import { WYZE_MODELS } from "./models";
 import { IOTC_TTL_MS, listSources, sourceUrl } from "./sources";
 
 /** An invented id key, so the expected ids are known. */
@@ -92,6 +93,8 @@ describe("Wyze sources", () => {
         mac: d.mac,
         model: d.product_model,
         ...(info.dtls === 1 ? { dtls: "true" } : {}),
+        // The fake's Cam Pan v3 (Nursery) pans.
+        ...(d.product_model === "HL_PAN3" ? { ptz: "true" } : {}),
       });
     }
     // Read the list itself (nothing stored yet), and asked get_iotc_info only for Nursery; its gateway
@@ -101,6 +104,12 @@ describe("Wyze sources", () => {
     expect(wyze.requests.find((r) => r.path === PATHS.iotcInfo)?.body).toMatchObject({ device_mac: "02AA00000007", device_model: "HL_PAN3" });
     expect(wyze.count(PATHS.deviceInfo)).toBe(1);
     expect(wyze.requests.find((r) => r.path === PATHS.deviceInfo)?.body).toMatchObject({ device_mac: "02AA00000007", device_model: "HL_PAN3" });
+  });
+
+  it("marks only Cam Pan v3 sources ptz=true, so the stream server pans no other model", () => {
+    const query = (model: string) => new URL(sourceUrl({ mac: "M", model, ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: true }) ?? "wyze://none").searchParams.get("ptz");
+    expect(query("HL_PAN3")).toBe("true");
+    for (const model of Object.keys(WYZE_MODELS).filter((m) => m !== "HL_PAN3")) expect(query(model), model).toBeNull();
   });
 
   it("reuses stored details, and asks get_iotc_info again after an hour", async () => {
