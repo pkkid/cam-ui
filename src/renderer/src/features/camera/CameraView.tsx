@@ -31,7 +31,7 @@ import { Button } from "~/components/ui/button";
 import { trackWrite, withMissingDetails } from "~/components/ui/status";
 import { toast } from "~/components/ui/toast";
 import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
-import { lookWithEvents, type TileLook } from "~/features/wall/cameraState";
+import { lookWithEvents, retryingLook, type TileLook } from "~/features/wall/cameraState";
 import { takeSnapshot } from "~/features/wall/useSnapshot";
 import { useEvents } from "~/lib/events";
 import { cn } from "~/lib/utils";
@@ -139,15 +139,19 @@ export function CameraView({ params }: PageProps) {
   }
   if (!camera) return <div className="flex-1" />;
 
-  const look = viewLook(camera, stream, events, now);
+  const viewed = viewLook(camera, stream, events, now);
+  // Retry shows Connecting at once, before the stream server says so.
+  const look = retrying ? retryingLook(viewed, camera.displayName) : viewed;
   const shown = connected && connected.state === look.state ? connected : look;
   const prev = stepCamera(cameras, camera.id, -1);
   const next = stepCamera(cameras, camera.id, 1);
   const savedQuality = settings.data?.cameras[camera.id]?.quality;
   const strip = camera.capabilities.includes("events");
 
+  // Retry is `stream.restart`: the engine looks the camera up again and redials.
   const retry = async () => {
     setRetrying(true);
+    await write("stream.restart", { camera: camera.id }, `Could not reconnect ${camera.displayName}`);
     await Promise.all([got.refetch({ fresh: true }), streams.refetch({ fresh: true })]);
     setRetrying(false);
   };

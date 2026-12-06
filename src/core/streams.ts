@@ -21,6 +21,11 @@ export interface StreamServer {
   connect(camera: CameraId, offer: string): Promise<string>;
   /** Reconnects one camera's stream. */
   restart(camera: CameraId): Promise<void>;
+  /**
+   * Starts a stream server that gave up after repeated crashes again, so a
+   * Retry can redial. Optional: stream servers that never give up skip it.
+   */
+  revive?(): Promise<void>;
   setQuality(camera: CameraId, quality: Quality): Promise<void>;
   /**
    * Pans or tilts a camera over its stream session (`camera.ptz.*`).

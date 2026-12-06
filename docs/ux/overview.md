@@ -164,10 +164,30 @@ alone):
 | Reconnecting | warning | The frozen last frame at 40% with "Reconnecting…" and the attempt count after the third try |
 | Motion | warning, for 30s after a motion event | Video, with "Motion" beside the name |
 | Camera off | muted | Watermark `VideoOff` and "Camera off", with **Turn on** (a `write`) |
-| Offline | destructive | Watermark `CloudOff`, "Offline", "Last seen 2h ago", **Retry** |
+| Offline | destructive | Watermark `CloudOff`, "Offline", "Last seen 2h ago", the reason in `text-2xs` (below), **Retry** |
 | Needs the cloud | warning | For WebRTC-path cameras while Wyze's signaling is unreachable: "Waiting for Wyze" |
 | Not supported | muted | Watermark and the model name: "Battery Cam Pro is not supported yet" |
 | Missing connection details | muted | A supported camera its brand gave no complete stream source for (state `unsupported`, preferred path set): watermark "Missing connection details", "Re-import cameras in Settings to fetch them" |
+
+**Offline reasons** are fixed words per `lastError` (`offlineReason` in
+`features/wall/cameraState.ts`), never the engine's message, an address, a
+MAC, a key or brand text:
+
+| `lastError` | Reason |
+| --- | --- |
+| `timeout` | The camera did not answer on your network. |
+| `auth` | The camera did not accept its connection keys. |
+| `stream_error`, cause `stale_ip` | No answer at its last known address. A DHCP reservation in your router keeps it fixed. |
+| `stream_error`, cause `gave_up` | The stream server stopped after repeated crashes. |
+| `camera_offline` (demo) | The camera stopped answering. |
+| `stream_error` or anything else | The stream could not start. |
+
+A camera whose brand gave no complete connection details shows the Missing
+connection details watermark instead (the last row above).
+
+**Retry** runs `stream.restart`: the engine looks the camera up again
+(address and keys) and always redials it. The tile shows Connecting at once
+and keeps it until the stream server answers; a failed Retry is a toast.
 
 Watermarks follow Mesh UI's off-watermark style (`text-foreground/7` glyph,
 `text-foreground/13` words), centred in the tile, no border or fill beyond

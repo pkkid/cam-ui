@@ -115,8 +115,17 @@ export type StreamStatus = {
   /** Viewers attached to the stream server for this camera; null when no stream server counts them. */
   viewers: number | null;
   since: Iso | null;
-  lastError: { code: string; message: string; at: Iso } | null;
+  /**
+   * Why the camera last failed. `code` is the stream server's (`timeout`,
+   * `auth`, `unsupported`, `stream_error`); `cause` narrows a `stream_error`
+   * the engine added: `stale_ip` (a timeout at the address its brand still
+   * reports) or `gave_up` (the stream server stopped after repeated crashes).
+   */
+  lastError: { code: string; message: string; at: Iso; cause?: StreamErrorCause } | null;
 };
+
+/** What narrows an engine-made `stream_error` (`StreamStatus.lastError.cause`). */
+export type StreamErrorCause = "stale_ip" | "gave_up";
 
 export const EVENT_TYPES = ["motion", "sound", "person", "vehicle", "pet", "package", "other"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

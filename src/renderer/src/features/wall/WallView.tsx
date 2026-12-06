@@ -26,7 +26,7 @@ import { TopBarSubtitle, TopBarTools, useTopBarUpdated } from "~/features/shell/
 import { performRun, type RunAsk } from "~/features/palette/search";
 import type { AppSettings, AuthStatus, CameraView, StreamStatus } from "../../../../core/model";
 import { CameraTile } from "./CameraTile";
-import { stateOf, tileLook, wallSubtitle } from "./cameraState";
+import { retryingLook, stateOf, tileLook, wallSubtitle } from "./cameraState";
 import { ALL_GROUPS, currentGroup, type LayoutId, swapWrites } from "./layout";
 import { restartRequest, TileMenu, tileActions } from "./TileMenu";
 import { takeSnapshot } from "./useSnapshot";
@@ -115,8 +115,10 @@ function Wall() {
   const editGroups = () => navigate(pathFor("settings", { section: "cameras" }));
   const open = (c: CameraView) => navigate(pathFor("camera", { id: c.id }));
 
+  // Retry is `stream.restart`: the engine looks the camera up again and redials. Connecting shows at once (`retryingLook`).
   const retry = async (c: CameraView) => {
     setRetrying((s) => new Set(s).add(c.id));
+    if (await write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`)) setEpochs((e) => ({ ...e, [c.id]: (e[c.id] ?? 0) + 1 }));
     await Promise.all([list.refetch({ fresh: true }), streams.refetch({ fresh: true })]);
     setRetrying((s) => {
       const next = new Set(s);
@@ -197,7 +199,8 @@ function Wall() {
             const c = shown[i] as CameraView;
             const stream = streamById.get(c.id);
             const actions = tileActions(c, has);
-            const look = tileLook(c, stream, now);
+            const shownLook = tileLook(c, stream, now);
+            const look = retrying.has(c.id) ? retryingLook(shownLook, c.displayName) : shownLook;
             return (
               <TileMenu
                 key={c.id}

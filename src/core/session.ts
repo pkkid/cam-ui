@@ -14,6 +14,13 @@
  *   per camera per hour, asking the brand for that camera's connection
  *   details afresh (`sources({ fresh })`), so new keys reach the server.
  *
+ * `restart` is Retry (`stream.restart`): it starts a stream server that
+ * gave up after repeated crashes again, reads the camera afresh from its
+ * brand (the camera list, then that camera's own details, whatever their
+ * age), and always redials it: by the new source when it changed (the
+ * server redials that itself), else by `restart`. A brand that cannot be
+ * read redials with the source it has.
+ *
  * Cameras without a source (no path the app can play yet, such as WebRTC
  * in M3) never reach the server; `camera.list` shows them as unsupported,
  * and a supported one (its brand lacks its connection details) as
@@ -216,10 +223,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     work.add(done);
   };
 
-  /** Reads one backend's cameras again, then rebuilds and resends the list. Answers the old and new source of `camera`. */
-  const refresh = async (camera: CameraId, backend: Backend): Promise<{ before: string | undefined; after: string | undefined }> => {
+  /**
+   * Reads one backend's cameras again, then rebuilds and resends the list. Answers the old and new source of `camera`.
+   * `askFresh`: the brand also reads this camera's own details again, queued only once the list read succeeded.
+   */
+  const refresh = async (camera: CameraId, backend: Backend, askFresh = false): Promise<{ before: string | undefined; after: string | undefined }> => {
     const before = current?.cameras.find((c) => c.id === camera)?.source;
     await backend.cameras();
+    if (askFresh) fresh.set(backend, (fresh.get(backend) ?? new Set()).add(camera));
     dirty = true;
     const built = await sync();
     // No fresh read, so nothing to compare.
@@ -248,8 +259,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         if (last !== undefined && now() - last < REIMPORT_MS) continue;
         reimported.set(s.camera, now());
         // The cached keys are what just failed: the brand reads this camera's details again.
-        fresh.set(backend, (fresh.get(backend) ?? new Set()).add(s.camera));
-        track(refresh(s.camera, backend).then(() => {}));
+        track(refresh(s.camera, backend, true).then(() => {}));
       }
     }
   };
@@ -264,7 +274,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         hinted.delete(s.camera);
         return s;
       }
-      return { ...s, lastError: { code: "stream_error", message: DHCP_HINT, at } };
+      return { ...s, lastError: { code: "stream_error", message: DHCP_HINT, at, cause: "stale_ip" } };
     });
 
   const known = async (camera: CameraId): Promise<void> => {
@@ -295,8 +305,24 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       return server.connect(camera, offer);
     },
     restart: async (camera) => {
+      await server.revive?.();
+      const backend = (current ?? (await sync())).owner.get(camera);
+      let changed = false;
+      if (backend) {
+        try {
+          // This camera's cached details may be what failed: the brand reads them again whatever their age.
+          const { before, after } = await refresh(camera, backend, true);
+          changed = after !== undefined && after !== before;
+        } catch {
+          // Rate limited or offline: redial with the source as last read. The error could name a host.
+          log("[cam-ui] a camera refresh failed");
+        }
+      }
+      // The old failure's hint no longer applies; a new timeout earns its own refresh.
+      hinted.delete(camera);
       await known(camera);
-      return server.restart(camera);
+      // A changed source is already redialing.
+      if (!changed) await server.restart(camera);
     },
     setQuality: async (camera, quality) => {
       await known(camera);

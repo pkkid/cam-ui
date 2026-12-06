@@ -88,8 +88,12 @@ pinned with `stream.path.set` never falls back.
 
 **Stale IPs.** Wyze reports each camera's LAN IP as of its last check-in.
 When a TUTK connect times out, the engine refreshes the camera from Wyze
-once; if the IP is unchanged, it reports `stream_error` with a hint to give
-the camera a DHCP reservation. Finding cameras on the LAN by MAC (ARP) is a
+once; if the IP is unchanged, it reports `stream_error` (`cause:
+"stale_ip"`) with a hint to give the camera a DHCP reservation. The camera
+then stays offline until **Retry** (`stream.restart`), which reads it from
+Wyze again (the camera list, then that camera's `get_iotc_info` and
+`get_device_Info` whatever their age) and always redials it, even at the
+same address. Finding cameras on the LAN by MAC (ARP) is a
 later improvement ([open questions](../open-questions.md)).
 
 ## Wyze source
@@ -131,7 +135,8 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   | `stream_error` | `offline` | Anything else | Show the error |
 
   A failed camera stays failed until `restart`, a quality switch or a
-  changed source; streamd does not redial on its own.
+  changed source; streamd does not redial on its own. Retry in the window
+  is `stream.restart`, which refreshes the camera from its brand first.
 
 ## Process contract
 
@@ -180,8 +185,10 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
   backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
-  camera list. After 3 restarts inside a minute it gives up, and every call
-  answers `stream_error` until the next app start.
+  camera list. After 3 restarts inside a minute it gives up: `stream.status`
+  reports every camera it served `offline` with `stream_error` (`cause:
+  "gave_up"`), other calls answer `stream_error`, until a Retry
+  (`stream.restart`) starts it again or the app restarts.
 - **Stop:** main closes stdin and sends SIGTERM (Windows: a `{"type":"quit"}`
   line). The server also exits when its parent pid disappears, so a crashed
   app never leaves it running.

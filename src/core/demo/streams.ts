@@ -216,6 +216,8 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       await world.gate();
       const dc = playable(camera);
       if (server) {
+        // A server that gave up after repeated crashes starts again, as Retry promises.
+        await server.revive?.();
         await sync(server);
         return server.restart(camera);
       }

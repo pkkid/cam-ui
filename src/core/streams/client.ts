@@ -10,7 +10,7 @@
 import { BackendError, type ErrorDetail } from "../errors";
 import type { CameraAction, CameraId, Quality, StreamStatus } from "../model";
 import type { StreamServer } from "../streams";
-import { type Endpoint, StreamdProcess, type StreamdOptions } from "./process";
+import { type Endpoint, FAILED_MESSAGE, StreamdProcess, type StreamdOptions } from "./process";
 import { parseStatus, type StreamCamera } from "./protocol";
 
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -43,6 +43,8 @@ export type StreamClient = StreamServer & {
   close(): Promise<void>;
   /** Stops the process until the next call needs it (which starts a new one). */
   stop(): Promise<void>;
+  /** Starts the process again after it gave up on repeated crashes (Retry). Otherwise does nothing. */
+  revive(): Promise<void>;
   /** The process behind it, for logs and tests. */
   readonly process: StreamdProcess;
 };
@@ -95,6 +97,26 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     process: proc,
 
     status: async (camera?: CameraId): Promise<StreamStatus[]> => {
+      // Given up after repeated crashes: every camera it was serving is offline with that cause, until a Retry revives it.
+      const failedAt = proc.failedAt;
+      if (failedAt !== null) {
+        const at = new Date(failedAt).toISOString();
+        const all = [...paths].map(([id, path]): StreamStatus => ({
+          camera: id,
+          state: "offline",
+          path,
+          route: null,
+          codec: null,
+          width: null,
+          height: null,
+          fps: null,
+          kbps: null,
+          viewers: 0,
+          since: null,
+          lastError: { code: "stream_error", message: FAILED_MESSAGE, at, cause: "gave_up" },
+        }));
+        return camera === undefined ? all : all.filter((s) => s.camera === camera);
+      }
       const res = await request({ method: "GET", path: "/status", ...(camera !== undefined ? { camera } : {}) });
       let all: StreamStatus[];
       try {
@@ -133,6 +155,10 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     },
 
     close: () => proc.close(),
+
+    revive: async () => {
+      if (proc.status === "failed") await proc.start();
+    },
 
     stop: async () => {
       paths.clear();
