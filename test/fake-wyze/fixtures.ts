@@ -232,16 +232,33 @@ export function iotcInfo(d: FakeDevice): { p2p_id: string; enr: string; ip: stri
   };
 }
 
-/** Properties for `get_device_Info` (ids from endpoints.md): status light, night vision, flips, motion detection. */
+/** Models with a siren (`P1049`), as the capture shows it on `HL_CAM4` and `WYZE_CAKP2JFUS`. */
+const SIREN_MODELS = new Set(["HL_CAM4", "WYZE_CAKP2JFUS"]);
+/** Models with the accessory property (`P1056`): the captured two and the floodlight camera. */
+const ACCESSORY_MODELS = new Set(["HL_CAM4", "WYZE_CAKP2JFUS", "HL_CFL2"]);
+
+/**
+ * Properties for `get_device_Info`, ids as the capture shows them (see
+ * src/core/brands/wyze/properties.ts): `P1` notifications, `P3` power (kept
+ * in step with `power_switch`), `P5` online, `P1001` and `P1047` motion
+ * detection, `P1048` sound, `P1049` siren (1 on, 2 off), `P1056` the
+ * accessory or floodlight (1 on, 2 off). The fake applies `set_property`
+ * and `run_action` to its own copy.
+ */
 export function properties(d: FakeDevice): FakeProperties {
   const n = Number.parseInt(d.mac.slice(-2), 16);
-  return {
-    P1: n % 2 ? "1" : "2",
-    P3: ["3", "1", "2"][n % 3] as string,
-    P6: "0",
-    P7: "0",
-    P13: n % 4 ? "1" : "0",
+  const motion = n % 4 ? "1" : "0";
+  const props: FakeProperties = {
+    P1: n % 2 ? "1" : "0",
+    P3: d.device_params.power_switch === 2 ? "0" : "1",
+    P5: d.conn_state === 1 ? "1" : "0",
+    P1001: motion,
+    P1047: motion,
+    P1048: "1",
   };
+  if (SIREN_MODELS.has(d.product_model)) props.P1049 = "2";
+  if (ACCESSORY_MODELS.has(d.product_model)) props.P1056 = "2";
+  return props;
 }
 
 const ALL = DEVICES.map((d) => d.mac);

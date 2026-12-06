@@ -29,6 +29,8 @@ cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 | `POST /app/user/get_user_info` | `data`: `user_id`, `email`, `nickname`, and `cam_plus` (a placeholder for wherever Wyze reports the plan) |
 | `POST /app/v2/home_page/get_object_list` | `data.device_list`: every device in the account (`enr` at the top; `p2p_id`, `ip`, `dtls` in `device_params`), one group of the cameras in `device_group_list`, and `device_sort_list` |
 | `POST /app/v2/device/get_device_Info` | `device_mac`, `device_model`. The device's details with `p2p_id`, `enr`, `ip`, `dtls` at the top (also for cameras the list lacks them for; devices that are not cameras get the list's empty ones) and `property_list` (`pid`, `value`, `ts`). Unknown device: code 3001; no `device_mac`: 1001 |
+| `POST /app/v2/device/set_property` | `device_mac`, `device_model`, `pid`, `pvalue` (a string of digits). Sets the device's property, which `get_device_Info` then answers. An id the device lacks, `P3`, `P5`, or a value that is not digits: code 1001; unknown device: 3001 |
+| `POST /app/v2/auto/run_action` | `provider_key` (model), `instance_id` (MAC), `action_key`. `power_on` / `power_off` set `power_switch` (1, 2) and `P3`; `siren_on` / `siren_off` set `P1049` (1, 2) on devices that have it; `restart` is only recorded. Each key a device took is in `actions`. Any other key: 1001; unknown device: 3001 |
 | `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
 
 Every app host request needs a valid `access_token` in the body (else code
@@ -54,7 +56,9 @@ v3 Pro, v4, Pan v1, v2, v3, Floodlight v2, Doorbell v2), one camera that
 only streams over WebRTC (`GW_BE1`, unsupported in M3), one offline, one
 turned off, one whose P2P details are empty in the list (Nursery: the
 backend asks `get_iotc_info`, then `get_device_Info`), and two devices that are not cameras (a plug
-and a lock). `EXPECTATIONS` says which are cameras and which are supported.
+and a lock). Properties follow the capture's ids: `P1`, `P3`, `P5`,
+`P1001`, `P1047`, `P1048` on every device, `P1049` (siren) on `HL_CAM4` and
+`WYZE_CAKP2JFUS`, and `P1056` on those two and `HL_CFL2`. `EXPECTATIONS` says which are cameras and which are supported.
 
 ## Controls
 
@@ -64,9 +68,11 @@ and a lock). `EXPECTATIONS` says which are cameras and which are supported.
 | `revokeRefreshTokens()` | Every refresh token issued so far is refused |
 | `rateLimit({ kind, resetSec, header?, path?, times? })` | `http` answers 429, `code` answers Wyze's rate-limit code 1015; the reset goes in `X-RateLimit-Reset-By` (default), `Retry-After` or nowhere |
 | `failNext({ kind, path?, times? })` | `500`, `drop` (socket closed with no answer) or `garbage` (200 that is not JSON) |
+| `refuseNext({ code, path?, times? })` | Wyze's envelope with `code` (HTTP 200): a refused write or read |
+| `propertiesOf(mac)` | The device's properties as writes left them |
 | `refreshDelayMs` | Holds refresh answers, to line up concurrent requests |
 | `devicesOf(email)` | The account's devices, mutable |
-| `requests`, `count(path)`, `smsSent`, `issued` | What the client sent, and every token issued (for secret scans) |
+| `requests`, `count(path)`, `smsSent`, `issued`, `actions` | What the client sent, and every token issued (for secret scans) |
 
 Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`, and
 `clock` (pass the client's, so reset times line up).

@@ -5,7 +5,8 @@
  * The setup spec, the capabilities, the shared context (client, secrets,
  * clock) and the stored-section shape live here; sign-in, status and the
  * account are in auth.ts and account.ts (M3.6).
- * Cameras and sources (M3.7) are in cameras.ts and sources.ts.
+ * Cameras and sources (M3.7) are in cameras.ts and sources.ts; controls
+ * and settings (M4.2) in controls.ts and properties.ts.
  *
  * Hotspot: small edits by the Wyze stories.
  */
@@ -19,7 +20,9 @@ import { wyzeAccountInfo, wyzeStatus } from "./account";
 import { createWyzeAuth } from "./auth";
 import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } from "./client";
 import { listCameras } from "./cameras";
+import { createWyzeControls } from "./controls";
 import { BRAND } from "./errors";
+import type { RateLimiter } from "./limiter";
 import { listSources } from "./sources";
 import { wyzeThumbnail } from "./thumbnails";
 
@@ -38,11 +41,21 @@ export const WYZE_SETUP: SetupSpec = {
 };
 
 /**
- * Every capability a Wyze camera can have in M3. Only capabilities the
- * stream server provides (no backend method behind them); M4 adds the
- * controls with their `setProperty` and `runAction`.
+ * Every capability a Wyze camera can have: the stream server's, and the
+ * controls in the property map (properties.ts) behind `setProperty` and
+ * `runAction` (controls.ts). Each camera gets only its model's.
  */
-export const WYZE_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
+export const WYZE_CAPABILITIES: readonly M.Capability[] = [
+  "quality",
+  "stream_path",
+  "snapshot",
+  "power",
+  "restart",
+  "notifications",
+  "motion_detection",
+  "siren",
+  "floodlight",
+];
 
 /**
  * What the backend keeps in the brand's SecretStore section. Never the
@@ -71,6 +84,8 @@ export type WyzeBackendDeps = BrandDeps & {
   userAgent?: string | null;
   /** Tests: waits between query retries. */
   retryBackoffMs?: readonly number[];
+  /** Tests: a request budget other than Wyze's 30 a minute. */
+  limiter?: RateLimiter;
   onLog?: (entry: RequestLogEntry) => void;
 };
 
@@ -120,6 +135,7 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
         ...(deps.hosts ? { hosts: deps.hosts } : deps.fakeOrigin ? { hosts: { auth: deps.fakeOrigin, app: deps.fakeOrigin } } : {}),
         identity: { phoneId, ...(deps.userAgent ? { userAgent: deps.userAgent } : {}) },
         ...(deps.retryBackoffMs ? { retryBackoffMs: deps.retryBackoffMs } : {}),
+        ...(deps.limiter ? { limiter: deps.limiter } : {}),
         ...(deps.onLog ? { onLog: deps.onLog } : {}),
         tokens: stored.tokens ?? null,
         onTokens: async (tokens) => {
@@ -148,6 +164,7 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
 export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
   const ctx = createWyzeContext(deps);
   const auth = createWyzeAuth(ctx);
+  const controls = createWyzeControls(ctx);
 
   return {
     brand: BRAND,
@@ -161,10 +178,14 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     status: () => wyzeStatus(ctx, auth.pending()),
     accountInfo: () => wyzeAccountInfo(ctx),
     // get_object_list mapped to Camera, cameras only; stores their connection details.
-    cameras: () => listCameras(ctx),
+    // Settings from each camera's get_device_Info property_list (cached).
+    cameras: async () => controls.withSettings(await listCameras(ctx)),
     // wyze:// URLs for supported cameras, from the stored connection details.
     sources: (opts) => listSources(ctx, opts?.fresh),
     // camera.snapshot's fallback: the latest cloud thumbnail from the list (thumbnails.ts).
     thumbnail: (id) => wyzeThumbnail(ctx, id),
+    // set_property and run_action as the property map says; writes are never retried.
+    setProperty: (id, prop, value) => controls.setProperty(id, prop, value),
+    runAction: (id, action) => controls.runAction(id, action),
   };
 }
