@@ -8,7 +8,7 @@
  * trigger text helpers are pure and tested in filter-bar.test.ts.
  */
 import { Check, ChevronDown, ListFilter, type LucideIcon, Search, X } from "lucide-react";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useState } from "react";
+import { type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -360,10 +360,22 @@ export function FilterDropdown({
   );
 }
 
+/** Up and Down move focus between a listbox's options (Space and Enter toggle the focused one, as buttons do). */
+function moveFocus(e: ReactKeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const options = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+  if (options.length === 0) return;
+  e.preventDefault();
+  const at = options.indexOf(document.activeElement as HTMLElement);
+  const next = at === -1 ? (e.key === "ArrowDown" ? 0 : options.length - 1) : (at + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+  options[next]?.focus();
+}
+
 /**
  * A toolbar dropdown that picks several values (Camera, Type on Events): the
  * list stays open while rows are toggled, and a first `anyLabel` row clears
- * them. The trigger shows `multiSummary`. Long lists get a type-ahead field.
+ * them. The trigger shows `multiSummary`. Up and Down move between rows.
+ * Long lists get a type-ahead field.
  */
 export function FilterMultiDropdown({
   label,
@@ -411,7 +423,7 @@ export function FilterMultiDropdown({
             />
           </div>
         )}
-        <div role="listbox" aria-label={label} aria-multiselectable>
+        <div role="listbox" aria-label={label} aria-multiselectable onKeyDown={moveFocus}>
           {rows.length === 0 && <div className="px-2.5 py-1.5 text-muted-foreground">{q ? "No matches" : "Nothing to pick yet"}</div>}
           {rows.map((o) => {
             const selected = o.value === null ? values.length === 0 : values.includes(o.value);
