@@ -31,8 +31,8 @@ const { EVENT_TYPE_COLOR } = await import("~/lib/chartColors");
 
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
 const HOUR = 3_600_000;
-/** Today at 4:42 PM local time, so every hour from midnight is in the past. */
-const NOW = new Date(new Date().setHours(16, 42, 0, 0)).getTime();
+/** 4:42 PM local on an ordinary 24 hour day (no clock change), so every hour from midnight is in the past. */
+const NOW = new Date(2026, 5, 15, 16, 42).getTime();
 const MIDNIGHT = new Date(NOW).setHours(0, 0, 0, 0);
 const iso = (t: number) => new Date(t).toISOString();
 const ev = (id: string, at: number, extra: Partial<EventView> = {}): EventView => ({ id, camera: "cam-a", at: iso(at), type: "motion", durationSec: 12, hasClip: true, name: "Driveway", ...extra });
