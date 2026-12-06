@@ -6,6 +6,8 @@
  * (every 2s), `camera.list` (the switcher and Prev and Next, wall order) and
  * `app.settings.get` (its saved quality).
  *
+ * Snapshot uses the wall's `takeSnapshot` (M4.4).
+ *
  * Topbar: the crumbs end in the camera switcher (CameraSwitcher.tsx), the
  * subtitle says what plays or the state, and Prev and Next (`[` and `]`)
  * step through the wall's cameras.
@@ -23,6 +25,7 @@ import { Button } from "~/components/ui/button";
 import { toast } from "~/components/ui/toast";
 import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
 import { tileLook, type TileLook } from "~/features/wall/cameraState";
+import { takeSnapshot } from "~/features/wall/useSnapshot";
 import type { AppSettings, CameraView as Camera, Quality, StreamStatus } from "../../../../core/model";
 import { CameraSwitcher, stepCamera } from "./CameraSwitcher";
 import { cameraSubtitle } from "./ControlBar";
@@ -130,7 +133,11 @@ export function CameraView({ params }: PageProps) {
     // The saved quality lives in app.settings.get, which a stream write's own areas do not cover.
     invalidate(["app.settings.get"]);
   };
-  const snapshot = camera.capabilities.includes("snapshot") ? { title: `Snapshot ${LATER}` } : null;
+  const snapshot = !camera.capabilities.includes("snapshot")
+    ? null
+    : has("camera.snapshot")
+      ? { run: () => void takeSnapshot(camera), title: `Snapshot of ${camera.displayName}` }
+      : { title: `Snapshot ${LATER}` };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 min-[1100px]:overflow-hidden">
