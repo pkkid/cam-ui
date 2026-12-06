@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { demoEngine } from "../../../../core/commands/testkit";
 import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../../../../core/demo";
-import { CAMERA_STATES, type CameraState, type CameraView, type StreamStatus } from "../../../../core/model";
-import { inMotion, MOTION_MS, stateOf, streamBadge, tileLook, wallSubtitle } from "./cameraState";
+import { LIVE_EVENT_MS } from "../../../../core/demo/backend";
+import { CAMERA_STATES, type CameraState, type CameraView, type EventView, type StreamStatus } from "../../../../core/model";
+import { EVENT_LIST_PARAMS } from "~/lib/events";
+import { inMotion, MOTION_MS, motionTimes, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
 
 const NOW = Date.parse("2026-12-04T16:42:07Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -111,9 +114,10 @@ describe("tile look per state", () => {
     expect(stateOf(camera({ state: "off" }), undefined)).toBe("off");
   });
 
-  it("ignores a thumbnail time it cannot read or from the future", () => {
-    expect(inMotion({ thumbnailAt: "nope" }, NOW)).toBe(false);
-    expect(inMotion({ thumbnailAt: iso(NOW + 60_000) }, NOW)).toBe(false);
+  it("ignores a motion time it cannot read or from the future", () => {
+    expect(inMotion("nope", NOW)).toBe(false);
+    expect(inMotion(iso(NOW + 60_000), NOW)).toBe(false);
+    expect(inMotion(null, NOW)).toBe(false);
   });
 });
 
@@ -166,5 +170,54 @@ describe("on the demo cameras", () => {
     const shed = cams.find((c) => c.id === DEMO_IDS.shed);
     expect(shed?.capabilities.includes("snapshot")).toBe(false);
     expect(shed?.capabilities.includes("spotlight")).toBe(false);
+  });
+});
+
+describe("Motion from events", () => {
+  const ev = (camera: string, at: number, type: EventView["type"] = "motion"): EventView => ({ id: `${camera}-${at}`, camera, at: iso(at), type, durationSec: 10, hasClip: true, name: camera });
+
+  it("takes each camera's newest motion or person event, never a sound", () => {
+    const times = motionTimes([ev("a", NOW - 1_000, "sound"), ev("a", NOW - 2_000, "person"), ev("a", NOW - 9_000), ev("b", NOW - 1_000, "pet")]);
+    expect(times.get("a")).toBe(iso(NOW - 2_000));
+    expect(times.has("b")).toBe(false);
+  });
+
+  it("replaces the tile's motion: on for 30 s after the event, off for an older one, and only while live", () => {
+    const live = tileLook(camera({ thumbnailAt: iso(NOW - 2_000) }), undefined, NOW);
+    expect(withMotion(live, "Front door", iso(NOW - 2_000), NOW)).toMatchObject({ motion: true, look: "motion", label: "Front door, live, motion" });
+    // An old event wins over a fresh thumbnail: the wall reads events, not thumbnailAt.
+    expect(withMotion(live, "Front door", iso(NOW - MOTION_MS - 1), NOW)).toMatchObject({ motion: false, look: "live", label: "Front door, live" });
+    expect(withMotion(live, "Front door", null, NOW).motion).toBe(false);
+    const off = tileLook(camera({ state: "off" }), undefined, NOW);
+    expect(withMotion(off, "Front door", iso(NOW - 2_000), NOW)).toBe(off);
+  });
+
+  it("on demo, shows Motion for 30 s after a new Front door event and not for the old ones", async () => {
+    let now = NOW;
+    const clock = () => now;
+    const engine = demoEngine({ backend: createDemoBackend({ clock }), clock });
+    const read = async () => {
+      const res = await engine.execute<EventView[]>("event.list", EVENT_LIST_PARAMS, { fresh: true });
+      if (!res.ok) throw new Error(res.error.message);
+      return motionTimes(res.result);
+    };
+    const door = camera({ id: DEMO_IDS.frontDoor });
+    const look = (times: Map<string, string>) => withMotion(tileLook(door, undefined, now), "Front door", times.get(DEMO_IDS.frontDoor), now);
+
+    // The fixtures' events are all older than 30 s: no Motion anywhere.
+    const before = await read();
+    expect(before.size).toBeGreaterThan(0);
+    expect([...before.values()].some((at) => inMotion(at, now))).toBe(false);
+    expect(look(before).motion).toBe(false);
+
+    // The demo's next live event arrives; read a few seconds after it.
+    now += LIVE_EVENT_MS + 1;
+    const after = await read();
+    const at = Date.parse(after.get(DEMO_IDS.frontDoor) ?? "");
+    expect(at).toBeGreaterThan(Date.parse(before.get(DEMO_IDS.frontDoor) ?? ""));
+    now = at + 5_000;
+    expect(look(after).motion).toBe(true);
+    now = at + MOTION_MS;
+    expect(look(after).motion).toBe(false);
   });
 });

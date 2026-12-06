@@ -33,9 +33,11 @@ it gets the whole window: no hero, no sections, no 1000px column.
 
 - **Name label**, bottom left: a small chip on `bg-background/72` with a
   backdrop blur, status dot then the name ("Front door"), plus the word "Motion" in
-  the warning colour (the dot turns warning too) for 30s after a motion event. No gradient scrim.
-  Until the events commands land, the motion time is the camera's
-  `thumbnailAt` (the brand's latest event thumbnail).
+  the warning colour (the dot turns warning too) for 30s after the camera's
+  latest motion or person event. No gradient scrim. The events come from
+  the app's one `event.list` poll (`lib/events.ts`: every 60s, 30s while
+  Events is open), so an event read after its 30s have passed shows no
+  Motion.
 - **Hover tools**, top right, appear on hover and focus (opacity only), as
   chips on the same translucent surface: Mute or unmute, Snapshot
   (`camera.snapshot`, also `S` on a focused tile), the light (Spotlight

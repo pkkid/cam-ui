@@ -4,12 +4,14 @@
  *
  * The state comes from `stream.status` (polled every 2s) when it reports
  * the camera, else from `camera.list`. Motion is the 30 seconds after the
- * camera's latest event: until the events commands land, that is the
- * camera's `thumbnailAt` (the brand's latest event thumbnail).
+ * camera's latest motion or person event from `event.list` (`lib/events.ts`):
+ * the wall applies it with `withMotion`. Callers without events (Camera, for
+ * now) fall back to the camera's `thumbnailAt`.
  */
 import type { CameraLook } from "~/components/ui/status";
 import { formatRelative } from "../../../../core/format";
-import type { CameraState, CameraView, StreamStatus } from "../../../../core/model";
+import type { CameraId, CameraState, CameraView, EventType, EventView, Iso, StreamStatus } from "../../../../core/model";
+import { latestByCamera } from "~/lib/events";
 
 /** How long "Motion" shows after an event. */
 export const MOTION_MS = 30_000;
@@ -41,11 +43,27 @@ export type TileLook = {
 /** The camera's state: the stream server's when it reports the camera, else the camera list's. */
 export const stateOf = (camera: CameraView, stream: StreamStatus | undefined): CameraState => stream?.state ?? camera.state;
 
-/** True for the 30 seconds after the camera's latest event. */
-export function inMotion(camera: Pick<CameraView, "thumbnailAt">, now: number): boolean {
-  if (!camera.thumbnailAt) return false;
-  const at = Date.parse(camera.thumbnailAt);
-  return Number.isFinite(at) && now - at >= -5_000 && now - at < MOTION_MS;
+/** The event types that count as Motion on a tile. */
+export const MOTION_TYPES: readonly EventType[] = ["motion", "person"];
+
+/** Each camera's latest motion or person event time, from `event.list`. */
+export function motionTimes(events: readonly EventView[]): Map<CameraId, Iso> {
+  return new Map([...latestByCamera(events, MOTION_TYPES)].map(([camera, e]) => [camera, e.at]));
+}
+
+/** True for the 30 seconds after `at` (a little early allowed, for clock skew). */
+export function inMotion(at: Iso | null | undefined, now: number): boolean {
+  if (!at) return false;
+  const t = Date.parse(at);
+  return Number.isFinite(t) && now - t >= -5_000 && now - t < MOTION_MS;
+}
+
+/** A live look with Motion set from the camera's latest motion event (`at`), replacing whatever it had. */
+export function withMotion(look: TileLook, name: string, at: Iso | null | undefined, now: number): TileLook {
+  if (look.state !== "live" || look.picture !== "live") return look;
+  const motion = inMotion(at, now);
+  if (motion === look.motion) return look;
+  return { ...look, motion, look: motion ? "motion" : "live", label: `${name}, ${motion ? "live, motion" : "live"}` };
 }
 
 const ago = (iso: string | null | undefined, now: number): string | null => {
@@ -59,7 +77,7 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
   const base = { state, motion: false, overlay: null, watermark: null, action: null } as const;
   switch (state) {
     case "live": {
-      const motion = inMotion(camera, now);
+      const motion = inMotion(camera.thumbnailAt, now);
       return { ...base, look: motion ? "motion" : "live", motion, picture: "live", label: `${name}, ${motion ? "live, motion" : "live"}` };
     }
     case "connecting":
