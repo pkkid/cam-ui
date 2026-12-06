@@ -602,7 +602,7 @@ each add one section), `src/cli/format.ts`,
 - scope: `POST /cameras/{id}/ptz` (`direction` with `steps`, `pan` and `tilt`, or `home`) sent as K-commands over the camera's TUTK session from go2rtc's `pkg/wyze` (read go2rtc's MIT code and the Pan v3 fix; a needed patch is a `replace` to a fork listed in PATCHES.md). Demo cameras with `ptz` move a virtual position reported in `/status`. Other sources answer 501. The stream client gets `ptz()`. Answer open question 4 as far as the code shows.
 - done when: Go tests send each request shape to a stub camera session and see the right K-command bytes, demo moves and reports position, a non-Pan or unknown camera answers 501, and nothing about the camera reaches the logs; a MANUAL line covers a real Pan camera.
 
-### M4.7 Controls and Actions on the Camera view ☐
+### M4.7 Controls and Actions on the Camera view ✅ (#107)
 - issue: [#91](https://github.com/pkkid/cam-ui/issues/91)
 - after: M4.1, M4.5
 - docs: ux/pages/camera.md (Panel), mockups/02-camera.html, mockups/07-confirms.html, design/design-system.md
