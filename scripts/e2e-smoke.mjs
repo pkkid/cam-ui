@@ -944,12 +944,7 @@ async function main() {
     const fx = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
     const { ACCOUNTS } = fx;
     account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
-    // --events: the fake's clock stops at its start. It dates events from its clock on every list
-    // (fixtures.ts events()), and an event's id holds its time, so a running clock gives every list
-    // new ids and the clip of a listed event can no longer be found. The budget is raised to match,
-    // since a stopped clock never opens a new rate-limit window.
-    const stopped = Date.now();
-    fake = await startFakeWyze(opts.events ? { clock: () => stopped, budget: 100_000 } : {});
+    fake = await startFakeWyze();
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
     if (opts.events) {
@@ -963,7 +958,7 @@ async function main() {
       // The app's local midnight falls in the hour before the earliest of the cameras' newest events
       // (a whole-hour time zone, TZ for the app only), so whenever the run starts every camera has
       // events today (the today strip) and yesterday (two day groups).
-      const newest = fake.devicesOf(FAKE_EMAIL).map((d) => fx.events(d, stopped)).filter((l) => l.length).map((l) => Math.max(...l.map((e) => e.event_ts)));
+      const newest = fake.devicesOf(FAKE_EMAIL).map((d) => fx.events(d, fake.eventsAt)).filter((l) => l.length).map((l) => Math.max(...l.map((e) => e.event_ts)));
       const midnight = Math.floor((Math.min(...newest) - 1) / 3_600_000) * 3_600_000;
       let offset = (24 - new Date(midnight).getUTCHours()) % 24;
       if (offset > 14) offset -= 24;

@@ -318,9 +318,10 @@ export type FakeEvent = {
  * captured `event_value` "13", for every camera that is online and on, none
  * for the rest. The first has a thumbnail and two clips (`type` 1, 2 and 3,
  * as `HL_CAM4` showed), the second a thumbnail only (as `WYZE_CAKP2JFUS`
- * showed), the third a thumbnail and one clip. Times are relative to the
- * fake's clock so tests are stable; `begin_time` and `end_time` are epoch ms
- * 10 to 30 seconds apart (the capture kept only their type).
+ * showed), the third a thumbnail and one clip. Times are relative to `now`,
+ * the fake's start time (`eventsAt`), so ids stay the same for its life;
+ * `begin_time` and `end_time` are epoch ms 10 to 30 seconds apart (the
+ * capture kept only their type).
  */
 export function events(d: FakeDevice, now: number): FakeEvent[] {
   if (d.product_type !== "Camera" || d.conn_state !== 1 || d.device_params.power_switch === 2) return [];
