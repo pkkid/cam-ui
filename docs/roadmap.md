@@ -648,7 +648,7 @@ each add one section), `src/cli/format.ts`,
 - after: M4.1, M4.2, M4.3, M4.4, M4.5, M4.6, M4.7, M4.8, M4.9, M4.10, M4.11
 
 Carried from M4 (to M5 unless the review says otherwise):
-- Wyze night vision, status light, flip and spotlight have no mapped property (review question 1): map them from a `pnpm wyze:capture` diff after toggling each in the Wyze app.
+- Wyze night vision, status light, flip and spotlight have no mapped property (review question 1, decided: an M5 story). The maintainer toggles each in the Wyze app between two `pnpm wyze:capture` runs; a worker maps the property ids from the diff.
 - Pan and tilt on real hardware is unverified (K11000 units and signs, K11018 scale, K11004 argument); Pan v1, v2 and Pro have no `ptz` until a public client or contributor shows them panning. Drop the go2rtc fork (`streamd/PATCHES.md`) when upstream ships PTZ.
 - `fakeSource` in `src/main/streamd.ts` drops `ptz=true`, so the fake cannot pan and the e2e only proves the step reaches `streamd`.
 - Floodlight cameras have no light tool on wall tiles (M4.9 built Spotlight only).
