@@ -132,6 +132,11 @@ export type FakeWyzeOptions = {
 
 export type FakeWyze = {
   origin: string;
+  /**
+   * Epoch ms the fake's events are dated from: its clock at start, fixed for
+   * the fake's life, so every list answers the same events (and ids).
+   */
+  eventsAt: number;
   /** Pass to the client: every host is the fake's origin. */
   hosts: { auth: string; app: string; appCore: string };
   requests: FakeRequest[];
@@ -198,12 +203,15 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
   const mediaRefusals: { status: number; left: number }[] = [];
   let windowStart = clock();
   let used = 0;
+  // Events are dated once: the client's event id holds the event time, so dating them per request would change every id.
+  const eventsAt = clock();
 
   const byUser = (userId: string) => accounts.find((a) => a.userId === userId);
   const devicesOf = (a: FakeAccount): FakeDevice[] => a.devices.map((mac) => allDevices.get(mac)).filter((d): d is FakeDevice => !!d);
 
   const fake: FakeWyze = {
     origin: "",
+    eventsAt,
     hosts: { auth: "", app: "", appCore: "" },
     requests: [],
     count: (path) => fake.requests.filter((r) => r.path === path).length,
@@ -493,7 +501,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       }
       const cams = devicesOf(account).filter((d) => d.product_type === "Camera" && (!macs.length || macs.includes(d.mac)));
       const all = cams
-        .flatMap((d) => fx.events(d, now))
+        .flatMap((d) => fx.events(d, eventsAt))
         .filter((e) => e.event_ts >= begin && e.event_ts <= end)
         .sort((a, b) => (body.order_by === 1 ? a.event_ts - b.event_ts : b.event_ts - a.event_ts));
       const signedUrl = (u: string) => `${fake.origin}${u}?sig=${mediaSig}`;

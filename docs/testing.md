@@ -160,9 +160,9 @@ fake serves real media for its events: the demo's Front door clip
 Before signing in, the run sets Events' last seen to a day ago (the
 `cam-ui:events-seen:v1` view state, then a reload), as for a person who
 last opened Events yesterday; a first run starts it at now and would count
-nothing. The fake's clock is stopped at its start for this run: the fake
-dates its events from its clock on every list, and an event's id holds its
-time, so a running clock would give each list new ids. The app runs in a
+nothing. The fake dates its events once, from its start time
+(`fake.eventsAt`), so an event's id (which holds its time) is the same in
+every list for the fake's life, `pnpm dev:fake` included. The app runs in a
 whole-hour time zone (`TZ`) whose midnight falls in the hour before the
 earliest of the cameras' newest events, so whenever the run starts every
 camera has events today and yesterday. Then it:
