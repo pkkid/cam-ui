@@ -4,8 +4,10 @@
  * signin-fake.test.ts does, then opens Den from the wall, turns its motion
  * detection on and checks the fake's properties changed, takes a snapshot
  * into a temp folder, restarts it through the confirm and checks the fake
- * took the restart and the tile plays again, and presses Pan right on the
- * Pan camera (Nursery) and checks the stream server answered.
+ * took the restart and the tile plays again, and pans the Pan camera
+ * (Nursery): Pan right lights while held and no step fails, and a goto
+ * answers ok, since its demo
+ * clip keeps ptz=true and the stream server moves its demo position.
  *
  * Once more it must fail, with the control, the confirm and the snapshot
  * each broken: the fake refuses every write, the confirm is answered
@@ -31,7 +33,7 @@ type Camera = {
   snapshot?: { toast: { kind: string; title: string; detail: string } | null; files: number; picture: boolean; inFolder: boolean };
   restart?: { confirmTitle?: string; beforeConfirm?: number; took?: boolean };
   tileBack?: boolean;
-  ptz?: { camera: string | null; answer?: string | null };
+  ptz?: { camera: string | null; click?: string | null; answer?: string | null; goto?: string };
 };
 
 type Result = { ok: boolean; signedIn?: boolean; signedOut?: boolean; frames?: number; camera?: Camera; problems: string[] };
@@ -68,8 +70,8 @@ describe.skipIf(!enabled || process.platform !== "linux")("the Camera view end t
     // The confirm named the camera, nothing restarted before it was answered, then the fake took it.
     expect(cam?.restart).toEqual({ confirmTitle: "Restart Den?", beforeConfirm: 0, took: true });
     expect(cam?.tileBack).toBe(true);
-    // The step reached the stream server, which cannot pan a demo clip.
-    expect(cam?.ptz).toEqual({ camera: "Nursery", answer: "This camera's stream does not support that." });
+    // The stream server panned the Pan camera's demo position: no failure, and a goto answered ok.
+    expect(cam?.ptz).toEqual({ camera: "Nursery", click: "held", answer: null, goto: "ok" });
     expect(result.signedOut).toBe(true);
   });
 
@@ -84,6 +86,6 @@ describe.skipIf(!enabled || process.platform !== "linux")("the Camera view end t
     expect(result.problems.filter((p) => !/^(control|restart|snapshot): /.test(p))).toEqual([]);
     expect(result.camera?.restart?.beforeConfirm).toBe(0);
     expect(result.camera?.tileBack).toBe(true);
-    expect(result.camera?.ptz?.answer).toBe("This camera's stream does not support that.");
+    expect(result.camera?.ptz).toMatchObject({ click: "held", answer: null, goto: "ok" });
   });
 });

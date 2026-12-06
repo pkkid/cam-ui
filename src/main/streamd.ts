@@ -78,11 +78,21 @@ export function findStreamd(inputs: BinaryInputs, exists: (file: string) => bool
 export const MISSING_STREAMD = "stream server not found; demo shows simulated stream status (run pnpm streamd to build it)";
 export const MISSING_STREAMD_LIVE = "stream server not found; cameras show no video (run pnpm streamd to build it)";
 
-/** `pnpm dev:fake` only: the fake Wyze's sources play the demo clips, in turn. */
-export function fakeSource(_source: StreamSource, index: number): string {
+/**
+ * `pnpm dev:fake` only: the fake Wyze's sources play the demo clips, in turn.
+ * A source marked `ptz=true` keeps the mark, so the fake's Pan camera pans
+ * the stream server's demo position.
+ */
+export function fakeSource(source: StreamSource, index: number): string {
   const clips = Object.values(DEMO_CLIPS);
-  return `demo:${clips[index % clips.length]}`;
+  return `demo:${clips[index % clips.length]}${hasPtz(source.url) ? "?ptz=true" : ""}`;
 }
+
+/** Whether a source URL carries `ptz=true` (src/core/brands/wyze/sources.ts adds it for `ptz` cameras). */
+const hasPtz = (url: string): boolean => {
+  const q = url.indexOf("?");
+  return q >= 0 && new URLSearchParams(url.slice(q + 1)).getAll("ptz").includes("true");
+};
 
 export type LiveStreamsHostOptions = {
   /** The engine's settings: saved paths and qualities. */

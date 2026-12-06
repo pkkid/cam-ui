@@ -137,7 +137,8 @@ export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedi
 
 /**
  * The backend method each capability needs, or null when the stream server
- * provides it (video quality, talk, stream paths) or the host does
+ * provides it (video quality, talk, stream paths, pan and tilt over the
+ * camera's stream session: `StreamServer.ptz`) or the host does
  * (snapshots: the window's live frame, with the optional `thumbnail` as the
  * fallback).
  */
@@ -158,7 +159,7 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   spotlight: "setProperty",
   floodlight: "setProperty",
   siren: "runAction",
-  ptz: "runAction",
+  ptz: null,
   ptz_presets: "runAction",
   ptz_tracking: "setProperty",
   sd_card: "runAction",
