@@ -288,6 +288,9 @@ type fakeProducer struct {
 	track  *core.Receiver
 	stop   chan struct{}
 	once   sync.Once
+	// videoFrames > 0: only that many video frames, then the session runs on
+	// without video, as when a camera keeps sending only audio.
+	videoFrames int
 }
 
 func (p *fakeProducer) GetMedias() []*core.Media { return p.medias }
@@ -311,7 +314,7 @@ func (p *fakeProducer) Start() error {
 		p.mu.Lock()
 		tr := p.track
 		p.mu.Unlock()
-		if tr != nil {
+		if tr != nil && (p.videoFrames == 0 || n < p.videoFrames) {
 			tr.Input(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(n), Timestamp: uint32(n) * demoTicks}, Payload: p.clip.frames[n%len(p.clip.frames)]})
 		}
 	}
@@ -526,6 +529,35 @@ func TestWyzeReportsInOrder(t *testing.T) {
 		if strings.Count(logs, live) != 1 || strings.Count(logs, failed) != 1 || strings.Index(logs, live) > strings.Index(logs, failed) {
 			t.Fatalf("round %d: reports out of order:\n%s", i, logs)
 		}
+	}
+}
+
+// A camera whose video stops while its session runs on (audio only) stops
+// being live: it ends as timeout, and the log says so without the source.
+func TestWyzeVideoStoppedNotLive(t *testing.T) {
+	old := videoStall.Swap(int64(300 * time.Millisecond))
+	t.Cleanup(func() { videoStall.Store(old) })
+	setDialer(t, func(string) (wyzeProducer, error) {
+		c, err := loadClip(testDemoDir, "front-door", "hd")
+		if err != nil {
+			return nil, err
+		}
+		medias := []*core.Media{
+			{Kind: core.KindVideo, Codecs: []*core.Codec{c.codec}},
+			{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{{Name: core.CodecPCMA, ClockRate: 8000}}},
+		}
+		return &fakeProducer{medias: medias, clip: c, stop: make(chan struct{}), videoFrames: 5}, nil
+	})
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.7")}}})
+	h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" })
+	c := h.waitFor("w", 5*time.Second, func(c CameraStatus) bool { return c.State != "live" })
+	if c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout || c.LastError.Message != errWyzeStopped.msg {
+		t.Fatalf("after the video stopped: %+v", c)
+	}
+	if leaked := secretsIn(h.stderr.String(), "192.0.2.7"); len(leaked) > 0 {
+		t.Errorf("log carries %v", leaked)
 	}
 }
 

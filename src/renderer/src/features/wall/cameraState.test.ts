@@ -92,6 +92,18 @@ describe("tile look per state", () => {
     expect(tileLook(camera({ state: "needs_cloud" }), undefined, NOW)).toMatchObject({ look: "needs_cloud", watermark: { icon: "cloud" }, action: null });
   });
 
+  it("tells a supported camera missing its connection details from one that is not supported", () => {
+    const missing = camera({ state: "unsupported", path: { preferred: "tutk", override: null } });
+    expect(tileLook(missing, undefined, NOW)).toMatchObject({
+      look: "unsupported",
+      picture: "none",
+      watermark: { icon: "unsupported", title: "Missing connection details", detail: "Re-import cameras in Settings to fetch them" },
+      label: "Front door, missing connection details",
+    });
+    // The stream server calling it unsupported (firmware it cannot play) is not missing details.
+    expect(tileLook(missing, stream({ state: "unsupported" }), NOW).watermark).toMatchObject({ title: "Not supported" });
+  });
+
   it("prefers the stream server's state over the camera list's", () => {
     expect(stateOf(camera({ state: "live" }), stream({ state: "reconnecting" }))).toBe("reconnecting");
     expect(stateOf(camera({ state: "off" }), undefined)).toBe("off");

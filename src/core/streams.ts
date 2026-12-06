@@ -34,6 +34,14 @@ export interface StreamServer {
    * Optional: stream servers without real sources (demo, none) skip it.
    */
   setCameras?(cameras: StreamCamera[]): Promise<void>;
+  /**
+   * The cameras that have a stream source, as last read from their brands
+   * (no brand call of its own), so a supported camera without one shows
+   * "Missing connection details" instead of `connecting`. Null when not
+   * known (a brand's sources could not be read). Optional: stream servers
+   * without real sources (demo, none) skip it.
+   */
+  served?(): Promise<readonly CameraId[] | null>;
   /** Stops the stream server. Optional, as setCameras. */
   close?(): Promise<void>;
 }

@@ -15,7 +15,9 @@
  *   details afresh (`sources({ fresh })`), so new keys reach the server.
  *
  * Cameras without a source (no path the app can play yet, such as WebRTC
- * in M3) never reach the server; `camera.list` shows them as unsupported.
+ * in M3) never reach the server; `camera.list` shows them as unsupported,
+ * and a supported one (its brand lacks its connection details) as
+ * "Missing connection details" through `served`.
  *
  * When no backend is signed in (the last account signed out) the server is
  * stopped (`stop`), closing its viewers, and nothing starts it again until
@@ -308,6 +310,12 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
           },
         }
       : {}),
+    served: async () => {
+      // The list as last built (a rebuild only when something changed): no brand call of its own.
+      const built = await sync();
+      // A brand whose sources could not be read: its cameras' details are not known.
+      return built.failed.size ? null : built.cameras.map((c) => c.id);
+    },
     ...(server.close ? { close: () => (server.close as () => Promise<void>)() } : {}),
     resync,
     afterExecute: (id) => {
