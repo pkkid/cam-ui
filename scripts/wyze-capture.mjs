@@ -55,10 +55,12 @@ const SC_SV = {
 /**
  * Public constants of the Wyze Android app for signed requests, as wyzeapy
  * and wyze-sdk describe them (read for behaviour only): the app id, its
- * app info string, and the signing secret. Not secrets of the account.
+ * app info string, and the signing secret. Not secrets of the account. The
+ * same values and scheme as the app's client (src/core/brands/wyze/signing.ts,
+ * app version DEFAULT_APP_VERSION), so the capture checks what the app sends.
  */
 const SIGNED_APP_ID = "9319141212m2ik";
-const SIGNED_APP_INFO = "wyze_android_2.19.14";
+const SIGNED_APP_INFO = "wyze_android_2.50.6.9";
 const SIGNING_SECRET = "wyze_app_secret_key_132";
 /** The Wyze app's public key for the auth host; the second-factor calls send it. */
 const AUTH_APP_KEY = "RckMFKbsds5p6QY3COEXc2ABwNTYY0q18ziEiSEm";
@@ -417,6 +419,7 @@ export function signedHeaders(bodyText, accessToken, phoneId, nonce) {
     access_token: accessToken,
     requestid: md5(md5(String(nonce))),
     signature2: createHmac("md5", key).update(bodyText).digest("hex"),
+    "user-agent": SIGNED_APP_INFO,
   };
 }
 
@@ -539,7 +542,9 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     const end = Date.now();
     const range = { begin_time: end - DAY_MS, end_time: end, count: EVENT_COUNT, order_by: 2, event_value_list: [], event_tag_list: [] };
     const nonce = Date.now();
-    const signedBody = JSON.stringify({ device_id_list: [d.mac], device_mac_list: [d.mac], event_type: "", ...range, nonce: String(nonce) });
+    // Keys sorted, as the app's client sends them.
+    const fields = { device_id_list: [d.mac], device_mac_list: [d.mac], event_type: "", ...range, nonce: String(nonce) };
+    const signedBody = JSON.stringify(Object.fromEntries(Object.entries(fields).sort(([a], [b]) => (a < b ? -1 : 1))));
     const headers = signedHeaders(signedBody, accessToken, phoneId, nonce);
     secrets.push(headers.signature2, headers.requestid);
     await wait(GAP_MS);

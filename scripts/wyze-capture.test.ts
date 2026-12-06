@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { signature as appSignature } from "../src/core/brands/wyze/signing";
 import { DEVICES, type FakeAccount, iotcInfo, PLAIN, SMS, TOTP } from "../test/fake-wyze/fixtures";
 import { type FakeWyze, startFakeWyze, wyzeHash } from "../test/fake-wyze/server";
 
@@ -415,6 +416,10 @@ describe("wyze-capture events", () => {
     for (const c of calls.filter((x) => x.url.endsWith("/v4/device/get_event_list"))) {
       expect(c.headers.signature2).toBe(expectedSignature(c.raw, PLANTED.accessToken));
       expect(c.headers.appid).toBe("9319141212m2ik");
+      // The same signature, keys order and user agent as the app's own client.
+      expect(c.headers.signature2).toBe(appSignature(c.raw, PLANTED.accessToken));
+      expect(Object.keys(JSON.parse(c.raw))).toEqual(Object.keys(JSON.parse(c.raw)).sort());
+      expect(c.headers["user-agent"]).toBe(c.headers.appinfo);
       expect(c.headers.access_token).toBe(PLANTED.accessToken);
       expect(c.headers.requestid).toBe(createHash("md5").update(createHash("md5").update(String(c.body.nonce)).digest("hex")).digest("hex"));
       expect(c.raw).not.toContain(PLANTED.accessToken);
@@ -641,6 +646,9 @@ describe("wyze-capture against the fake Wyze", () => {
         // One per camera: the models' own reads plus every other camera's properties.
         expect(wyze.count("/app/v2/device/get_device_Info")).toBe(DEVICES.filter((d) => d.product_type === "Camera").length);
         expect(files.map((f) => f.name)).toContain("properties.json");
+        // The fake (M5.5) checks the signature: the signed call is accepted, so no v2 fallback.
+        expect(JSON.parse(files.find((f) => f.name === "get_event_list.HL_CAM4.json")!.text).response.data.event_list).toBeInstanceOf(Array);
+        expect(files.some((f) => f.name.startsWith("get_event_list_v2."))).toBe(false);
 
         const secrets = [account.email, account.password, account.keyId, account.apiKey, account.userId, account.nickname, wyzeHash(account.password), ...wyze.issued, "fake-totp-app"];
         if (account.code) secrets.push(account.code);

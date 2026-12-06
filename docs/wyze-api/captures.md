@@ -41,9 +41,10 @@ event list carries their URLs; the script keeps only their file type).
 ### The signed request
 
 Written fresh from how public clients (wyzeapy, wyze-sdk) describe the
-Wyze app's signed calls; no AGPL code was read. The body is compact JSON
-with a `nonce`; headers `appid` (`9319141212m2ik`), `appinfo`
-(`wyze_android_2.19.14`), `phoneid`, `access_token`, `requestid` (MD5 of
+Wyze app's signed calls; no AGPL code was read, and it matches the app's
+own client (`src/core/brands/wyze/signing.ts`). The body is compact JSON
+with sorted keys and a `nonce`; `User-Agent` is the app info; headers `appid` (`9319141212m2ik`), `appinfo`
+(`wyze_android_2.50.6.9`), `phoneid`, `access_token`, `requestid` (MD5 of
 the MD5 of the nonce) and `signature2`: HMAC-MD5 over the exact body text,
 keyed with the hex MD5 of the access token followed by the app's public
 signing secret. The body sends the camera's MAC as both `device_id_list`
