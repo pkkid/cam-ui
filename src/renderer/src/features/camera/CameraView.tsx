@@ -1,0 +1,187 @@
+/**
+ * Camera (`#/camera/:id`, docs/ux/pages/camera.md, mockup 02-camera): one
+ * camera, large. Full window width: the video on the left and a 340px panel
+ * on the right, the panel under the video below 1100px (the view then
+ * scrolls). Reads `camera.get` (every 60s), `stream.status` for the camera
+ * (every 2s), `camera.list` (the switcher and Prev and Next, wall order) and
+ * `app.settings.get` (its saved quality).
+ *
+ * Snapshot uses the wall's `takeSnapshot` (M4.4).
+ *
+ * Topbar: the crumbs end in the camera switcher (CameraSwitcher.tsx), the
+ * subtitle says what plays or the state, and Prev and Next (`[` and `]`)
+ * step through the wall's cameras.
+ *
+ * The panel's sections, top to bottom: Controls (M4.7), Pan and tilt (M4.8,
+ * Pan models), Details, and Actions (M4.7) at the bottom, apart.
+ */
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+
+import { Link, navigate, pathFor } from "~/app/router";
+import { routeById, type PageProps } from "~/app/routes";
+import { affectedBy, execute, invalidate, useCommands, useQuery } from "~/app/useCommand";
+import { Button } from "~/components/ui/button";
+import { toast } from "~/components/ui/toast";
+import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
+import { tileLook, type TileLook } from "~/features/wall/cameraState";
+import { takeSnapshot } from "~/features/wall/useSnapshot";
+import type { AppSettings, CameraView as Camera, Quality, StreamStatus } from "../../../../core/model";
+import { CameraSwitcher, stepCamera } from "./CameraSwitcher";
+import { cameraSubtitle } from "./ControlBar";
+import { DetailsSection } from "./DetailsSection";
+import { VideoPane } from "./VideoPane";
+
+const LATER = "comes in a later milestone";
+
+/** The current time, ticking every `ms`, for Motion and "Turned off 2h ago". */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** Runs a write and refetches what it changes. Errors become a toast. */
+async function write(id: string, params: Record<string, unknown>, failure: string): Promise<boolean> {
+  const res = await execute(id, params);
+  invalidate(affectedBy(id));
+  if (!res.ok) toast.error(failure, { detail: res.error.message });
+  return res.ok;
+}
+
+/** Anything open over the view (a dialog, popover, menu or list) keeps `[` and `]` for itself. */
+const OVERLAY = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
+const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** `[` and `]` with no modifier, outside fields and overlays: -1 or 1, else null. */
+export function stepKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): -1 | 1 | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  return e.key === "[" ? -1 : e.key === "]" ? 1 : null;
+}
+
+export function CameraView({ params }: PageProps) {
+  const ref = params.id ?? "";
+  const got = useQuery<Camera>("camera.get", { camera: ref }, { poll: true, enabled: ref !== "" });
+  const camera = got.data;
+  const id = camera?.id;
+  const streams = useQuery<StreamStatus[]>("stream.status", { camera: id }, { poll: true, enabled: id !== undefined });
+  const list = useQuery<Camera[]>("camera.list", undefined, { poll: true });
+  const settings = useQuery<AppSettings>("app.settings.get");
+  const commands = useCommands();
+  const now = useNow(5000);
+  const [retrying, setRetrying] = useState(false);
+  const [connected, setConnected] = useState<TileLook | null>(null);
+  useTopBarUpdated(got.fetchedAt);
+
+  const cameras = list.data ?? (camera ? [camera] : []);
+  const stream = streams.data?.find((s) => s.camera === id);
+  const has = (cmd: string) => commands?.some((c) => c.id === cmd) === true;
+
+  const step = useCallback(
+    (dir: -1 | 1) => {
+      if (!id) return;
+      const to = stepCamera(cameras, id, dir);
+      if (to) navigate(pathFor("camera", { id: to.id }));
+    },
+    [cameras, id],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const dir = stepKey(e);
+      if (dir === null || e.defaultPrevented || inField(e.target) || document.querySelector(OVERLAY)) return;
+      e.preventDefault();
+      step(dir);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step]);
+
+  if (got.error && !camera) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-7 text-center text-[13px] text-muted-foreground">
+        <span>Could not open this camera: {got.error.message}</span>
+        <Button variant="outline" size="tool" render={<Link to={routeById("wall").path} />}>
+          Back to Cameras
+        </Button>
+      </div>
+    );
+  }
+  if (!camera) return <div className="flex-1" />;
+
+  const look = tileLook(camera, stream, now);
+  const shown = connected && connected.state === look.state ? connected : look;
+  const prev = stepCamera(cameras, camera.id, -1);
+  const next = stepCamera(cameras, camera.id, 1);
+  const savedQuality = settings.data?.cameras[camera.id]?.quality;
+
+  const retry = async () => {
+    setRetrying(true);
+    await Promise.all([got.refetch({ fresh: true }), streams.refetch({ fresh: true })]);
+    setRetrying(false);
+  };
+  const turnOn: { run?: () => void; title: string } = !camera.capabilities.includes("power")
+    ? { title: "This camera cannot be turned on from Cam UI" }
+    : !has("camera.on")
+      ? { title: `Turn on ${LATER}` }
+      : { run: () => void write("camera.on", { camera: camera.id }, `Could not turn on ${camera.displayName}`), title: `Turn on ${camera.displayName}` };
+  const setQuality = async (q: Quality) => {
+    await write("stream.quality.set", { camera: camera.id, quality: q }, `Could not change the quality of ${camera.displayName}`);
+    // The saved quality lives in app.settings.get, which a stream write's own areas do not cover.
+    invalidate(["app.settings.get"]);
+  };
+  const snapshot = !camera.capabilities.includes("snapshot")
+    ? null
+    : has("camera.snapshot")
+      ? { run: () => void takeSnapshot(camera), title: `Snapshot of ${camera.displayName}` }
+      : { title: `Snapshot ${LATER}` };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 min-[1100px]:overflow-hidden">
+      <TopBarTitle>
+        <CameraSwitcher camera={camera} cameras={cameras} onPick={(to) => navigate(pathFor("camera", { id: to }))} />
+      </TopBarTitle>
+      <TopBarSubtitle>{cameraSubtitle(shown, stream)}</TopBarSubtitle>
+      {/* Below 1100px the topbar is tight: Prev and Next drop their words so the crumbs keep room. */}
+      <TopBarTools>
+        <Button variant="outline" size="tool" disabled={!prev} title={prev ? `Previous camera: ${prev.displayName} ([)` : "Previous camera ([)"} onClick={() => step(-1)}>
+          <ChevronLeft />
+          <span className="max-[1099px]:sr-only">Prev</span>
+        </Button>
+        <Button variant="outline" size="tool" disabled={!next} title={next ? `Next camera: ${next.displayName} (])` : "Next camera (])"} onClick={() => step(1)}>
+          <span className="max-[1099px]:sr-only">Next</span>
+          <ChevronRight />
+        </Button>
+      </TopBarTools>
+
+      <div className="flex flex-col gap-5 min-[1100px]:grid min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:grid-rows-[minmax(0,1fr)]">
+        <div data-slot="camera-video-column" className="min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
+          <VideoPane
+            key={camera.id}
+            camera={camera}
+            stream={stream}
+            look={look}
+            savedQuality={savedQuality}
+            onQuality={(q) => void setQuality(q)}
+            onRetry={() => void retry()}
+            retrying={retrying}
+            onTurnOn={turnOn.run}
+            turnOnTitle={turnOn.title}
+            snapshot={snapshot}
+            onLook={setConnected}
+          />
+        </div>
+
+        <aside data-slot="camera-panel" aria-label="Camera panel" className="flex min-w-0 flex-col gap-6 pb-6 min-[1100px]:overflow-y-auto min-[1100px]:pe-0.5">
+          {/* M4.7: <ControlsSection />, dimmed while the camera is off. */}
+          {/* M4.8: <PtzSection /> for cameras with `ptz`. */}
+          <DetailsSection camera={camera} stream={stream} />
+          {/* M4.7: <ActionsSection /> last, apart from the rest. */}
+        </aside>
+      </div>
+    </div>
+  );
+}

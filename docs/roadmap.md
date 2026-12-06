@@ -586,7 +586,7 @@ each add one section), `src/cli/format.ts`,
 - scope: `camera.snapshot` (`query`, `sensitive: "image"`, needs `snapshot`), with no new binary (maintainer's answer to open question 3, 2026-12-05). The window grabs the frame from its `<video>` at full quality. The CLI and MCP get that live frame through the host when the window is open and playing the camera; otherwise they fall back to the brand's latest cloud thumbnail (Wyze: `camera_thumbnails` from the list, fetched by core), and the result says `source: "live"` or `source: "thumbnail"` with its age. A camera with neither answers `not_supported`. The window saves to the snapshots folder; the CLI writes a file; MCP returns an image only with Allow camera images on. No picture is cached on disk. `streamd` gets no snapshot route; update stream-server.md to drop it.
 - done when: tests take a snapshot of a demo camera on each surface (live with the window playing it, thumbnail without, with `source` and age), MCP refuses it with images off, the audit records the call and never the image, and no file appears outside the chosen folder.
 
-### M4.5 Camera view ☐
+### M4.5 Camera view ✅ (#103)
 - issue: [#89](https://github.com/pkkid/cam-ui/issues/89)
 - after: M3.R
 - docs: ux/pages/camera.md, mockups/02-camera.html, ux/overview.md (routes), design/design-system.md
