@@ -12,12 +12,14 @@
  * `setScenario` rebuilds the fixtures, which undoes every write.
  */
 
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { type Backend, BackendError, type SetupSpec } from "../backend";
 import type * as M from "../model";
 import { CAPABILITIES } from "../model";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
-import { sceneSvg } from "./scenes";
+import { DEMO_CLIPS } from "./streams";
 import { demoThumbnail } from "./thumbnail";
 
 export const DEMO_BRAND = "demo";
@@ -75,7 +77,16 @@ export type DemoBackendOptions = {
   scenario?: ScenarioName;
   /** How long each call waits in the `slow` scenario, in ms. */
   slowMs?: number;
+  /**
+   * The demo clips folder (test/fixtures/demo in a checkout, <resources>/demo
+   * packaged: `demoClipsDir` in src/main/streamd.ts). Event clips are
+   * `events/<clip>.mp4` in it. Without it, clips answer not_supported.
+   */
+  clipsDir?: string;
 };
+
+/** An event clip in the demo clips folder: `events/<clip>.mp4`. */
+export const demoEventClip = (clipsDir: string, scene: keyof typeof DEMO_CLIPS): string => path.join(clipsDir, "events", `${DEMO_CLIPS[scene]}.mp4`);
 
 /** The state the demo backend and the demo stream server share. */
 export interface DemoWorld {
@@ -425,17 +436,23 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       const out = fx.events.filter((e) => withEvents.has(e.camera) && (!cameras || cameras.has(e.camera)) && (!types || types.has(e.type)) && (!query.since || e.at >= query.since));
       return clone(query.limit !== undefined ? out.slice(0, Math.max(0, query.limit)) : out);
     },
+    // Thumbnails: the camera's scene as a small PNG. Clips: the scene's short MP4 from the demo clips folder.
     eventMedia: async (id, kind) => {
       await gate();
       requireSignedIn();
       const ev = findEvent(id);
       const dc = cam(ev.camera);
-      if (kind === "clip") {
-        if (!ev.hasClip) throw new BackendError("bad_params", "That event has no clip.");
-        throw new BackendError("not_supported", "The demo has no event clips.", { capability: "event_clips" });
+      if (kind === "thumbnail") {
+        const { data, mimeType } = demoThumbnail(dc.scene, dc.camera.settings.nightVision === "on", Date.parse(ev.at));
+        return { data, mimeType };
       }
-      const time = ev.at.slice(0, 19).replace("T", " ");
-      return new TextEncoder().encode(sceneSvg(dc.scene, { night: dc.camera.settings.nightVision === "on", time, label: `${dc.camera.name} ${ev.type}` }));
+      if (!ev.hasClip) throw new BackendError("bad_params", "That event has no clip.");
+      if (!opts.clipsDir) throw new BackendError("not_supported", "The demo clips folder is not set, so demo events have no clips.", { capability: "event_clips" });
+      const file = demoEventClip(opts.clipsDir, dc.scene);
+      const data = await readFile(file).catch(() => {
+        throw new BackendError("not_supported", "The demo event clips are missing. Run pnpm demo:clips --events.", { capability: "event_clips" });
+      });
+      return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), mimeType: "video/mp4" };
     },
     // camera.snapshot's fallback: the scene as a small PNG, dated by the camera's latest event (none without one).
     thumbnail: async (id) => {

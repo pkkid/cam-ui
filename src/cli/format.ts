@@ -41,6 +41,8 @@ const isScalar = (v: unknown) => v === null || v === undefined || typeof v !== "
 /** One value as a table cell. Small flat objects show inline; other nested values are summarised; use json for detail. */
 export function cell(key: string, value: unknown, now: number): string {
   if (value === null || value === undefined || value === "") return MISSING;
+  // A picture's base64 (event.get with Allow camera images on): its size only; --format json has the bytes.
+  if (key === "data" && typeof value === "string") return `${formatBytes(Math.floor((value.length * 3) / 4))} picture (in --format json)`;
   if (Array.isArray(value)) {
     // A short list of words (capabilities, groups) reads inline.
     if (value.length > 0 && value.length <= 4 && value.every((v) => typeof v === "string" && v.length <= 24)) return value.join(", ");
@@ -115,6 +117,16 @@ const CHANGE_KEYS = ["camera", "message", "name", "setting", "value"];
 const isCameraChange = (v: unknown): v is { message: string } =>
   isRow(v) && Object.keys(v as object).sort().join() === CHANGE_KEYS.join() && typeof (v as { message?: unknown }).message === "string";
 
+/** `event.list` rows: the fields every `EventView` has. */
+const EVENT_KEYS = ["at", "camera", "durationSec", "hasClip", "id", "name", "type"];
+const isEventRows = (v: unknown[]): v is Record<string, unknown>[] => v.every((r) => isRow(r) && EVENT_KEYS.every((k) => k in (r as object)));
+
+/** Events for people: when, which camera (its display name), type, length, clip, then the id to pass to event.get. */
+function eventGrid(rows: Record<string, unknown>[], style: Style, now: number): string {
+  const cells = rows.map((r) => [cell("at", r.at, now), String(r.name), String(r.type), cell("durationSec", r.durationSec, now), r.hasClip ? "yes" : "no", String(r.id)]);
+  return renderGrid(["TIME", "CAMERA", "TYPE", "LENGTH", "CLIP", "ID"], cells, style, [false, false, false, true, false, false]);
+}
+
 /**
  * A command result as a table: arrays of objects as columns, objects as key
  * value rows, and a camera control's answer as its message. An object
@@ -124,6 +136,7 @@ const isCameraChange = (v: unknown): v is { message: string } =>
 export function renderTable(result: unknown, style: Style, now: number): string {
   if (Array.isArray(result)) {
     if (result.length === 0) return "No results.\n";
+    if (isEventRows(result)) return eventGrid(result, style, now);
     if (result.every(isRow)) return grid(result as Record<string, unknown>[], style, now);
     return `${result.map((v) => cell("", v, now)).join("\n")}\n`;
   }

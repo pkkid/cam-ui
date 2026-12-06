@@ -135,6 +135,12 @@ UI window is open and playing the camera (the frame comes from the window),
 else `thumbnail` (the brand's latest cloud thumbnail, `ageSec` old). New
 files are never written over (`Name 2026-12-05 14.03.22 (2).jpg`), mode 600.
 
+`event.clip.save --out` is the command's `path`: a folder (made when
+missing) or a new `.mp4` name, and never an existing file. It prints `{ "id",
+"camera", "at", "type", "durationSec", "hasClip", "name", "path", "bytes",
+"mimeType" }`, never the video. `event.get` adds the thumbnail as base64
+`data` with its `mimeType` only while Allow camera images is on.
+
 ## MCP server
 
 - One tool per command, named from the id (`camera_off`), with

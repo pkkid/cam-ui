@@ -239,9 +239,9 @@ brand's account; in the demo one that is off also does, except to
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `event.list` | query | `cameras?`, `types?`, `since?`, `limit?` | Motion, sound, person and other events the brand stored, from every camera with `events`. Poll 30s on Events | v1 |
-| `event.get` | query | `event` | One event with its thumbnail and clip (core fetches and serves the bytes; the renderer never gets a brand's URLs). Needs `events` | v1 |
-| `event.clip.save` | write | `event`, `path?` | Saves the clip as MP4. `sensitive: "image"` on the CLI and MCP. Needs `event_clips` | v1 |
+| `event.list` | query | `cameras?`, `types?`, `since?`, `limit?` | Motion, sound, person and other events the brand stored, newest first, from every camera with `events` (or the `cameras` given: `not_supported` for one without). Each is a `CameraEvent` plus `name`, the camera's display name. `limit` 1 to 1000, default 200. Poll 30s on Events, 60s elsewhere (`lib/events.ts`). Needs `events` | v1 |
+| `event.get` | query | `event` | One event plus `thumbnail` and `clip` (null without one) as opaque `cam-media://event/<id>/thumbnail\|clip` refs the host serves to the window from core; the renderer never gets a brand's URL. On the CLI and MCP, also the thumbnail itself (`data`, base64, and `mimeType`) while Allow camera images is on. Never cached. Needs `events` | v1 |
+| `event.clip.save` | write | `event`, `path?` (`out` on the CLI) | Saves the clip as MP4 into the snapshot folder, or `path`: a folder (made when missing) or a new `.mp4` name. Never over an existing file (`Name 2026-12-05 14.03.22 motion (2).mp4`), mode 600. Answers the event plus `path`, `bytes` and `mimeType`, never the video. An offline camera's clips still save (they are the brand's cloud recordings). `sensitive: "image"` on the CLI and MCP. Needs `event_clips` | v1 |
 | `event.delete` | destructive | `events: Ref[]` | Deletes recordings from the brand's cloud. Needs `event_delete` | later |
 
 ### app (`commands/app.ts`, scope app, no brand calls)
