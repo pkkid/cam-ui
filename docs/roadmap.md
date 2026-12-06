@@ -725,7 +725,7 @@ M5.7), `src/renderer/src/features/wall/CameraTile.tsx` (M5.12, then M5.8),
 (small edits by anyone). A story that adds a method to an interface lists
 every wrapper and test double of it (M4 review lesson).
 
-### M5.1 Event and property capture ☐
+### M5.1 Event and property capture ✅ (#128)
 - after: M4.R
 - docs: wyze-api/captures.md, wyze-api/endpoints.md (Events), open-questions.md (10), architecture/security.md
 - files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, docs/wyze-api/captures.md, docs/open-questions.md
