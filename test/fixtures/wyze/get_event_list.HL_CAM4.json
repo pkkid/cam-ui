@@ -1,0 +1,48 @@
+{
+  "endpoint": "POST app-core /app/v4/device/get_event_list (signed)",
+  "captured": "2026-12-06",
+  "response": {
+    "code": "1",
+    "ts": "integer",
+    "msg": "string",
+    "data": {
+      "event_list": [
+        {
+          "thumbnail_only": "boolean",
+          "event_id": "string:hex",
+          "device_id": "string:hex",
+          "device_model": "HL_CAM4",
+          "event_value": "13",
+          "event_ts": "integer",
+          "file_list": [
+            {
+              "type": 1,
+              "url": "string:url:jpg"
+            },
+            {
+              "type": 2,
+              "url": "string:url:mp4"
+            },
+            {
+              "type": 3,
+              "url": "string:url:mp4"
+            }
+          ],
+          "event_resources": {
+            "resource_type": "string",
+            "resource_version": "integer",
+            "begin_time": "integer",
+            "end_time": "integer"
+          },
+          "event_params": {},
+          "tag_list": [
+            103
+          ],
+          "read_state": 0
+        }
+      ],
+      "next_page": "boolean"
+    },
+    "traceId": "string:hex"
+  }
+}

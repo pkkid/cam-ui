@@ -1,6 +1,6 @@
 {
   "endpoint": "POST /app/v2/home_page/get_object_list",
-  "captured": "2026-12-05",
+  "captured": "2026-12-06",
   "response": {
     "code": "1",
     "ts": "integer",
@@ -21,7 +21,7 @@
           "group_id": "integer",
           "group_name": "string",
           "group_type_id": "integer",
-          "group_type_logo_url": "string:url",
+          "group_type_logo_url": "string:url:png",
           "logo_url": "string:empty"
         },
         {
@@ -34,7 +34,7 @@
           "group_id": "integer",
           "group_name": "string",
           "group_type_id": "integer",
-          "group_type_logo_url": "string:url",
+          "group_type_logo_url": "string:url:png",
           "logo_url": "string:empty"
         }
       ],
@@ -51,7 +51,7 @@
             "battery_charging_status": "string:empty",
             "camera_thumbnails": {
               "thumbnails_ts": "integer",
-              "thumbnails_url": "string:url"
+              "thumbnails_url": "string:url:jpg"
             },
             "co_alarm_switch": "integer",
             "comfort_standard_level": "integer",
@@ -110,7 +110,7 @@
             "battery_charging_status": "string:empty",
             "camera_thumbnails": {
               "thumbnails_ts": "integer",
-              "thumbnails_url": "string:url"
+              "thumbnails_url": "string:url:jpg"
             },
             "co_alarm_switch": "integer",
             "comfort_standard_level": "integer",
@@ -169,7 +169,7 @@
             "battery_charging_status": "string:empty",
             "camera_thumbnails": {
               "thumbnails_ts": "integer",
-              "thumbnails_url": "string:url"
+              "thumbnails_url": "string:url:jpg"
             },
             "co_alarm_switch": "integer",
             "comfort_standard_level": "integer",
