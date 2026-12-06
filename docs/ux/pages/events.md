@@ -28,6 +28,9 @@ days, Last 14 days). Set filters show as removable chips.
   camera**. Later: **Delete…** with the "Destructive" label.
 - Rows group under day headers ("Today", "Yesterday", "Tue Dec 1").
 - `Up` and `Down` move the selection; the player follows.
+- `#/events?camera=<id>` opens with the Camera filter on that camera, and
+  `?event=<id>` selects that event (widening Range until it shows). The
+  today strip links here.
 - Unseen events (newer than the last visit) have a small dot before the
   time. Opening Events marks them seen (view state, per computer).
 
