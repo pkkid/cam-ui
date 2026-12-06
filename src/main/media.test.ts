@@ -164,13 +164,15 @@ describe("serving cam-media://", () => {
     expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("fetches a clip from the brand once while <video> asks for ranges", async () => {
-    const backend = demoWithClips();
+  it("fetches a clip from the brand once while <video> asks for ranges, even one over the old 16 MB item cap", async () => {
+    const backend = demoWithClips(17 * 1024 * 1024);
     const spy = vi.spyOn(backend, "eventMedia");
     const event = await clipEvent(backend);
     const execute = serve(engineFor(backend));
     const url = eventMediaRef(event, "clip");
     await Promise.all([mediaResponse(get(url), execute), mediaResponse(get(url, { Range: "bytes=0-99" }), execute), mediaResponse(get(url, { Range: "bytes=-10" }), execute)]);
+    // One after another, as <video> seeks: the cache, not the shared fetch, answers.
+    for (const range of ["bytes=100-199", "bytes=5000000-"]) expect((await mediaResponse(get(url, { Range: range }), execute)).status).toBe(206);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 

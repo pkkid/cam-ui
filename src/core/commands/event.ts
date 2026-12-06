@@ -74,7 +74,7 @@ async function findEvent(ctx: CommandContext, id: EventId): Promise<{ event: Cam
   const cameras = await ctx.cameras();
   for (const { backend, cameras: list } of await eventSources(ctx, null)) {
     const found =
-      typeof backend.event === "function" ? await backend.event(id) : (await backend.events?.({ cameras: list.map((c) => c.id), limit: MAX_EVENT_LIMIT }))?.find((e) => e.id === id);
+      typeof backend.event === "function" ? await backend.event(id) : (await backend.events?.({ cameras: list.map((c) => c.id) }))?.find((e) => e.id === id);
     if (!found) continue;
     const camera = cameras.find((c) => c.id === found.camera);
     if (camera) return { event: found, camera, backend };
