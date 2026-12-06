@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuditList } from "../audit";
 import { createDemoBackend, DEMO_IDS } from "../demo";
 import { createEngine, DEFAULT_SETTINGS, memorySettings } from "../engine";
-import type { AppInfo, AppSettings, CameraView, HostEvent } from "../model";
+import type { AppInfo, AppSettings, CameraView, EventView, HostEvent } from "../model";
 import type { ScenarioResult } from "./demo";
 import { demoEngine, run, runErr, runOk } from "./testkit";
 
@@ -43,6 +43,15 @@ describe("app.cameras.set", () => {
     expect((await runOk<CameraView>("camera.get", { camera: "baby" }, engine)).id).toBe(DEMO_IDS.nursery);
     const list = await runOk<CameraView[]>("camera.list", {}, engine);
     expect(list.find((c) => c.id === DEMO_IDS.nursery)).toMatchObject({ hidden: true, displayName: "Baby" });
+  });
+
+  it("shows a local name on the next event.list, not after the events cache expires", async () => {
+    const engine = demoEngine();
+    const names = async () =>
+      new Set((await runOk<EventView[]>("event.list", {}, engine)).filter((e) => e.camera === DEMO_IDS.backyard).map((e) => e.name));
+    expect(await names()).toEqual(new Set(["Backyard"]));
+    await runOk("app.cameras.set", { camera: "Backyard", name: "Garden" }, engine);
+    expect(await names()).toEqual(new Set(["Garden"]));
   });
 
   it("clears prefs with null, false and an empty name", async () => {

@@ -30,13 +30,15 @@ asar: true
 # means streamd:all was not run, and dist:smoke fails on the missing binary.
 #
 # Demo mode streams the looping demo clips (test/fixtures/demo/*.h264, about
-# 11 MB), so every package carries them as <resources>/demo/. This top-level
-# list is merged with each platform's own extraResources.
+# 11 MB) and plays the demo event clips (events/*.mp4, about 800 KB), so
+# every package carries them as <resources>/demo/. This top-level list is
+# merged with each platform's own extraResources.
 extraResources:
   - from: test/fixtures/demo
     to: demo
     filter:
       - "*.h264"
+      - "events/*.mp4"
 
 mac:
   extraResources:

@@ -27,7 +27,7 @@ interface Backend {
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
   runAction?(id: CameraId, action: CameraAction): Promise<void>;
   events?(query: EventQuery): Promise<CameraEvent[]>;
-  eventMedia?(id: EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
+  eventMedia?(id: EventId, kind: "thumbnail" | "clip"): Promise<EventMedia>; // { data, mimeType }
   deleteEvents?(ids: EventId[]): Promise<void>;
   thumbnail?(id: CameraId): Promise<Picture | null>; // latest cloud thumbnail, camera.snapshot's fallback
   accountInfo?(): Promise<AccountInfo>; // email, name, plan for account.get; not a capability
@@ -102,18 +102,24 @@ The code is in `src/core/demo/`:
   events. Ids use locally administered MACs (`wyze:02DE...`) and addresses
   come from the documentation range `192.0.2.0/24`. Between them the
   cameras cover every capability; Shed has none.
-- `backend.ts`: `createDemoBackend({ clock, seed, scenario, slowMs })`.
+- `backend.ts`: `createDemoBackend({ clock, seed, scenario, slowMs, clipsDir })`.
   Writes check the camera's capability (`not_supported`) and reachability
   (`camera_offline`), then apply. A restart or firmware update shows
   `connecting` for 10s, the siren stops after 30s, and Front door records an
   event every 6 minutes while motion detection is on. `extras(id)` and
   `account()` expose what `Camera` does not hold. Event thumbnails are the
-  camera's scene; clips wait for the demo clips (M2).
+  camera's scene as a PNG. Event clips are short MP4s cut from each scene's
+  demo clip (`test/fixtures/demo/events/<scene>.mp4`, made by
+  `scripts/demo-clips.mjs --events`) and read from `clipsDir`: the repo's
+  folder in development, `<resources>/demo/` in a package. Without
+  `clipsDir`, or with the file missing, a clip answers `not_supported`.
 - `streams.ts`: `createDemoStreams(backend)`, a `StreamServer` over the same
   world, so stream status follows the cameras: `offline`, `off`,
   `connecting` during a restart, else the stream's own state with its path,
   route, codec, size for the chosen quality, and an fps and kbps that wander
-  a little. `connect` answers `stream_error` until M2. Hosts and the
+  a little. With the host's stream server (`server`) online cameras stream
+  their demo clip through `cam-ui-streamd`; without one, `connect` answers
+  `stream_error` and live numbers are simulated. Hosts and the
   testkit create the pair together.
 - `scenes.ts`: one illustrated SVG scene per camera (the mockups' six plus
   the Shed), with a night (grayscale infrared) variant and an optional
