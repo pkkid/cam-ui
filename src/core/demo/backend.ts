@@ -18,6 +18,7 @@ import { CAPABILITIES } from "../model";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
 import { sceneSvg } from "./scenes";
+import { demoThumbnail } from "./thumbnail";
 
 export const DEMO_BRAND = "demo";
 
@@ -426,6 +427,14 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       }
       const time = ev.at.slice(0, 19).replace("T", " ");
       return new TextEncoder().encode(sceneSvg(dc.scene, { night: dc.camera.settings.nightVision === "on", time, label: `${dc.camera.name} ${ev.type}` }));
+    },
+    // camera.snapshot's fallback: the scene as a small PNG, dated by the camera's latest event (none without one).
+    thumbnail: async (id) => {
+      await gate();
+      requireSignedIn();
+      const dc = cam(id);
+      if (!dc.camera.thumbnailAt) return null;
+      return demoThumbnail(dc.scene, dc.camera.settings.nightVision === "on", Date.parse(dc.camera.thumbnailAt));
     },
     deleteEvents: async (ids) => {
       await gate();

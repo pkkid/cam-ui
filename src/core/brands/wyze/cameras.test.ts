@@ -83,10 +83,10 @@ describe("Wyze cameras", () => {
       expect(cam?.brand).toBe("wyze");
       expect(cam?.firmware).toBe(d?.firmware_ver);
       if (e.supported) {
-        expect(cam?.capabilities).toEqual(["quality", "stream_path"]);
+        expect(cam?.capabilities).toEqual(["quality", "stream_path", "snapshot"]);
         expect(cam?.path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
       } else {
-        expect(cam?.capabilities).toEqual([]);
+        expect(cam?.capabilities).toEqual(["snapshot"]);
         expect(cam?.path.preferred).toBeNull();
       }
     }

@@ -270,15 +270,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	notYet := func(w http.ResponseWriter, r *http.Request) {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-		if s.lookup(w, r) != nil {
-			writeError(w, http.StatusNotImplemented, "not_supported", "not implemented yet")
-		}
-	}
 	mux.HandleFunc("POST /cameras/{id}/ptz", s.handlePTZ)
-	mux.HandleFunc("GET /cameras/{id}/snapshot", notYet)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})

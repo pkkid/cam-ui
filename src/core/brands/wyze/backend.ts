@@ -21,6 +21,7 @@ import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } fro
 import { listCameras } from "./cameras";
 import { BRAND } from "./errors";
 import { listSources } from "./sources";
+import { wyzeThumbnail } from "./thumbnails";
 
 export const WYZE_LABEL = "Wyze";
 
@@ -41,7 +42,7 @@ export const WYZE_SETUP: SetupSpec = {
  * stream server provides (no backend method behind them); M4 adds the
  * controls with their `setProperty` and `runAction`.
  */
-export const WYZE_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path"];
+export const WYZE_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
 
 /**
  * What the backend keeps in the brand's SecretStore section. Never the
@@ -163,5 +164,7 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     cameras: () => listCameras(ctx),
     // wyze:// URLs for supported cameras, from the stored connection details.
     sources: (opts) => listSources(ctx, opts?.fresh),
+    // camera.snapshot's fallback: the latest cloud thumbnail from the list (thumbnails.ts).
+    thumbnail: (id) => wyzeThumbnail(ctx, id),
   };
 }

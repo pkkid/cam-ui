@@ -47,7 +47,7 @@ export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
 };
 
 /** What a supported camera can do in M3: only what the stream server provides. */
-const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path"];
+const SUPPORTED_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
 
 /** The model's entry; an unknown model is named by its id and not supported. */
 export function modelInfo(model: string): WyzeModel {
@@ -64,9 +64,9 @@ export function isCameraDevice(productType: unknown, model: unknown): boolean {
   return productType === "Camera" || (typeof model === "string" && model in WYZE_MODELS);
 }
 
-/** Capabilities and paths for a model. Unsupported models get none. */
+/** Capabilities and paths for a model. Unsupported models get only `snapshot`: the cloud thumbnail needs no stream. */
 export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
   const info = modelInfo(model);
-  if (!info.path) return { capabilities: [], path: { preferred: null, override: null, offered: [] } };
+  if (!info.path) return { capabilities: ["snapshot"], path: { preferred: null, override: null, offered: [] } };
   return { capabilities: [...SUPPORTED_CAPABILITIES], path: { preferred: info.path, override: null, offered: [info.path] } };
 }

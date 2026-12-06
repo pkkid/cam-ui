@@ -86,10 +86,10 @@ async function runOne(io: CliIo, ctx: CliContext, id: string): Promise<number> {
     throw err;
   }
   const command = await info(ctx, id);
-  // --out names the file for an image result (camera.snapshot, event.clip.save).
-  // Those commands come in a later milestone; until then it only refuses the rest.
-  if (ctx.args.flags.out !== null && command && command.sensitive !== "image") {
-    return usage(io, ctx, `--out applies only to commands that return an image; ${id} does not.`);
+  // --out names the file for an image result (camera.snapshot, event.clip.save): the command's `out` param.
+  if (ctx.args.flags.out !== null) {
+    if (command && command.sensitive !== "image") return usage(io, ctx, `--out applies only to commands that return an image; ${id} does not.`);
+    params = { ...params, out: ctx.args.flags.out };
   }
   if (ctx.args.flags.confirm) params = { ...params, confirm: true };
   const result = await (await ctx.engine()).execute(id, params);

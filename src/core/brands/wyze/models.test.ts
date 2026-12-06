@@ -28,7 +28,7 @@ describe("Wyze models", () => {
       }
       if (info.path) expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
       else {
-        expect(capabilities).toEqual([]);
+        expect(capabilities).toEqual(["snapshot"]);
         expect(path).toEqual({ preferred: null, override: null, offered: [] });
       }
     }

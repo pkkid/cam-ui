@@ -54,6 +54,24 @@ export interface SecretStore {
 }
 
 // ---------------------------------------------------------------------------
+// Pictures
+
+/**
+ * One still picture of a camera: a live frame from the window, or a brand's
+ * cloud thumbnail. Held in memory only; nothing caches one on disk
+ * (security.md#images).
+ */
+export type Picture = {
+  data: Uint8Array;
+  /** "image/jpeg" or "image/png". */
+  mimeType: string;
+  /** Epoch ms the picture was taken (a thumbnail's own time, not when it was fetched). */
+  takenAt: number;
+  width: number | null;
+  height: number | null;
+};
+
+// ---------------------------------------------------------------------------
 // Backend
 
 export interface Backend {
@@ -88,6 +106,13 @@ export interface Backend {
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
   eventMedia?(id: M.EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
   deleteEvents?(ids: M.EventId[]): Promise<void>;
+  /**
+   * The brand's latest cloud thumbnail of a camera (Wyze: `camera_thumbnails`
+   * from the device list), fetched by core. Null when the brand has none for
+   * it now. `camera.snapshot` falls back to it when the window is not
+   * playing the camera.
+   */
+  thumbnail?(id: M.CameraId): Promise<Picture | null>;
   /** Email, name and plan for `account.get`, when the brand reports them. Needs a session. */
   accountInfo?(): Promise<M.AccountInfo>;
 }
@@ -96,7 +121,9 @@ export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedi
 
 /**
  * The backend method each capability needs, or null when the stream server
- * provides it (video quality, talk, snapshots, stream paths).
+ * provides it (video quality, talk, stream paths) or the host does
+ * (snapshots: the window's live frame, with the optional `thumbnail` as the
+ * fallback).
  */
 export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   quality: null,
