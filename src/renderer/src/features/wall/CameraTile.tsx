@@ -96,7 +96,7 @@ export function CameraTile(props: Props) {
     } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey && look.picture === "live") {
       e.preventDefault();
       onToggleMute();
-    } else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.metaKey && !e.altKey && actions.snapshot.shown && actions.snapshot.blocked === null) {
+    } else if ((e.key === "s" || e.key === "S") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && actions.snapshot.shown && actions.snapshot.blocked === null) {
       e.preventDefault();
       onSnapshot();
     }
