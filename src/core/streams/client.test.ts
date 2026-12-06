@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test/fake-streamd/server";
 import { BackendError } from "../errors";
-import { createStreamClient, type StreamClient } from "./client";
+import { createStreamClient, ptzBody, type StreamClient } from "./client";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n";
 
@@ -68,6 +68,23 @@ describe("createStreamClient", () => {
       "GET /status",
     ]);
     expect(requests.every((r) => r.authorized)).toBe(true);
+  });
+
+  it("sends pan and tilt as POST /cameras/{id}/ptz and maps 501 to not_supported", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    const err = await errorOf(client.ptz("cam-1", { kind: "ptz_move", direction: "left", steps: 2 }));
+    expect(err.code).toBe("not_supported");
+    expectSafe(err, (await client.process.ready()).token);
+    const ep = await client.process.ready();
+    const requests = (await seen(ep)).requests.filter((r) => r.path.endsWith("/ptz"));
+    expect(requests).toEqual([{ method: "POST", path: "/cameras/cam-1/ptz", authorized: true }]);
+  });
+
+  it("builds each ptz body as streamd takes it", () => {
+    expect(JSON.parse(ptzBody({ kind: "ptz_move", direction: "up", steps: 3 }))).toEqual({ direction: "up", steps: 3 });
+    expect(JSON.parse(ptzBody({ kind: "ptz_goto", pan: -90, tilt: 10 }))).toEqual({ pan: -90, tilt: 10 });
+    expect(JSON.parse(ptzBody({ kind: "ptz_home" }))).toEqual({ home: true });
   });
 
   it("resends the camera list when cameras change", async () => {
