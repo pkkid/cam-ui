@@ -53,7 +53,8 @@ type CommandSpec<P extends z.ZodTypeAny, R> = {
   an event) call `ctx.require(camera, capability)`, which answers the same. This is how commands stay brand-neutral: they never check the
   brand, only the capability ([brands.md](brands.md)).
 - `surfaces` limits where a command is offered. `stream.connect` is `ui`
-  only (it carries WebRTC signaling for the window). Sign-in commands are
+  only (it carries WebRTC signaling for the window), and so is
+  `event.media` (the bytes behind the window's `cam-media://` refs). Sign-in commands are
   `ui` and `cli`, never `mcp`.
 - One file per area in `src/core/commands/<area>.ts`. `registry.ts` fails at
   startup on a duplicate id, and `spec.test.ts` fails on a camera-scoped
@@ -242,6 +243,7 @@ brand's account; in the demo one that is off also does, except to
 | `event.list` | query | `cameras?`, `types?`, `since?`, `limit?` | Motion, sound, person and other events the brand stored, newest first, from every camera with `events` (or the `cameras` given: `not_supported` for one without). Each is a `CameraEvent` plus `name`, the camera's display name. `limit` 1 to 1000, default 200. Poll 30s on Events, 60s elsewhere (`lib/events.ts`). Needs `events` | v1 |
 | `event.get` | query | `event` | One event plus `thumbnail` and `clip` (null without one) as opaque `cam-media://event/<id>/thumbnail\|clip` refs the host serves to the window from core; the renderer never gets a brand's URL. On the CLI and MCP, also the thumbnail itself (`data`, base64, and `mimeType`) while Allow camera images is on. Never cached. Needs `events` | v1 |
 | `event.clip.save` | write | `event`, `path?` (`out` on the CLI) | Saves the clip as MP4 into the snapshot folder, or `path`: a folder (made when missing) or a new `.mp4` name. Never over an existing file (`Name 2026-12-05 14.03.22 motion (2).mp4`), mode 600. Answers the event plus `path`, `bytes` and `mimeType`, never the video. An offline camera's clips still save (they are the brand's cloud recordings). `sensitive: "image"` on the CLI and MCP. Needs `event_clips` | v1 |
+| `event.media` | query | `event`, `kind` | The window's read behind `cam-media://event/<id>/thumbnail\|clip`: the bytes and their type, from a small in-memory LRU when read lately. `surfaces: ["ui"]`, `sensitive: "image"`, scope app; lives in `src/core/media.ts`. Only the host's `cam-media://` handler runs it ([security.md](security.md#event-media)) | v1 |
 | `event.delete` | destructive | `events: Ref[]` | Deletes recordings from the brand's cloud. Needs `event_delete` | later |
 
 ### app (`commands/app.ts`, scope app, no brand calls)

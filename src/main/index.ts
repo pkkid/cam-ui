@@ -27,6 +27,10 @@
  * Paths: `<appData>/cam-ui`, or `--user-data-dir` / `CAM_UI_USER_DATA_DIR`
  * (src/main/paths.ts).
  *
+ * Event media: the window loads thumbnails and clips from `cam-media://`
+ * (src/main/media.ts), which runs `event.media` through the window's engine
+ * and serves the bytes from memory. Only the app's own pages may load it.
+ *
  * `CAM_UI_HEADLESS=1` renders the window offscreen and never shows it, so
  * agents can drive and screenshot the UI without a window on the desktop.
  * It also drops the native window-controls overlay, which crashes Electron
@@ -37,7 +41,7 @@
 import { spawn as spawnProcess } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage, screen, session, shell } from "electron";
 import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
@@ -53,6 +57,7 @@ import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
+import { MEDIA_SCHEME_PRIVILEGES, MEDIA_URL_FILTER, mediaRequestAllowed, mediaResponse } from "./media";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
 import { type FrameServer, frameClient, framesFile, startFrameServer, windowLive } from "./snapshot";
@@ -348,6 +353,21 @@ function lockDownSession(): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
+/**
+ * `cam-media://` for the window (src/main/media.ts): event thumbnails and
+ * clips through the engine, loaded only by the app's own pages.
+ */
+function serveMedia(engine: HostEngine["engine"]): void {
+  session.defaultSession.protocol.handle(MEDIA_SCHEME_PRIVILEGES.scheme, (request) => mediaResponse(request, (id, params) => engine.execute(id, params)));
+  session.defaultSession.webRequest.onBeforeRequest(MEDIA_URL_FILTER, (details, callback) => {
+    const allowed = mediaRequestAllowed(
+      { resourceType: details.resourceType, frameUrl: details.frame?.url ?? null, contentsUrl: details.webContents?.getURL() ?? null },
+      isAppUrl,
+    );
+    callback({ cancel: !allowed });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Start
 
@@ -360,9 +380,12 @@ if (isCli) {
   });
 } else {
   if (isHeadless) app.dock?.hide();
+  // Must happen before ready.
+  protocol.registerSchemesAsPrivileged([MEDIA_SCHEME_PRIVILEGES]);
   void app.whenReady().then(() => {
     lockDownSession();
     const { engine } = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
+    serveMedia(engine);
     registerIpc(ipcMain, {
       engine,
       isAppUrl,
