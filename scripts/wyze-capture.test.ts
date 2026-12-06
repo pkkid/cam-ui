@@ -118,7 +118,7 @@ function device(n: 1 | 2 | 3, model: string, type: string) {
 }
 
 /** An in-memory Wyze: answers only the endpoints the script may call, and records every call. */
-function fakeWyze({ mfa, nightVision = "2" }: { mfa: "none" | "totp" | "sms"; nightVision?: string }) {
+function fakeWyze({ mfa, nightVision = "2", v4NoList = false, failInfo = false }: { mfa: "none" | "totp" | "sms"; nightVision?: string; v4NoList?: boolean; failInfo?: boolean }) {
   const calls: { url: string; body: Record<string, unknown>; headers: Record<string, string>; raw: string }[] = [];
   let logins = 0;
   const post = async (url: string, sent: Record<string, unknown> | string, headers: Record<string, string> = {}) => {
@@ -131,6 +131,7 @@ function fakeWyze({ mfa, nightVision = "2" }: { mfa: "none" | "totp" | "sms"; ni
       if (headers.signature2 !== expectedSignature(raw, PLANTED.accessToken)) return { code: "1001", msg: PLANTED.msg, data: {} };
       const mac = (body.device_mac_list as string[])[0];
       if (mac === PLANTED.mac3) return { code: "2001", msg: PLANTED.msg, data: {} };
+      if (v4NoList) return { code: "1", msg: "SUCCESS", data: {} };
       return {
         code: "1",
         msg: "SUCCESS",
@@ -177,6 +178,8 @@ function fakeWyze({ mfa, nightVision = "2" }: { mfa: "none" | "totp" | "sms"; ni
       };
     }
     if (u.pathname === "/app/v2/device/get_device_Info") {
+      // The second HL_CAM4 read fails when asked.
+      if (failInfo && body.device_mac === PLANTED.mac3 && body.device_model === "HL_CAM4") return { code: "2001", msg: PLANTED.msg, data: {} };
       return {
         code: "1",
         msg: "SUCCESS",
@@ -222,8 +225,8 @@ function answers() {
   return { ask, asked };
 }
 
-async function run(mfa: "none" | "totp" | "sms", nightVision?: string) {
-  const wyze = fakeWyze({ mfa, nightVision });
+async function run(mfa: "none" | "totp" | "sms", nightVision?: string, opts: { v4NoList?: boolean; failInfo?: boolean } = {}) {
+  const wyze = fakeWyze({ mfa, nightVision, ...opts });
   const { ask, asked } = answers();
   const files: { name: string; text: string }[] = await cap.capture({ ask, post: wyze.post, wait: async () => {} });
   return { files, calls: wyze.calls, asked, all: files.map((f) => f.text).join("\n") };
@@ -444,8 +447,23 @@ describe("wyze-capture events", () => {
     for (const t of [PLANTED.eventTs, PLANTED.eventTs2, "1764999999", "Signature", "Expires", "planted-media"]) expect(all).not.toContain(t);
   });
 
+  it("falls back to v2 when the signed call answers success without a list", async () => {
+    const { calls, files } = await run("none", undefined, { v4NoList: true });
+    expect(calls.filter((c) => c.url.endsWith("/v2/device/get_event_list"))).toHaveLength(3);
+    expect(files.map((f) => f.name)).toContain("get_event_list_v2.HL_CAM4.json");
+  });
+
+  it("keeps event enums only inside an event list", () => {
+    const raw = { data: { type: 123456, tag: "654321", event_list: [{ type: 2, tag_list: [101] }] } };
+    const kept = new Map();
+    const shape = cap.redact(raw, "", [...cap.leaves(raw)], kept);
+    expect(shape).toEqual({ data: { type: "integer", tag: "string:digits", event_list: [{ type: 2, tag_list: [101] }] } });
+    expect(() => cap.checkShape(shape, kept, [])).not.toThrow();
+  });
+
   it("does not keep a name or URL in a MIME or tag field", () => {
-    expect(cap.redact({ content_type: PLANTED.nickname1, tag_list: [PLANTED.nickname2, 101, Number(PLANTED.eventTs)], type: PLANTED.eventThumb })).toEqual({
+    const raw = { event_list: [{ content_type: PLANTED.nickname1, tag_list: [PLANTED.nickname2, 101, Number(PLANTED.eventTs)], type: PLANTED.eventThumb }] };
+    expect(cap.redact(raw).event_list[0]).toEqual({
       content_type: "string",
       tag_list: ["string", 101, "integer"],
       type: "string:url:jpg",
@@ -460,6 +478,12 @@ describe("wyze-capture properties", () => {
     expect(Object.keys(props.cameras).sort()).toEqual(["HL_CAM4#1", "HL_CAM4#2", "WYZEDB3#1", "WYZE_CAKP2JFUS#1"]);
     expect(props.cameras["HL_CAM4#1"]).toEqual({ P1: 2, P3: "3", P13: "1", P50: "2", P1612: "string", P1613: "string" });
     expect(() => cap.checkProperties(props)).not.toThrow();
+  });
+
+  it("leaves out a camera whose read failed, keeping the others' labels", async () => {
+    const { files } = await run("none", undefined, { failInfo: true });
+    const props = JSON.parse(files.find((f) => f.name === "properties.json")!.text);
+    expect(Object.keys(props.cameras).sort()).toEqual(["HL_CAM4#1", "WYZEDB3#1", "WYZE_CAKP2JFUS#1"]);
   });
 
   it("names the changed id per camera with --diff (a planted change)", async () => {
@@ -482,6 +506,8 @@ describe("wyze-capture properties", () => {
       expect(`${bad.stdout}${bad.stderr}`).not.toContain(PLANTED.nickname1);
       expect(() => cap.checkProperties({ cameras: { [PLANTED.nickname1]: {} } })).toThrow(/Refusing/);
       expect(() => cap.checkProperties({ cameras: { "HL_CAM4#1": { nickname: "1" } } })).toThrow(/Refusing/);
+      expect(() => cap.checkProperties({ cameras: { [`${PLANTED.mac1}#1`]: {} } })).toThrow(/Refusing/);
+      expect(() => cap.checkProperties({ cameras: { "unknown#1": {} } })).not.toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

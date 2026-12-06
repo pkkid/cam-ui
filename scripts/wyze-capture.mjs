@@ -65,8 +65,6 @@ const AUTH_APP_KEY = "RckMFKbsds5p6QY3COEXc2ABwNTYY0q18ziEiSEm";
 
 /** At most this many camera models get the two per-camera calls. */
 export const MAX_MODELS = 8;
-/** At most this many cameras get a property read. */
-export const MAX_CAMERAS = 40;
 /** Events asked per camera model, over the last 24 hours. */
 export const EVENT_COUNT = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -101,8 +99,14 @@ const ENUM_FIELDS = {
   error_code: isCode,
   mfa_options: (v) => MFA_KINDS.has(v),
   mfa_type: (v) => MFA_KINDS.has(v),
-  // Events (get_event_list): type, category and tag codes, the file entry
-  // kind (image or video) and its media type. Small numbers or a MIME only.
+};
+
+/**
+ * Event enums (get_event_list): type, category and tag codes, the file entry
+ * kind (image or video) and its media type. Small numbers or a MIME only, and
+ * only inside an `event_list`, so a generic `type` elsewhere stays a type.
+ */
+const EVENT_FIELDS = {
   event_value: isCode,
   event_category: isCode,
   event_type: isCode,
@@ -117,11 +121,14 @@ const ENUM_FIELDS = {
   mime_type: isMime,
 };
 
-/** True when `value` is kept as is under field `key`. */
-export function keepEnum(key, value) {
-  const test = Object.hasOwn(ENUM_FIELDS, key) ? ENUM_FIELDS[key] : null;
+/** True when `value` is kept as is under field `key` (event fields only `inEvent`). */
+export function keepEnum(key, value, inEvent = false) {
+  const test = Object.hasOwn(ENUM_FIELDS, key) ? ENUM_FIELDS[key] : inEvent && Object.hasOwn(EVENT_FIELDS, key) ? EVENT_FIELDS[key] : null;
   return test !== null && test(value);
 }
+
+/** True for a value under an `event_list` (paths from `redact`, or the flag `leaves` carries). */
+const underEvents = (path) => path.includes(".event_list[");
 
 /** A property value worth keeping: a small number (1 on, 2 off, 3 auto). */
 function isPropertyValue(value) {
@@ -204,7 +211,7 @@ export function redact(value, key = "", blocked = [], kept = new Map(), path = "
     for (const item of value) {
       const at = `${path}[${out.length}]`;
       const mine = new Map();
-      const shaped = keepEnum(key, item) ? (mine.set(at, item), item) : redact(item, "", blocked, mine, at);
+      const shaped = keepEnum(key, item, underEvents(at)) ? (mine.set(at, item), item) : redact(item, "", blocked, mine, at);
       const sig = JSON.stringify(shaped);
       if (!seen.has(sig)) {
         seen.add(sig);
@@ -220,7 +227,7 @@ export function redact(value, key = "", blocked = [], kept = new Map(), path = "
     for (const [k, v] of Object.entries(value)) {
       const name = safeKey(k, blocked);
       const at = `${path}.${name}`;
-      const keep = (isProperty && k === "pid") || (isProperty && k === "value" && isPropertyValue(v)) || keepEnum(k, v);
+      const keep = (isProperty && k === "pid") || (isProperty && k === "value" && isPropertyValue(v)) || keepEnum(k, v, underEvents(at));
       if (keep) {
         out[name] = v;
         kept.set(at, v);
@@ -237,12 +244,12 @@ export function redact(value, key = "", blocked = [], kept = new Map(), path = "
  * Each occurrence counts on its own, so a camera named "camera" is blocked
  * even though `Camera` is also a product type.
  */
-export function leaves(value, into = new Set(), key = "", parent = null) {
-  if (Array.isArray(value)) for (const v of value) leaves(v, into, key, null);
+export function leaves(value, into = new Set(), key = "", parent = null, inEvent = false) {
+  if (Array.isArray(value)) for (const v of value) leaves(v, into, key, null, inEvent || key === "event_list");
   else if (value !== null && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) leaves(v, into, k, value);
+    for (const [k, v] of Object.entries(value)) leaves(v, into, k, value, inEvent);
   } else if (typeof value === "string" || typeof value === "number") {
-    const isEnum = keepEnum(key, value) || (key === "pid" && parent !== null && isPropertyId(value));
+    const isEnum = keepEnum(key, value, inEvent) || (key === "pid" && parent !== null && isPropertyId(value));
     if (!isEnum) into.add(String(value).toLowerCase());
   }
   return into;
@@ -283,15 +290,19 @@ export function assertNoSecrets(text, secrets) {
 // ---------------------------------------------------------------------------
 // Properties of every camera, for diffing two runs
 
-/** A camera's label in properties.json: its model and its place among that model's cameras. */
-const CAMERA_LABEL = /^([A-Z][A-Z0-9_-]{1,23}|unknown)#\d{1,3}$/;
+/** A camera's label in properties.json: its model (or `unknown`) and its place among that model's cameras. */
+const isCameraLabel = (label) => {
+  const m = /^(.+)#\d{1,3}$/.exec(label);
+  return m !== null && (m[1] === "unknown" || isModel(m[1]));
+};
 
 /**
  * Reduces `get_device_Info` answers to `{ "<model>#<n>": { P3: "1", P1612: "string" } }`:
  * property ids, and each value only when it is a small number (else its type).
  * `cameras` is `[{ model, mac, info }]`; cameras of one model are numbered in
  * MAC order, so the same camera has the same label in every run. The MAC is
- * used only for that order and never written.
+ * used only for that order and never written. A camera whose answer has no
+ * `property_list` (a failed read) is left out, not written as empty.
  */
 export function propertySnapshot(cameras) {
   const order = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
@@ -302,8 +313,9 @@ export function propertySnapshot(cameras) {
     const model = isModel(c.model) ? c.model : "unknown";
     const n = (count.get(model) ?? 0) + 1;
     count.set(model, n);
+    const list = c.info?.data?.property_list;
+    if (!Array.isArray(list)) continue;
     const props = {};
-    const list = Array.isArray(c.info?.data?.property_list) ? c.info.data.property_list : [];
     for (const p of list) {
       if (!p || !isPropertyId(p.pid)) continue;
       props[p.pid] = isPropertyValue(p.value) ? p.value : typeOf(p.value);
@@ -320,7 +332,7 @@ export function checkProperties(file) {
   };
   if (!file || typeof file !== "object" || !file.cameras || typeof file.cameras !== "object" || Array.isArray(file.cameras)) fail();
   for (const [label, props] of Object.entries(file.cameras)) {
-    if (!CAMERA_LABEL.test(label) || !props || typeof props !== "object" || Array.isArray(props)) fail();
+    if (!isCameraLabel(label) || !props || typeof props !== "object" || Array.isArray(props)) fail();
     for (const [pid, value] of Object.entries(props)) {
       if (!isPropertyId(pid)) fail();
       if (!(isPropertyValue(value) || TYPE_MARKERS.has(value))) fail();
@@ -405,8 +417,8 @@ export function signedHeaders(bodyText, accessToken, phoneId, nonce) {
   };
 }
 
-/** True when an event list answer reads as a success (code 1 or an event list). */
-const eventsOk = (r) => String(r?.code) === "1" || Array.isArray(r?.data?.event_list);
+/** True when an event list answer carries a list (possibly empty). */
+const eventsOk = (r) => Array.isArray(r?.data?.event_list);
 
 /** The real transport: one POST, JSON in and out (a string body is sent as is). Errors never include the body or headers. */
 export async function httpPost(url, body, headers = {}) {
@@ -502,7 +514,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     if (!byModel.has(d.product_model)) byModel.set(d.product_model, d);
   }
   const picked = [...byModel.values()].slice(0, MAX_MODELS);
-  const cameras = devices.filter((d) => isCamera(d) && typeof d.product_model === "string" && d.mac).slice(0, MAX_CAMERAS);
+  const cameras = devices.filter((d) => isCamera(d) && typeof d.product_model === "string" && d.mac);
   log(`${devices.length} devices, ${cameras.length} cameras, ${byModel.size} camera models; capturing ${picked.length} models.`);
 
   const infos = new Map();
@@ -654,7 +666,7 @@ async function main(argv = process.argv.slice(2)) {
   process.stdout.write(
     "Read-only Wyze capture. Signs in once, then calls get_object_list; get_device_Info, get_iotc_info\n" +
       `and get_event_list for one camera of each model (up to ${MAX_MODELS}); and get_device_Info for every\n` +
-      `other camera (up to ${MAX_CAMERAS}), keeping only property ids and small values. Nothing is changed on any camera.\n` +
+      `other camera, keeping only property ids and small values. Nothing is changed on any camera.\n` +
       `Redacted shapes go to ${OUT_DIR}. The password is not stored.\n\n`,
   );
   try {

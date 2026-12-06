@@ -31,7 +31,7 @@ no app code.
    anything but a list, it also tries the unsigned
    `POST /app/v2/device/get_event_list` on the API host, the call wyze-sdk
    and wyzeapy make, and keeps both shapes.
-7. For every other camera (up to 40 in all), calls `get_device_Info` once
+7. For every other camera, calls `get_device_Info` once
    more and keeps only its `property_list` (see `properties.json` below).
 
 Requests are 3 seconds apart, about 20 a minute. Nothing else is called;
@@ -74,7 +74,8 @@ One JSON file per response, `{ endpoint, captured, response }`, where
   name used in a map key) becomes `<key>`.
 - Events: `event_value`, `event_category`, `event_type`, `event_tag`,
   `tag`, `tag_list`, `type` (a `file_list` entry: image or video),
-  `file_type`, `media_type` and `read_state` as numbers of up to six
+  `file_type`, `media_type` and `read_state`, only inside an `event_list`,
+  as numbers of up to six
   digits; `content_type` and `mime_type` as a media type (`image/jpeg`).
   A URL becomes `string:url`, or `string:url:<ext>` when its path ends in a
   media extension (`jpg`, `mp4`, `m3u8` and a few more), so the media kind
