@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { Card, Section } from "~/components/ui/card";
 import { type ConfirmAsk, ConfirmDialog } from "~/components/ui/confirm";
+import { trackWrite } from "~/components/ui/status";
 import { Switch } from "~/components/ui/switch";
 import { toast } from "~/components/ui/toast";
 import { ChoiceSelect } from "~/features/settings/parts";
@@ -95,11 +96,11 @@ export function useConfirm(): { dialog: React.ReactNode; confirm: (ask: ConfirmA
   return { dialog: <ConfirmDialog ask={ask} onAnswer={onAnswer} />, confirm };
 }
 
-/** The app's deps: the bridge, a refetch of what the command changes, and a toast. */
+/** The app's deps: the bridge (a slow write shows "Waiting for Wyze…", `trackWrite`), a refetch of what the command changes, and a toast. */
 export function appWriteDeps(confirm: WriteDeps["confirm"]): WriteDeps {
   return {
     execute: async (id, params) => {
-      const res = await execute(id, params);
+      const res = await trackWrite(execute(id, params));
       // Only a write that went through changes the camera; a needs_confirm or failed run leaves the last read as it is.
       if (res.ok) invalidate(affectedBy(id));
       return res;

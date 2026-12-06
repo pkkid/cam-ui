@@ -47,8 +47,9 @@
  *                      change, take a snapshot into a temp folder (settings.json's snapshotDir),
  *                      restart it through the confirm and see the fake take the restart and the
  *                      tile play again, then press Pan right on the Pan camera's D-pad and see
- *                      the stream server answer (the fake plays every camera as a demo clip
- *                      without ptz=true, so its answer is 501, "does not support that")
+ *                      no failure, and send it camera.ptz.goto: the fake plays every camera as
+ *                      a demo clip, keeping ptz=true for the Pan camera, so the stream server
+ *                      moves its demo position and answers ok (a camera without ptz gets 501)
  *   --break-control    with --camera: the fake refuses every set_property (the control must fail)
  *   --break-confirm    with --camera: answer the restart's confirm with Cancel (no restart must happen)
  *   --break-snapshot   with --camera: the snapshot folder is a file (no snapshot can be saved)
@@ -546,8 +547,6 @@ const CONTROL_CAMERA = "Den";
  * src/core/brands/wyze/limiter.ts), so the first writes wait for it.
  */
 const WYZE_WAIT_MS = 75_000;
-/** The stream server's answer when a source cannot pan (src/core/streams/client.ts, 501). */
-const STREAMD_NO_PTZ = "This camera's stream does not support that.";
 
 /** The toasts on screen: kind, title and detail. */
 const TOASTS = `[...document.querySelectorAll('[data-slot="toast"]')].map((t) => ({ kind: t.getAttribute("data-kind"), title: t.querySelector(".font-medium")?.textContent ?? "", detail: t.querySelector(".text-muted-foreground")?.textContent ?? "" }))`;
@@ -694,11 +693,15 @@ async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, bre
     try {
       await openFromWall(session, pan.id);
       await waitFor(session, `(() => { const b = document.querySelector('[data-slot="ptz-dpad"] button[aria-label="Pan right"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, "the Pan and tilt D-pad is missing or disabled");
-      // The fake plays every camera as a demo clip without ptz=true, so the stream server answers 501;
-      // that answer proves the step crossed IPC, the engine and the stream server's HTTP API for this camera.
-      const moved = await toastTitled(session, `Could not move ${pan.displayName ?? pan.name}`, 5_000);
-      out.ptz.answer = moved?.detail ?? null;
-      if (out.ptz.answer !== STREAMD_NO_PTZ) problems.push(`pan: Pan right got no answer from the stream server (wanted "${STREAMD_NO_PTZ}", got ${JSON.stringify(out.ptz.answer)})`);
+      // The Pan camera's demo clip keeps ptz=true (src/main/streamd.ts fakeSource), so the stream server
+      // moves its demo position: no failure toast, and a goto through the engine answers ok. A source
+      // without ptz=true would answer 501 ("does not support that") to both.
+      const failed = await toastTitled(session, `Could not move ${pan.displayName ?? pan.name}`, 3_000);
+      out.ptz.answer = failed?.detail ?? null;
+      if (failed) problems.push(`pan: Pan right failed: ${JSON.stringify(failed.detail)}`);
+      const res = await pageCommand(session, "camera.ptz.goto", { camera: pan.id, pan: 30, tilt: 10 });
+      out.ptz.goto = res.ok ? "ok" : res.error.code;
+      if (!res.ok) problems.push(`pan: camera.ptz.goto answered ${res.error.code}: ${res.error.message}`);
     } catch (err) {
       problems.push(`pan: ${err instanceof Error ? err.message : err}`);
     }

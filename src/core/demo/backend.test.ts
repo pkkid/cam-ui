@@ -175,7 +175,8 @@ describe("capabilities match the methods each camera uses", () => {
   it("every action works with its capability and answers not_supported without it", async () => {
     for (const action of ACTIONS) {
       const cap = ACTION_CAPABILITY[action.kind];
-      expect(CAPABILITY_METHODS[cap], action.kind).toBe("runAction");
+      // Pan and tilt goes through the stream server (`StreamServer.ptz`); the demo's runAction is only its simulated fallback.
+      expect(CAPABILITY_METHODS[cap], action.kind).toBe(cap === "ptz" ? null : "runAction");
       const { backend } = world({ scenario: "all_live" });
       for (const c of await backend.cameras()) {
         const run = backend.runAction?.(c.id, action);

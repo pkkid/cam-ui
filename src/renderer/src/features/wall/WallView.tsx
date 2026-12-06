@@ -150,7 +150,6 @@ function Wall() {
   };
 
   const turnOn = (c: CameraView) => void write("camera.on", { camera: c.id }, `Could not turn on ${c.displayName}`);
-  const spotlight = (c: CameraView) => void write("camera.spotlight.set", { camera: c.id, on: c.settings.spotlight !== true }, `Could not change the spotlight on ${c.displayName}`);
   const restart = async (c: CameraView) => {
     const res = await performRun(restartRequest(c), {
       execute: (id, params) => execute(id, params),
@@ -238,7 +237,6 @@ function Wall() {
                   epoch={epochs[c.id] ?? 0}
                   actions={actions}
                   onSnapshot={() => void takeSnapshot(c)}
-                  onSpotlight={() => spotlight(c)}
                 />
               </TileMenu>
             );
