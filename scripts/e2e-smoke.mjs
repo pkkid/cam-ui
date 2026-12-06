@@ -34,13 +34,24 @@
  * wall and checks frames as above. Then it signs out (Sign out…, confirmed)
  * and checks the stream server process exited (the last account signed
  * out) and none runs under the app after the wall opens again, no tile
- * video, and the brand's secrets section is gone from session.json. While
+ * video, and the brand's secrets are gone from session.json (only the
+ * camera id key may stay, as a section no longer than that key alone). While
  * signed in it reads streamd's own camera count (its `cameras` log line,
  * through a wrapper in a staged copy of the app). With a real keychain the section must exist while signed
  * in; without one (memory only) session.json must never be written. The
  * app is quit last; in demo mode streamd must exit with it.
  *   --break-signin     the fake answers 500 to every sign-in, so the run must fail
  *                      (proves the check fails when sign-in breaks)
+ *   --camera           with --fake, before signing out: open Den from the wall (double-click its
+ *                      tile), turn its motion detection on and see the fake's P1047 and P1001
+ *                      change, take a snapshot into a temp folder (settings.json's snapshotDir),
+ *                      restart it through the confirm and see the fake take the restart and the
+ *                      tile play again, then press Pan right on the Pan camera's D-pad and see
+ *                      the stream server answer (the fake plays every camera as a demo clip
+ *                      without ptz=true, so its answer is 501, "does not support that")
+ *   --break-control    with --camera: the fake refuses every set_property (the control must fail)
+ *   --break-confirm    with --camera: answer the restart's confirm with Cancel (no restart must happen)
+ *   --break-snapshot   with --camera: the snapshot folder is a file (no snapshot can be saved)
  *
  * Never shows a window: CAM_UI_HEADLESS=1 (offscreen), and on Linux no
  * DISPLAY or WAYLAND_DISPLAY and `--ozone-platform=headless`, as in
@@ -78,6 +89,10 @@ function parseArgs(argv) {
     else if (arg === "--json") opts.json = true;
     else if (arg === "--fake") opts.fake = true;
     else if (arg === "--break-signin") opts.breakSignin = true;
+    else if (arg === "--camera") opts.camera = true;
+    else if (arg === "--break-control") opts.breakControl = true;
+    else if (arg === "--break-confirm") opts.breakConfirm = true;
+    else if (arg === "--break-snapshot") opts.breakSnapshot = true;
     else if (arg === "--help") opts.help = true;
     else if (arg === "--root") opts.root = resolve(argv[++i]);
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
@@ -85,6 +100,8 @@ function parseArgs(argv) {
   }
   if (!Number.isFinite(opts.timeout) || !(opts.timeout > 0)) throw new Error("--timeout must be a positive number of ms");
   if (opts.breakSignin && !opts.fake) throw new Error("--break-signin needs --fake");
+  if (opts.camera && !opts.fake) throw new Error("--camera needs --fake");
+  if ((opts.breakControl || opts.breakConfirm || opts.breakSnapshot) && !opts.camera) throw new Error("--break-control, --break-confirm and --break-snapshot need --camera");
   return opts;
 }
 
@@ -361,17 +378,26 @@ async function signIn(session, account) {
   return found;
 }
 
-/** Sign out… on the brand's row, confirmed; then wait until the row says signed out. */
+/** Sign out… on the brand's row, confirmed; then wait until the row says signed out, or the page says it failed. */
 async function signOut(session) {
   await evaluate(session, `location.hash = "#/settings/account"`);
   await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="true"]')`, "Camera accounts does not show the account signed in");
   await clickButton(session, "Sign out…", "#settings-account");
-  await clickButton(session, "Sign out");
-  await waitFor(session, `!!document.querySelector('#settings-account [data-brand][data-signed-in="false"]')`, "Sign out did not sign out");
+  await clickButton(session, "Sign out", '[data-slot="dialog-popup"]');
+  const outcome = await waitFor(
+    session,
+    `document.querySelector('#settings-account [data-brand][data-signed-in="false"]') ? "signed out" : ([...document.querySelectorAll('[data-slot="toast"]')].map((t) => t.textContent).find((t) => t.startsWith("Couldn't sign out")) ?? null)`,
+    "Sign out did not sign out",
+  ).catch(async (err) => {
+    // What the page shows then: the account row and any dialog still open.
+    const shown = await evaluate(session, `({ row: document.querySelector('#settings-account [data-brand]')?.textContent ?? null, dialog: document.querySelector('[data-slot="dialog-popup"]')?.textContent ?? null, hash: location.hash })`).catch(() => null);
+    throw new Error(`${err instanceof Error ? err.message : err} (${JSON.stringify(shown)})`);
+  });
+  if (outcome !== "signed out") throw new Error(`the page says "${outcome}"`);
 }
 
-/** The brand sections in session.json: null when there is no file. A file that cannot be read or parsed fails the run. */
-function sessionSections(userData) {
+/** The brand sections in session.json, by name with their ciphertext: null when there is no file. A file that cannot be read or parsed fails the run. */
+function sessionFile(userData) {
   let raw;
   try {
     raw = readFileSync(join(userData, "session.json"), "utf8");
@@ -379,7 +405,33 @@ function sessionSections(userData) {
     if (err?.code === "ENOENT") return null;
     throw err;
   }
-  return Object.keys(JSON.parse(raw).brands ?? {});
+  return JSON.parse(raw).brands ?? {};
+}
+
+/** The brand section names in session.json: null when there is no file. */
+function sessionSections(userData) {
+  const brands = sessionFile(userData);
+  return brands === null ? null : Object.keys(brands);
+}
+
+/**
+ * The longest base64 ciphertext of a section that holds only the camera id
+ * key (`{"idKey":"<64 hex>"}`, 75 bytes; with safeStorage's prefix and
+ * padding 112 characters). Sign-out keeps that key so camera ids stay the
+ * same (docs/architecture/security.md); a section with a token, a key or
+ * a camera's connection details is far longer.
+ */
+const ID_KEY_ONLY = 128;
+
+/** After sign-out: sections that hold more than the id key, and those that hold only it. */
+function signedOutSections(userData) {
+  const brands = sessionFile(userData);
+  if (brands === null) return { left: null, kept: [] };
+  const entries = Object.entries(brands);
+  return {
+    left: entries.filter(([, v]) => typeof v !== "string" || v.length > ID_KEY_ONLY).map(([k]) => k),
+    kept: entries.filter(([, v]) => typeof v === "string" && v.length <= ID_KEY_ONLY).map(([k]) => k),
+  };
 }
 
 /**
@@ -427,7 +479,7 @@ const pageCommand = (session, id, params = {}) => evaluate(session, `window.cam.
  * The --fake checks between start and quit. Fills `result` and returns the
  * problems found; frames are checked by the caller as in demo mode.
  */
-async function fakeChecks(session, { userData, account, timeout, result, streamdLog }) {
+async function fakeChecks(session, { userData, account, timeout, result, streamdLog, camera }) {
   const problems = [];
   try {
     result.found = await signIn(session, account);
@@ -450,6 +502,7 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
   if (result.storage === "memory" && result.sectionsSignedIn !== null) problems.push("signed in without a keychain, but session.json was written");
   result.streamdSignedIn = streamdPids(result.appPid);
   result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
+  if (camera) problems.push(...(await cameraChecks(session, { ...camera, result })));
 
   try {
     await signOut(session);
@@ -468,14 +521,189 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
   result.videosAfterSignOut = await evaluate(session, `document.querySelectorAll("video[data-camera-video]").length`);
   // The signed-out wall starts no new one.
   result.streamdAfterSignOut = streamdPids(result.appPid);
-  result.sectionsSignedOut = sessionSections(userData);
+  // Only the camera id key may stay (as a section that small); sign-in secrets may not.
+  const out = signedOutSections(userData);
+  result.sectionsSignedOut = out.left;
+  result.idKeyKeptSignedOut = out.kept;
   log(`streamd cameras: ${result.streamdCamerasSignedIn} while signed in`);
-  log(`after sign-out: streamd ${result.streamdExitedOnSignOut ? "exited" : "still running"}, running now: ${result.streamdAfterSignOut.join(", ") || "none"}, ${result.videosAfterSignOut} tile video(s), session.json sections ${JSON.stringify(result.sectionsSignedOut)}`);
+  log(`after sign-out: streamd ${result.streamdExitedOnSignOut ? "exited" : "still running"}, running now: ${result.streamdAfterSignOut.join(", ") || "none"}, ${result.videosAfterSignOut} tile video(s), session.json sections with secrets ${JSON.stringify(result.sectionsSignedOut)}, with only the id key ${JSON.stringify(result.idKeyKeptSignedOut)}`);
   if (!(result.streamdCamerasSignedIn > 0)) problems.push(`streamd held ${result.streamdCamerasSignedIn} camera(s) while signed in`);
   if (!result.streamdExitedOnSignOut) problems.push("the stream server was still running 10s after the last sign-out");
   if (result.streamdAfterSignOut.length) problems.push(`a stream server is running after sign-out (${result.streamdAfterSignOut.join(", ")})`);
   if (result.videosAfterSignOut !== 0) problems.push(`the wall still has ${result.videosAfterSignOut} camera <video> after sign-out`);
-  if (result.sectionsSignedOut?.includes(result.brand)) problems.push(`session.json still has a ${result.brand} section after sign-out`);
+  if (result.sectionsSignedOut?.includes(result.brand)) problems.push(`session.json still has ${result.brand} secrets (more than the camera id key) after sign-out`);
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
+// The Camera view on the fake (--camera)
+
+/** The fake camera the Camera view checks change: wyze-sdk's Cam v2 (restart), motion detection off in the fixtures. */
+const CONTROL_CAMERA = "Den";
+/**
+ * How long a Wyze write may take on the fake. Sign-in and the first camera
+ * list spend most of the client's budget (about 30 requests a minute,
+ * src/core/brands/wyze/limiter.ts), so the first writes wait for it.
+ */
+const WYZE_WAIT_MS = 75_000;
+/** The stream server's answer when a source cannot pan (src/core/streams/client.ts, 501). */
+const STREAMD_NO_PTZ = "This camera's stream does not support that.";
+
+/** The toasts on screen: kind, title and detail. */
+const TOASTS = `[...document.querySelectorAll('[data-slot="toast"]')].map((t) => ({ kind: t.getAttribute("data-kind"), title: t.querySelector(".font-medium")?.textContent ?? "", detail: t.querySelector(".text-muted-foreground")?.textContent ?? "" }))`;
+
+/** Waits for a toast whose title is `title`; resolves with it, or null after `ms`. */
+async function toastTitled(session, title, ms = 10_000) {
+  return waitFor(session, `(${TOASTS}).find((t) => t.title === ${JSON.stringify(title)}) ?? null`, `no "${title}" toast`, ms).catch(() => null);
+}
+
+/** Polls `test` (in this process) until truthy, or false after `ms`. */
+async function until(test, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (test()) return true;
+    await sleep(100);
+  }
+  return !!test();
+}
+
+/** Opens a camera from the wall the way a person does (double-click its tile) and waits for the Camera view to play it. */
+async function openFromWall(session, id) {
+  await evaluate(session, `location.hash = "#/"`);
+  const tile = `[data-camera=${JSON.stringify(id)}][role="button"]`;
+  await waitFor(session, `(() => { const t = document.querySelector(${JSON.stringify(tile)}); if (!t) return false; t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return true; })()`, "the wall has no tile to open");
+  await waitFor(session, `location.hash === ${JSON.stringify(`#/camera/${encodeURIComponent(id)}`)} && !!document.querySelector('[data-slot="camera-panel"]')`, "double-clicking the tile did not open the Camera view", WYZE_WAIT_MS);
+  await waitFor(session, `document.querySelector('[data-slot="camera-video-column"] [data-camera=${JSON.stringify(id)}]')?.getAttribute("data-rtc") === "live"`, "the Camera view did not play the camera", WYZE_WAIT_MS);
+}
+
+/** The largest decoded frame count of the camera's `<video>` on the page. */
+const framesOf = (id) => `Math.max(0, ...[...document.querySelectorAll('[data-camera=${JSON.stringify(id)}] video[data-camera-video]')].map((v) => v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0))`;
+
+/**
+ * Sign-in done: opens a camera from the wall, changes a control and checks
+ * the fake's property, takes a snapshot into `snapshotDir`, restarts it
+ * through the confirm and checks the fake took it and the tile plays again,
+ * then pans the fake's Pan camera with the D-pad. Each part is checked on
+ * its own, so one broken part does not hide another.
+ */
+async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, breaks, result }) {
+  const problems = [];
+  const out = (result.camera = {});
+  const list = await pageCommand(session, "camera.list");
+  if (!list.ok) return [`camera.list failed: ${list.error.message}`];
+  const cam = list.result.find((c) => c.name === CONTROL_CAMERA);
+  if (!cam) return [`the fake account has no ${CONTROL_CAMERA}`];
+  const mac = fake.devicesOf(FAKE_EMAIL).find((d) => d.nickname === CONTROL_CAMERA)?.mac;
+  const motion = () => fake.propertiesOf(mac);
+
+  try {
+    await openFromWall(session, cam.id);
+    out.opened = true;
+  } catch (err) {
+    return [`opening ${CONTROL_CAMERA} from the wall failed: ${err instanceof Error ? err.message : err}`];
+  }
+  const byPath = {};
+  for (const r of fake.requests) byPath[r.path] = (byPath[r.path] ?? 0) + 1;
+  log(`opened ${CONTROL_CAMERA} from the wall; Wyze requests so far: ${fake.requests.length} ${JSON.stringify(byPath)}`);
+
+  // A control: motion detection, off in the fixtures. On is a plain write (no confirm).
+  // Night vision has no Wyze cloud route (src/core/brands/wyze/properties.ts), so no fake camera shows it.
+  const before = { P1047: motion().P1047, P1001: motion().P1001 };
+  if (breaks.control) fake.refuseNext({ code: FAKE_CODES.param, path: PATHS.setProperty, times: 1_000 });
+  const clicked = await waitFor(
+    session,
+    `(() => {
+      const label = [...document.querySelectorAll('[data-slot="camera-controls"] span[id]')].find((s) => s.textContent.trim() === "Motion detection");
+      const sw = label && document.querySelector('[aria-labelledby="' + label.id + '"]');
+      if (!sw || sw.getAttribute("aria-disabled") === "true" || sw.hasAttribute("data-disabled")) return null;
+      const was = sw.getAttribute("aria-checked");
+      sw.click();
+      return was;
+    })()`,
+    "no Motion detection switch",
+  ).catch((err) => (problems.push(`control: ${err.message}`), null));
+  if (clicked !== null) {
+    // Until the fake has both ids set, or the page says the write failed.
+    const failure = `Could not change motion detection on ${CONTROL_CAMERA}`;
+    let set = false;
+    for (let t = Date.now() + WYZE_WAIT_MS; Date.now() < t; await sleep(200)) {
+      if ((set = motion().P1047 === "1" && motion().P1001 === "1")) break;
+      if (await evaluate(session, `(${TOASTS}).some((t) => t.title === ${JSON.stringify(failure)})`)) break;
+    }
+    const shown = await waitFor(
+      session,
+      `(() => { const label = [...document.querySelectorAll('[data-slot="camera-controls"] span[id]')].find((s) => s.textContent.trim() === "Motion detection"); return document.querySelector('[aria-labelledby="' + label?.id + '"]')?.getAttribute("aria-checked") === "true"; })()`,
+      "",
+      5_000,
+    ).catch(() => false);
+    const failed = await evaluate(session, `(${TOASTS}).find((t) => t.kind === "error") ?? null`);
+    out.control = { was: clicked, before, after: { P1047: motion().P1047, P1001: motion().P1001 }, shownOn: shown };
+    log(`motion detection on ${CONTROL_CAMERA}: switch was ${clicked}, fake ${JSON.stringify(before)} -> ${JSON.stringify(out.control.after)}, switch on: ${shown}`);
+    if (clicked !== "false") problems.push(`control: motion detection on ${CONTROL_CAMERA} was not off to begin with (${clicked})`);
+    else if (!set) problems.push(`control: the fake's motion detection on ${CONTROL_CAMERA} did not change (${JSON.stringify(out.control.after)})${failed ? `; the page says "${failed.title}: ${failed.detail}"` : ""}`);
+    else if (!shown) problems.push("control: the Motion detection switch did not show on after the write");
+  }
+
+  // Snapshot, from the Camera view's control bar, into the run's temp folder.
+  await clickButton(session, "Snapshot", '[data-slot="camera-video-column"]').catch((err) => problems.push(`snapshot: ${err.message}`));
+  const saved = await waitFor(session, `(${TOASTS}).find((t) => t.title === "Saved snapshot" || t.title === ${JSON.stringify(`Couldn't take a snapshot of ${CONTROL_CAMERA}`)}) ?? null`, "", WYZE_WAIT_MS).catch(() => null);
+  const files = existsSync(snapshotDir) && statSync(snapshotDir).isDirectory() ? readdirSync(snapshotDir) : [];
+  const head = files.length === 1 ? readFileSync(join(snapshotDir, files[0])).subarray(0, 4) : Buffer.alloc(0);
+  const picture = head.length === 4 && ((head[0] === 0x89 && head.toString("latin1", 1, 4) === "PNG") || (head[0] === 0xff && head[1] === 0xd8));
+  out.snapshot = { toast: saved, files: files.length, picture, inFolder: files.length === 1 && saved?.detail === join(snapshotDir, files[0]) };
+  log(`snapshot: ${JSON.stringify(out.snapshot)}`);
+  if (saved?.title !== "Saved snapshot") problems.push(`snapshot: no snapshot was saved${saved ? `; the page says "${saved.title}: ${saved.detail}"` : ""}`);
+  else if (!picture || !out.snapshot.inFolder) problems.push(`snapshot: the snapshot folder holds ${files.length} file(s), not one picture where the toast says`);
+
+  // Restart, through the confirm.
+  const restarts = () => (fake.actions[mac] ?? []).filter((k) => k === "restart").length;
+  out.restart = {};
+  try {
+    await clickButton(session, "Restart camera…", '[data-slot="camera-actions"]');
+    const title = await waitFor(session, `document.querySelector('[data-slot="dialog-popup"] [data-slot="dialog-title"]')?.textContent ?? null`, "Restart camera… did not ask to confirm", WYZE_WAIT_MS);
+    out.restart.confirmTitle = title;
+    // Nothing reaches the camera while the confirm is open.
+    await sleep(500);
+    out.restart.beforeConfirm = restarts();
+    if (out.restart.beforeConfirm) problems.push("restart: the camera restarted before the confirm was answered");
+    await clickButton(session, breaks.confirm ? "Cancel" : "Restart camera", '[data-slot="dialog-popup"]');
+    out.restart.took = await until(() => restarts() > 0, breaks.confirm ? 10_000 : WYZE_WAIT_MS);
+    if (!out.restart.took) problems.push(`restart: the fake never took a restart for ${CONTROL_CAMERA}`);
+  } catch (err) {
+    problems.push(`restart: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`restart: ${JSON.stringify(out.restart)}`);
+
+  // The tile comes back: on the wall, playing and decoding new frames.
+  await evaluate(session, `location.hash = "#/"`);
+  try {
+    await waitFor(session, `document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')?.getAttribute("data-rtc") === "live"`, `${CONTROL_CAMERA}'s tile did not play again`, 20_000);
+    const first = await evaluate(session, framesOf(cam.id));
+    await waitFor(session, `${framesOf(cam.id)} > ${first}`, `${CONTROL_CAMERA}'s tile decoded no new frame`, 10_000);
+    out.tileBack = true;
+  } catch (err) {
+    out.tileBack = false;
+    problems.push(`restart: ${err instanceof Error ? err.message : err}`);
+  }
+
+  // Pan: the D-pad on the fake's Pan camera.
+  const pan = list.result.find((c) => c.capabilities.includes("ptz"));
+  out.ptz = { camera: pan?.name ?? null };
+  if (!pan) problems.push("pan: no fake camera can pan");
+  else {
+    try {
+      await openFromWall(session, pan.id);
+      await waitFor(session, `(() => { const b = document.querySelector('[data-slot="ptz-dpad"] button[aria-label="Pan right"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, "the Pan and tilt D-pad is missing or disabled");
+      // The fake plays every camera as a demo clip without ptz=true, so the stream server answers 501;
+      // that answer proves the step crossed IPC, the engine and the stream server's HTTP API for this camera.
+      const moved = await toastTitled(session, `Could not move ${pan.displayName ?? pan.name}`, 5_000);
+      out.ptz.answer = moved?.detail ?? null;
+      if (out.ptz.answer !== STREAMD_NO_PTZ) problems.push(`pan: Pan right got no answer from the stream server (wanted "${STREAMD_NO_PTZ}", got ${JSON.stringify(out.ptz.answer)})`);
+    } catch (err) {
+      problems.push(`pan: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  log(`pan: ${JSON.stringify(out.ptz)}`);
   return problems;
 }
 
@@ -493,13 +721,14 @@ async function main() {
   log(`app: ${opts.root}`);
   log(`streamd: ${existsSync(join(opts.root, "resources/bin", STREAMD)) ? "present" : "missing"}`);
 
-  const scratch = mkdtempSync(join(tmpdir(), opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
+  const scratch = mkdtempSync(join(tmpdir(), opts.camera ? "cam-ui-M4.11-e2e-" : opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
   const userData = join(scratch, "user-data");
   const xdg = join(scratch, "xdg-config");
   mkdirSync(userData, { recursive: true });
   mkdirSync(xdg, { recursive: true });
   let fake = null;
   let account = null;
+  let camera = null;
   if (opts.fake) {
     // In this process, so the run can break it on purpose; never a real Wyze host.
     const { startFakeWyze } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
@@ -508,6 +737,16 @@ async function main() {
     fake = await startFakeWyze();
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
+    if (opts.camera) {
+      const { PATHS, FAKE_CODES } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
+      // Snapshots go to the run's temp dir. Broken: the folder is a file, so no snapshot can be saved.
+      const snapshotDir = join(scratch, "snapshots");
+      if (opts.breakSnapshot) writeFileSync(snapshotDir, "not a folder\n");
+      writeFileSync(join(userData, "settings.json"), JSON.stringify({ snapshotDir }));
+      const breaks = { control: !!opts.breakControl, confirm: !!opts.breakConfirm };
+      camera = { fake, PATHS, FAKE_CODES, snapshotDir, breaks };
+      log(`camera checks; snapshots in ${snapshotDir}${opts.breakControl || opts.breakConfirm || opts.breakSnapshot ? ` (broken on purpose: ${Object.entries({ control: opts.breakControl, confirm: opts.breakConfirm, snapshot: opts.breakSnapshot }).filter(([, v]) => v).map(([k]) => k).join(", ")})` : ""}`);
+    }
   }
   const streamdLog = join(scratch, "streamd.log");
   const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
@@ -522,7 +761,7 @@ async function main() {
     await waitForApp(session);
     result.appPid = app.child.pid;
     if (opts.fake) {
-      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog })));
+      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog, camera })));
       result.streamd = result.streamdSignedIn ?? streamdPids(app.child.pid);
     } else {
       // The wall is the start route; make sure of it.
