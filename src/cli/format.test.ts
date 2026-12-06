@@ -62,3 +62,26 @@ describe("renderTable", () => {
     expect(errorLine(error, { color: true })).toContain("\u001b[31merror\u001b[0m");
   });
 });
+
+describe("events", () => {
+  const ev = (id: string, at: string, extra: Record<string, unknown> = {}) => ({ id, camera: "wyze:02DE00000001", at, type: "motion", durationSec: 25, hasClip: true, name: "Driveway", ...extra });
+
+  it("lists event.list rows by time, camera name, type, length and clip, with the id last", () => {
+    const out = renderTable([ev("demo-ev-0002", "2026-11-12T22:36:00Z"), ev("demo-ev-0001", "2026-11-12T20:41:00Z", { type: "person", hasClip: false, durationSec: null, name: "Front door" })], plain, NOW);
+    expect(out.split("\n")).toEqual([
+      "TIME    CAMERA      TYPE    LENGTH  CLIP  ID",
+      "5m ago  Driveway    motion     25s  yes   demo-ev-0002",
+      "2h ago  Front door  person       -  no    demo-ev-0001",
+      "",
+    ]);
+  });
+
+  it("shows event.get's picture by size, and a saved clip's path and size", () => {
+    const detail = renderTable({ ...ev("demo-ev-0002", "2026-11-12T22:36:00Z"), thumbnail: "cam-media://event/demo-ev-0002/thumbnail", clip: null, data: "A".repeat(4000), mimeType: "image/png" }, plain, NOW);
+    expect(detail).toMatch(/^data +3\.0 KB picture \(in --format json\)$/m);
+    expect(detail).not.toContain("AAAA");
+    const saved = renderTable({ ...ev("demo-ev-0002", "2026-11-12T22:36:00Z"), path: "/tmp/Driveway.mp4", bytes: 117_000, mimeType: "video/mp4" }, plain, NOW);
+    expect(saved).toMatch(/^path +\/tmp\/Driveway\.mp4$/m);
+    expect(saved).toMatch(/^bytes +117 KB$/m);
+  });
+});

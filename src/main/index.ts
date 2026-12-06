@@ -184,7 +184,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): HostEngin
   const access = limited ? accessControl(settings, surface) : null;
   if (mode === "demo") {
     // One demo world for the backend and the stream server, so writes show in stream status.
-    const demo = createDemoBackend();
+    const demo = createDemoBackend({ clipsDir: demoClipsDir(binaryInputs) });
     backends = [demo];
     // The stream server reads each camera's saved path and quality from the same settings.
     streams = streamd.demoStreams(demo, () => settings.get());

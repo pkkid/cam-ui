@@ -118,7 +118,8 @@ export type StreamStatus = {
   lastError: { code: string; message: string; at: Iso } | null;
 };
 
-export type EventType = "motion" | "sound" | "person" | "vehicle" | "pet" | "package" | "other";
+export const EVENT_TYPES = ["motion", "sound", "person", "vehicle", "pet", "package", "other"] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
 
 export type CameraEvent = {
   id: EventId;
@@ -128,6 +129,23 @@ export type CameraEvent = {
   durationSec: number | null;
   hasClip: boolean;
 };
+
+/** What `Backend.eventMedia` fetches for an event. */
+export type EventMediaKind = "thumbnail" | "clip";
+
+/** `event.list`: an event with its camera's display name (the local name when set). */
+export type EventView = CameraEvent & { name: string };
+
+/**
+ * `event.get`: the event plus opaque `cam-media://` refs the host serves to
+ * the window (never a brand URL). `clip` is null without a clip. On the CLI
+ * and MCP with Allow camera images on, the thumbnail itself as base64
+ * `data` and its `mimeType`.
+ */
+export type EventDetail = EventView & { thumbnail: string; clip: string | null; data?: string; mimeType?: string };
+
+/** `event.clip.save`: the MP4 file written. */
+export type SavedClip = EventView & { path: string; bytes: number; mimeType: string };
 
 /**
  * Secret. Only session.ts and the stream server client use it. The URL

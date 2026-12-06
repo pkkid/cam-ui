@@ -18,6 +18,14 @@ no real footage.
 | Living room | `living` | `living-room.h264` | `living-room-sd.h264` | pan |
 | Shed | `shed` | `shed.h264` | `shed-sd.h264` | pan |
 
+## Event clips
+
+`events/<name>.mp4`, one per scene (no night variant): the first 4 s of the
+SD clip remuxed into MP4 without re-encoding (60 frames, 640x360, faststart,
+no metadata), about 115 KB each. The demo backend's `eventMedia("clip")`
+answers the camera's scene clip from here (`clipsDir`, passed by the host),
+so the Events player and `event.clip.save` have real video.
+
 ## Format
 
 The same for every file, so one player paces them all:
@@ -40,7 +48,7 @@ The same for every file, so one player paces them all:
   frame 0 without a jump. Concatenating a file with itself is a valid
   stream.
 
-Total size is about 11 MB.
+Total size is about 11 MB, plus 0.8 MB of event clips.
 
 ## Regenerating
 
@@ -48,6 +56,7 @@ Total size is about 11 MB.
 pnpm demo:clips                      # every clip, into this folder
 pnpm demo:clips --only driveway      # one camera, HD and SD
 pnpm demo:clips --out /tmp/clips     # somewhere else, to compare
+pnpm demo:clips --events             # only the event clips, from the SD clips here
 ```
 
 `scripts/demo-clips.mjs` is dev-only. It needs `ffmpeg` with librsvg and

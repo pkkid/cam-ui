@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { CAPABILITY_METHODS, missingMethods } from "../backend";
@@ -5,7 +7,7 @@ import { demoEngine, runErr, runOk } from "../commands/testkit";
 import type * as M from "../model";
 import { CAMERA_STATES, CAPABILITIES } from "../model";
 import { cameraParam, defineCommand } from "../spec";
-import { ACTION_CAPABILITY, createDemoBackend, type DemoBackend, isDemoBackend, LIVE_EVENT_MS, PROPERTY_CAPABILITY, RESTART_MS, SIREN_MS } from "./backend";
+import { ACTION_CAPABILITY, createDemoBackend, type DemoBackend, demoEventClip, isDemoBackend, LIVE_EVENT_MS, PROPERTY_CAPABILITY, RESTART_MS, SIREN_MS } from "./backend";
 import { createFixtures, DEMO_IDS, EVENT_DAYS } from "./fixtures";
 import { SCENARIO_NAMES } from "./scenario";
 import { SCENE_IDS, sceneDataUrl, sceneSvg } from "./scenes";
@@ -16,6 +18,9 @@ const NOW = Date.parse("2026-12-04T16:42:07Z");
 const MIN = 60_000;
 
 /** A demo backend and stream server on a clock the test moves. */
+/** The committed demo clips (test/fixtures/demo). */
+const DEMO_CLIPS_DIR = path.join(import.meta.dirname, "..", "..", "..", "test", "fixtures", "demo");
+
 function world(opts: Parameters<typeof createDemoBackend>[0] = {}) {
   let t = NOW;
   const backend = createDemoBackend({ clock: () => t, ...opts });
@@ -394,19 +399,35 @@ describe("events", () => {
     expect((await w.backend.events?.({ cameras: [DEMO_IDS.frontDoor] }))?.length).toBe(after.length);
   });
 
-  it("serve a scene thumbnail, no clip yet, and delete", async () => {
-    const { backend } = world();
+  it("serve a scene thumbnail and a clip from the demo clips folder, and delete", async () => {
+    const { backend } = world({ clipsDir: DEMO_CLIPS_DIR });
     const [first, second] = (await backend.events?.({ cameras: [DEMO_IDS.backyard] })) ?? [];
-    const thumb = new TextDecoder().decode(await backend.eventMedia?.(first?.id as string, "thumbnail"));
-    expect(thumb).toMatch(/^<svg /);
-    expect(thumb).toContain('slope="1.15"'); // Backyard has night vision on: the night look.
-    expect(await errorOf(backend.eventMedia?.("nope", "thumbnail") as Promise<Uint8Array>)).toBe("bad_params");
-    const withClip = ((await backend.events?.({})) ?? []).find((e) => e.hasClip);
-    expect(await errorOf(backend.eventMedia?.(withClip?.id as string, "clip") as Promise<Uint8Array>)).toBe("not_supported");
+    const thumb = await backend.eventMedia?.(first?.id as string, "thumbnail");
+    expect(thumb?.mimeType).toBe("image/png");
+    expect([...(thumb?.data.subarray(0, 4) ?? [])]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(await errorOf(backend.eventMedia?.("nope", "thumbnail") as Promise<unknown>)).toBe("bad_params");
+    const all = (await backend.events?.({})) ?? [];
+    const withClip = all.find((e) => e.hasClip && e.camera === DEMO_IDS.driveway);
+    const clip = await backend.eventMedia?.(withClip?.id as string, "clip");
+    expect(clip?.mimeType).toBe("video/mp4");
+    expect(clip?.data).toEqual(new Uint8Array(readFileSync(path.join(DEMO_CLIPS_DIR, "events", "driveway.mp4"))));
+    expect(new TextDecoder().decode(clip?.data.subarray(4, 8))).toBe("ftyp");
+    const noClip = all.find((e) => !e.hasClip);
+    expect(noClip).toBeDefined();
+    if (noClip) expect(await errorOf(backend.eventMedia?.(noClip.id, "clip") as Promise<unknown>)).toBe("bad_params");
     await backend.deleteEvents?.([first?.id as string, second?.id as string]);
     const left = (await backend.events?.({ cameras: [DEMO_IDS.backyard] })) ?? [];
     expect(left.map((e) => e.id)).not.toContain(first?.id);
     expect(await errorOf(backend.deleteEvents?.([first?.id as string]) as Promise<void>)).toBe("bad_params");
+  });
+
+  it("have an event clip for every scene, and answer not_supported for clips without the clips folder", async () => {
+    for (const scene of SCENE_IDS) expect(existsSync(demoEventClip(DEMO_CLIPS_DIR, scene)), scene).toBe(true);
+    const { backend } = world();
+    const withClip = ((await backend.events?.({})) ?? []).find((e) => e.hasClip);
+    expect(await errorOf(backend.eventMedia?.(withClip?.id as string, "clip") as Promise<unknown>)).toBe("not_supported");
+    const missing = world({ clipsDir: path.join(DEMO_CLIPS_DIR, "nowhere") }).backend;
+    expect(await errorOf(missing.eventMedia?.(withClip?.id as string, "clip") as Promise<unknown>)).toBe("not_supported");
   });
 });
 
