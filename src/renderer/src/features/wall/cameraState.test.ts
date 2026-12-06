@@ -5,7 +5,7 @@ import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../../../../core
 import { LIVE_EVENT_MS } from "../../../../core/demo/backend";
 import { CAMERA_STATES, type CameraState, type CameraView, type EventView, type StreamStatus } from "../../../../core/model";
 import { EVENT_LIST_PARAMS } from "~/lib/events";
-import { inMotion, MOTION_MS, motionTimes, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
+import { inMotion, lookWithEvents, MOTION_MS, motionTimes, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
 
 const NOW = Date.parse("2026-12-04T16:42:07Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -190,6 +190,17 @@ describe("Motion from events", () => {
     expect(withMotion(live, "Front door", null, NOW).motion).toBe(false);
     const off = tileLook(camera({ state: "off" }), undefined, NOW);
     expect(withMotion(off, "Front door", iso(NOW - 2_000), NOW)).toBe(off);
+  });
+
+  it("gives the Camera view the wall's Motion: from the camera's own events, never from thumbnailAt", () => {
+    const door = camera({ thumbnailAt: iso(NOW - 2_000) });
+    // A fresh thumbnail alone is not Motion any more.
+    expect(lookWithEvents(door, undefined, [], NOW)).toMatchObject({ motion: false, look: "live", label: "Front door, live" });
+    expect(lookWithEvents(door, undefined, [ev("demo:1", NOW - 2_000, "person")], NOW)).toMatchObject({ motion: true, look: "motion", label: "Front door, live, motion" });
+    // Another camera's event and a sound do not count.
+    expect(lookWithEvents(door, undefined, [ev("demo:2", NOW - 2_000), ev("demo:1", NOW - 1_000, "sound")], NOW).motion).toBe(false);
+    expect(lookWithEvents(door, undefined, [ev("demo:1", NOW - MOTION_MS - 1)], NOW).motion).toBe(false);
+    expect(lookWithEvents(camera({ state: "offline" }), undefined, [ev("demo:1", NOW - 2_000)], NOW).motion).toBe(false);
   });
 
   it("on demo, shows Motion for 30 s after a new Front door event and not for the old ones", async () => {

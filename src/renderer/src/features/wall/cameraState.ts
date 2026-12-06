@@ -5,8 +5,8 @@
  * The state comes from `stream.status` (polled every 2s) when it reports
  * the camera, else from `camera.list`. Motion is the 30 seconds after the
  * camera's latest motion or person event from `event.list` (`lib/events.ts`):
- * the wall applies it with `withMotion`. Callers without events (Camera, for
- * now) fall back to the camera's `thumbnailAt`.
+ * the wall and the Camera view apply it with `withMotion` (Camera through
+ * `lookWithEvents`). `tileLook` alone falls back to the camera's `thumbnailAt`.
  */
 import type { CameraLook } from "~/components/ui/status";
 import { formatRelative } from "../../../../core/format";
@@ -64,6 +64,11 @@ export function withMotion(look: TileLook, name: string, at: Iso | null | undefi
   const motion = inMotion(at, now);
   if (motion === look.motion) return look;
   return { ...look, motion, look: motion ? "motion" : "live", label: `${name}, ${motion ? "live, motion" : "live"}` };
+}
+
+/** A camera's look with Motion from `event.list` (the Camera view; the wall tile applies `withMotion` itself). */
+export function lookWithEvents(camera: CameraView, stream: StreamStatus | undefined, events: readonly EventView[], now: number): TileLook {
+  return withMotion(tileLook(camera, stream, now), camera.displayName, motionTimes(events).get(camera.id), now);
 }
 
 const ago = (iso: string | null | undefined, now: number): string | null => {
