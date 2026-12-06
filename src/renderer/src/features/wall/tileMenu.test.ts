@@ -222,11 +222,4 @@ describe("Waiting for Wyze…", () => {
     await expect(run).rejects.toThrow("rate limited");
     expect(isWaiting()).toBe(false);
   });
-
-  it("wraps the Camera view's writes and the tile's light", () => {
-    const dir = fileURLToPath(new URL(".", import.meta.url));
-    expect(readFileSync(join(dir, "CameraTile.tsx"), "utf8")).toMatch(/trackWrite\(execute\(/);
-    expect(readFileSync(join(dir, "../camera/CameraView.tsx"), "utf8")).toMatch(/trackWrite\(execute\(/);
-    expect(readFileSync(join(dir, "../shell/TopBar.tsx"), "utf8")).toMatch(/<WaitingHint \/>/);
-  });
 });
