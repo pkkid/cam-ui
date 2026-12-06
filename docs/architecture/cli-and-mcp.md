@@ -165,8 +165,8 @@ files are never written over (`Name 2026-12-05 14.03.22 (2).jpg`), mode 600.
   host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
   and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
   the server the same `grant()` to filter the tool list: the host's
-  `createEngine` returns `{ engine, grant }` for a live CLI or MCP run, and a
-  bare engine (demo, never limited) otherwise. The engine comes from the CLI
+  `createEngine` returns `{ engine, grant }` for a live CLI or MCP run; with
+  no grant (demo) the engine is never limited. The engine comes from the CLI
   host (`ctx.hostEngine("mcp")`), so MCP streams through the same stream
   server as `run`; `runMcp` builds no engine of its own.
 
