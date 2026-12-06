@@ -2,7 +2,8 @@
  * stream: the local stream server. Status, WebRTC signaling for the window's
  * player, reconnect, and the per-camera quality and path choices (kept in
  * settings.json, so they survive a restart; the host builds each camera's
- * `StreamCamera` from them). Local only: no brand calls.
+ * `StreamCamera` from them). Local only, except `stream.restart` (Retry),
+ * which reads the camera afresh from its brand before it redials.
  * See docs/architecture/commands.md#stream.
  */
 
@@ -72,7 +73,8 @@ export const commands: AnyCommand[] = [
   defineCommand({
     id: "stream.restart",
     label: "Reconnect stream",
-    description: "Reconnects one camera's stream on the local stream server. The camera itself keeps running.",
+    description:
+      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. The camera itself keeps running.",
     icon: "refresh-cw",
     params: z.object({ camera: cameraParam }),
     effect: "write",

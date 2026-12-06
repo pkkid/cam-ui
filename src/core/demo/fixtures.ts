@@ -254,8 +254,8 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         thumbnailAt: null,
       },
       scene: "garage",
-      // Went offline two hours ago (the wall says "Last seen 2h ago").
-      stream: live({ hd: { ...HD, kbps: 1050 }, since: now - 2 * HOUR, lastError: { code: "camera_offline", message: "Garage stopped answering.", at: now - 2 * HOUR } }),
+      // Went offline two hours ago (the wall says "Last seen 2h ago"), with the timeout a real camera reports.
+      stream: live({ hd: { ...HD, kbps: 1050 }, since: now - 2 * HOUR, lastError: { code: "timeout", message: "The stream failed.", at: now - 2 * HOUR } }),
       extras: { ...noExtras(), sd: { totalMb: 128_000, freeMb: 96_000 }, latestFirmware: "4.58.2.3110" },
       activity: { perDay: 4, types: [["motion", 3], ["vehicle", 1]] },
     },

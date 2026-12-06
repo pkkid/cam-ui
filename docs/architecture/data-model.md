@@ -73,7 +73,11 @@ type StreamStatus = {
   // the last second, null until first measured; it does not need a viewer.
   viewers: number | null;
   since: string | null;
-  lastError: { code: string; message: string; at: string } | null;
+  // code: the stream server's (timeout, auth, unsupported, stream_error).
+  // cause narrows a stream_error the engine made: stale_ip (a timeout at
+  // the address the brand still reports; message is the DHCP hint) or
+  // gave_up (the stream server stopped after repeated crashes).
+  lastError: { code: string; message: string; at: string; cause?: "stale_ip" | "gave_up" } | null;
 };
 
 type CameraEvent = {

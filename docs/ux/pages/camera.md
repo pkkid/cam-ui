@@ -69,4 +69,7 @@ back, as Mesh UI's Turn on guest network), and the Controls section is
 dimmed and disabled with the reason in its tooltip ("Living room is off.
 Turn it on to change its controls."). The actions are disabled with the
 same reason. An offline camera keeps its controls: a write fails and rolls
-back with a toast saying it is offline.
+back with a toast saying it is offline. Its video box shows the Offline
+watermark with the reason under it and **Retry**, as on the wall
+([../overview.md#camera-states](../overview.md#camera-states)): Retry runs
+`stream.restart` and shows Connecting at once.

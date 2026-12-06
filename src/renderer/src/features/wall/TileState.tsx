@@ -5,8 +5,9 @@
  *   last frame, faded in after 150ms (never a spinner).
  * - Offline, Camera off, Waiting for the cloud, Not supported: Mesh UI's off
  *   watermark (a `text-foreground/7` glyph and `text-foreground/13` words)
- *   centred in the tile, a muted line under it, and the state's one button:
- *   Retry (offline) or Turn on (off, a `write`).
+ *   centred in the tile, a muted line under it, for Offline the reason in
+ *   smaller words (`text-2xs`, kept on small tiles too), and the state's one
+ *   button: Retry (offline) or Turn on (off, a `write`).
  */
 import { Ban, CloudCog, CloudOff, type LucideIcon, Power, RotateCw, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -58,8 +59,13 @@ export function TileState({ look, width, onRetry, retrying = false, onTurnOn, tu
         <span className={cn("whitespace-nowrap font-semibold text-foreground/13", small ? "text-base" : "text-xl")}>{look.watermark.title}</span>
       </div>
       {look.watermark.detail && !small && <div className="max-w-full truncate text-muted-foreground text-xs">{look.watermark.detail}</div>}
+      {look.watermark.reason && (
+        <div data-slot="offline-reason" className="line-clamp-2 max-w-72 text-balance text-2xs text-muted-foreground">
+          {look.watermark.reason}
+        </div>
+      )}
       {look.action === "retry" && (
-        <Button variant="outline" size="tool" className="mt-1.5" onClick={onRetry} disabled={retrying || !onRetry} title="Check the camera again">
+        <Button variant="outline" size="tool" className="mt-1.5" onClick={onRetry} disabled={retrying || !onRetry} title="Look the camera up again and reconnect">
           <RotateCw className={cn(retrying && "motion-safe:animate-spin")} />
           Retry
         </Button>
