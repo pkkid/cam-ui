@@ -93,11 +93,16 @@ describe("missing connection details", () => {
     expect(byName.Garage).toBe("offline");
     expect(byName.Driveway).toBe("connecting");
     const front = await runOk<CameraView>("camera.get", { camera: "Front door" }, engine);
-    expect(front).toMatchObject({ state: "unsupported", path: { preferred: expect.any(String) } });
+    expect(front).toMatchObject({ state: "unsupported", missingDetails: true, path: { preferred: expect.any(String) } });
+    // Only the camera missing its details carries the flag.
+    const list = await runOk<CameraView[]>("camera.list", {}, engine);
+    expect(list.filter((c) => c.missingDetails).map((c) => c.name)).toEqual(["Front door"]);
   });
 
   it("keeps connecting when the sources are not known", async () => {
-    expect((await states(engineServing(() => null)))["Front door"]).toBe("connecting");
+    const engine = engineServing(() => null);
+    expect((await states(engine))["Front door"]).toBe("connecting");
+    expect((await runOk<CameraView>("camera.get", { camera: "Front door" }, engine)).missingDetails).toBeUndefined();
   });
 });
 

@@ -97,9 +97,9 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
         label: `${name}, waiting for the cloud`,
       };
     case "unsupported":
-      // A camera the app can play but whose brand gave no complete connection details (no stream
-      // status of its own, and a preferred path): it can come back with a re-import.
-      if (!stream && camera.path.preferred !== null) {
+      // A camera the app can play but whose brand gave no complete connection details (core says so):
+      // it can come back with a re-import. The stream server calling it unsupported wins.
+      if (camera.missingDetails && stream?.state !== "unsupported") {
         return {
           ...base,
           look: "unsupported",

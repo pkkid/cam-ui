@@ -51,6 +51,7 @@ export function cameraView(camera: Camera, settings: AppSettings, stream?: Strea
     displayName: localName ?? camera.name,
     localName,
     state: cameraState(camera, stream, missing),
+    ...(!stream && missing && camera.path.preferred !== null && camera.online && camera.on ? { missingDetails: true as const } : {}),
     hidden: prefs.hidden === true,
     group,
     order: typeof prefs.order === "number" ? prefs.order : null,

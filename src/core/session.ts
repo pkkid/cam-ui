@@ -311,8 +311,9 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         }
       : {}),
     served: async () => {
-      // The list as last built (a rebuild only when something changed): no brand call of its own.
-      const built = await sync();
+      // The list as last built: no brand call of its own (a failed brand marks the list dirty, and
+      // rebuilding here would read its sources a second time per camera poll). Built only when none is yet.
+      const built = current ?? (await sync());
       // A brand whose sources could not be read: its cameras' details are not known.
       return built.failed.size ? null : built.cameras.map((c) => c.id);
     },

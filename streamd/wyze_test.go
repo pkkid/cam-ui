@@ -535,7 +535,8 @@ func TestWyzeReportsInOrder(t *testing.T) {
 // A camera whose video stops while its session runs on (audio only) stops
 // being live: it ends as timeout, and the log says so without the source.
 func TestWyzeVideoStoppedNotLive(t *testing.T) {
-	old := videoStall.Swap(int64(300 * time.Millisecond))
+	// Long enough that a slow -race machine still sees the camera live before it stops.
+	old := videoStall.Swap(int64(time.Second))
 	t.Cleanup(func() { videoStall.Store(old) })
 	setDialer(t, func(string) (wyzeProducer, error) {
 		c, err := loadClip(testDemoDir, "front-door", "hd")

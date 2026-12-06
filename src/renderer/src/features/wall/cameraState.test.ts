@@ -93,7 +93,9 @@ describe("tile look per state", () => {
   });
 
   it("tells a supported camera missing its connection details from one that is not supported", () => {
-    const missing = camera({ state: "unsupported", path: { preferred: "tutk", override: null } });
+    const missing = camera({ state: "unsupported", path: { preferred: "tutk", override: null }, missingDetails: true });
+    // Without core's flag (a model streamd cannot play, before the stream poll answers): not supported.
+    expect(tileLook(camera({ state: "unsupported", path: { preferred: "tutk", override: null } }), undefined, NOW).watermark).toMatchObject({ title: "Not supported" });
     expect(tileLook(missing, undefined, NOW)).toMatchObject({
       look: "unsupported",
       picture: "none",
