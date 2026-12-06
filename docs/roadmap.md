@@ -795,7 +795,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: From the capture diff, map night vision, status light, flip and spotlight for each model where the diff shows the property id and its values, citing the capture in a comment; anything the diff does not show stays unmapped. The fake gains the new properties (small edits to `test/fake-wyze/fixtures.ts`).
 - done when: tests against the fake write and read back each newly mapped property per model; no control is granted without a capture entry; endpoints.md lists each id with the capture date.
 
-### M5.11 Events end to end on the fake ☐
+### M5.11 Events end to end on the fake ✅ (#141)
 - after: M5.6, M5.9
 - docs: testing.md (main and streamd together)
 - files: test/e2e/events-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
