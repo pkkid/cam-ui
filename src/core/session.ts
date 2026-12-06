@@ -223,10 +223,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     work.add(done);
   };
 
-  /** Reads one backend's cameras again, then rebuilds and resends the list. Answers the old and new source of `camera`. */
-  const refresh = async (camera: CameraId, backend: Backend): Promise<{ before: string | undefined; after: string | undefined }> => {
+  /**
+   * Reads one backend's cameras again, then rebuilds and resends the list. Answers the old and new source of `camera`.
+   * `askFresh`: the brand also reads this camera's own details again, queued only once the list read succeeded.
+   */
+  const refresh = async (camera: CameraId, backend: Backend, askFresh = false): Promise<{ before: string | undefined; after: string | undefined }> => {
     const before = current?.cameras.find((c) => c.id === camera)?.source;
     await backend.cameras();
+    if (askFresh) fresh.set(backend, (fresh.get(backend) ?? new Set()).add(camera));
     dirty = true;
     const built = await sync();
     // No fresh read, so nothing to compare.
@@ -255,8 +259,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
         if (last !== undefined && now() - last < REIMPORT_MS) continue;
         reimported.set(s.camera, now());
         // The cached keys are what just failed: the brand reads this camera's details again.
-        fresh.set(backend, (fresh.get(backend) ?? new Set()).add(s.camera));
-        track(refresh(s.camera, backend).then(() => {}));
+        track(refresh(s.camera, backend, true).then(() => {}));
       }
     }
   };
@@ -306,10 +309,9 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       const backend = (current ?? (await sync())).owner.get(camera);
       let changed = false;
       if (backend) {
-        // This camera's cached details may be what failed: the brand reads them again whatever their age.
-        fresh.set(backend, (fresh.get(backend) ?? new Set()).add(camera));
         try {
-          const { before, after } = await refresh(camera, backend);
+          // This camera's cached details may be what failed: the brand reads them again whatever their age.
+          const { before, after } = await refresh(camera, backend, true);
           changed = after !== undefined && after !== before;
         } catch {
           // Rate limited or offline: redial with the source as last read. The error could name a host.

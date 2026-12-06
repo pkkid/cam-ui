@@ -118,8 +118,7 @@ function Wall() {
   // Retry is `stream.restart`: the engine looks the camera up again and redials. Connecting shows at once (`retryingLook`).
   const retry = async (c: CameraView) => {
     setRetrying((s) => new Set(s).add(c.id));
-    await write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`);
-    setEpochs((e) => ({ ...e, [c.id]: (e[c.id] ?? 0) + 1 }));
+    if (await write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`)) setEpochs((e) => ({ ...e, [c.id]: (e[c.id] ?? 0) + 1 }));
     await Promise.all([list.refetch({ fresh: true }), streams.refetch({ fresh: true })]);
     setRetrying((s) => {
       const next = new Set(s);

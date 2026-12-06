@@ -92,8 +92,8 @@ once; if the IP is unchanged, it reports `stream_error` (`cause:
 "stale_ip"`) with a hint to give the camera a DHCP reservation. The camera
 then stays offline until **Retry** (`stream.restart`), which reads it from
 Wyze again (the camera list, then that camera's `get_iotc_info` and
-`get_device_Info` whatever their age, whose address wins over the list's)
-and always redials it, even at the same address. Finding cameras on the LAN by MAC (ARP) is a
+`get_device_Info` whatever their age) and always redials it, even at the
+same address. Finding cameras on the LAN by MAC (ARP) is a
 later improvement ([open questions](../open-questions.md)).
 
 ## Wyze source

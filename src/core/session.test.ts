@@ -426,6 +426,9 @@ describe("createLiveStreams", () => {
       await live.restart("wyze:A");
       expect(calls).toEqual(["revive", "restart wyze:A"]);
       expect(log).toHaveBeenCalledWith("[cam-ui] a camera refresh failed");
+      // The failed Retry leaves no fresh read queued for an unrelated rebuild.
+      await live.resync();
+      expect(a.state.fresh.at(-1)).toEqual([]);
     });
 
     it("against the fake Wyze: a new list read and get_device_Info for that camera, then a redial", async () => {
