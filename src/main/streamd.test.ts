@@ -11,7 +11,7 @@ import type { BrandSecrets } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
 import { cameraId } from "../core/brands/wyze/cameras";
 import { demoEngine, runOk } from "../core/commands/testkit";
-import { createDemoBackend, createDemoStreams, DEMO_CLIPS, type RealStreamServer } from "../core/demo";
+import { createDemoBackend, createDemoStreams, DEMO_CLIPS, DEMO_IDS, type RealStreamServer } from "../core/demo";
 import { createEngine, memorySettings } from "../core/engine";
 import type { AppSettings, CameraPrefs, StreamStatus } from "../core/model";
 import type { StreamCamera } from "../core/streams";
@@ -132,6 +132,27 @@ describe("createStreamdHost", () => {
     dc!.camera.on = false;
     expect((await streams.status(id))[0]?.state).toBe("off");
     expect((await seen(ep)).cameras).not.toContain(id);
+  });
+
+  it("sends camera.ptz.* through the host's wrappers to the server, for a source marked ptz=true", async () => {
+    const { host } = fakeHost();
+    const backend = createDemoBackend();
+    const engine = demoEngine({ backend, streams: host.demoStreams(backend) });
+    // The fake answers every pan with 501, so reaching it shows as its not_supported.
+    const res = await engine.execute("camera.ptz.move", { camera: "Nursery", direction: "left" });
+    expect(res).toMatchObject({ ok: false, error: { code: "not_supported" } });
+    const ep = await host.clients[0]!.process.ready();
+    const calls = (await seen(ep)).requests.filter((r) => r.path.endsWith("/ptz")).map((r) => `${r.method} ${r.path}`);
+    expect(calls).toEqual([`POST /cameras/${encodeURIComponent(DEMO_IDS.nursery)}/ptz`]);
+  });
+
+  it("pans demo cameras without the binary (simulated, through logOnFirstUse)", async () => {
+    const host = createStreamdHost({ command: null, log: () => {} });
+    hosts.push(host);
+    const backend = createDemoBackend();
+    const engine = demoEngine({ backend, streams: host.demoStreams(backend) });
+    expect(await engine.execute("camera.ptz.goto", { camera: "Nursery", pan: 30, tilt: 10 })).toMatchObject({ ok: true });
+    expect(backend.extras(DEMO_IDS.nursery).ptz).toEqual({ pan: 30, tilt: 10 });
   });
 
   it("waits for a changed camera list to reach the server before a camera call", async () => {
@@ -426,6 +447,15 @@ describe("demo cameras on the stream server's list", () => {
     return { server, lists, last: () => lists.at(-1) ?? [] };
   };
   const settingsWith = (cameras: Record<string, CameraPrefs>) => async () => ({ cameras }) as unknown as AppSettings;
+
+  it("keepQuality passes pan and tilt through", async () => {
+    const sent: unknown[] = [];
+    const { server } = stubServer();
+    const kept = keepQuality({ ...server, ptz: async (camera, action) => void sent.push([camera, action]) });
+    await kept.ptz?.("cam-1", { kind: "ptz_home" });
+    expect(sent).toEqual([["cam-1", { kind: "ptz_home" }]]);
+    expect(keepQuality(server).ptz).toBeUndefined();
+  });
 
   it("sends each camera's saved path and quality, so a choice from an earlier process applies", async () => {
     const backend = createDemoBackend();
