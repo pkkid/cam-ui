@@ -230,8 +230,8 @@ export const SHOTS: Record<string, Shot[]> = {
       wait: 7000,
       before: `const box = document.querySelector('[data-slot="camera-video-column"] [data-camera]');
         const r = box.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-        box.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 9, clientX: x, clientY: y }));
-        box.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 9, clientX: x - 80, clientY: y + 10 }));`,
+        box.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 9, clientX: x, clientY: y }));
+        box.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1, pointerId: 9, clientX: x - 80, clientY: y + 10 }));`,
       crop: '[data-slot="camera-video-column"]',
     },
   ]),

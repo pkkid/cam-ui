@@ -40,12 +40,15 @@ export type RepeaterOptions = {
 
 /**
  * The repeat loop. `send` returns false (or rejects) when a step failed;
- * the repeat then stops until the next press.
+ * the repeat then stops, and `start` does nothing until the press ends
+ * (a `stop`), so a held key or drag never retries a failing camera.
  */
 export function createPtzRepeater(send: (direction: PtzDirection) => Promise<boolean>, opts: RepeaterOptions = {}): PtzRepeater {
   const stepMs = opts.stepMs ?? PTZ_STEP_MS;
   const clock = opts.clock ?? Date.now;
   let held: PtzDirection | null = null;
+  /** A step failed: starts are ignored until the press ends (any stop), so a held key or drag cannot retry. */
+  let failed = false;
   let busy = false;
   let last = Number.NEGATIVE_INFINITY;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -61,7 +64,10 @@ export function createPtzRepeater(send: (direction: PtzDirection) => Promise<boo
   };
   const done = (ok: boolean) => {
     busy = false;
-    if (!ok) hold(null);
+    if (!ok) {
+      failed = true;
+      hold(null);
+    }
     tick();
   };
   const tick = () => {
@@ -79,11 +85,13 @@ export function createPtzRepeater(send: (direction: PtzDirection) => Promise<boo
 
   return {
     start(direction) {
+      if (failed) return;
       hold(direction);
       if (timer === null) tick();
     },
     stop(direction) {
-      if (direction !== undefined && held !== direction) return;
+      if (direction !== undefined && held !== null && held !== direction) return;
+      failed = false;
       hold(null);
       clear();
     },
@@ -194,7 +202,7 @@ export function usePtz(camera: Pick<CameraView, "id" | "displayName">, enabled: 
   useEffect(() => {
     const el = area.current;
     if (!enabled || !el) return;
-    let origin: { x: number; y: number; id: number } | null = null;
+    let origin: { x: number; y: number; id: number; captured: boolean } | null = null;
     const local = (e: PointerEvent) => {
       const box = el.getBoundingClientRect();
       return { x: e.clientX - box.left, y: e.clientY - box.top };
@@ -203,14 +211,20 @@ export function usePtz(camera: Pick<CameraView, "id" | "displayName">, enabled: 
       if (e.button !== 0 || !(e.target instanceof Element)) return;
       if (!e.target.closest("[data-camera]") || e.target.closest("button,a,input,[role=slider]")) return;
       const p = local(e);
-      origin = { ...p, id: e.pointerId };
-      capture(el, e.pointerId);
+      // No capture yet: a click or double-click (full screen) on the video still reaches it.
+      origin = { ...p, id: e.pointerId, captured: false };
       setDrag({ ...p, direction: null });
     };
     const move = (e: PointerEvent) => {
       if (!origin || e.pointerId !== origin.id) return;
+      // Released outside before the drag captured the pointer.
+      if (e.buttons === 0) return end(e);
       const p = local(e);
       const direction = dragDirection(p.x - origin.x, p.y - origin.y);
+      if (direction && !origin.captured) {
+        origin.captured = true;
+        capture(el, e.pointerId);
+      }
       if (direction) repeater.current?.start(direction);
       else repeater.current?.stop();
       setDrag((d) => (d && d.direction === direction ? d : { x: origin?.x ?? 0, y: origin?.y ?? 0, direction }));

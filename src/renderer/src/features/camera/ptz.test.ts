@@ -94,6 +94,33 @@ describe("createPtzRepeater (the D-pad, keys and drag)", () => {
   });
 });
 
+describe("createPtzRepeater after a failed step", () => {
+  beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
+  afterEach(() => vi.useRealTimers());
+
+  it("ignores starts from a still-held key or drag until the press ends", async () => {
+    const sent: PtzDirection[] = [];
+    let ok = false;
+    const r = createPtzRepeater(async (d) => (sent.push(d), ok), { clock: () => Date.now() });
+    r.start("left");
+    await vi.advanceTimersByTimeAsync(1);
+    // Key auto-repeat and pointer moves keep calling start while the press lasts.
+    for (let i = 0; i < 5; i++) {
+      r.start("left");
+      r.start("up");
+      await vi.advanceTimersByTimeAsync(PTZ_STEP_MS);
+    }
+    expect(sent).toEqual(["left"]);
+    // Letting go (any key up, pointer up, back in the dead zone) ends the press; the next one moves again.
+    r.stop("left");
+    ok = true;
+    r.start("up");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toEqual(["left", "up"]);
+    r.stop();
+  });
+});
+
 describe("ptzKey (arrow keys)", () => {
   const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ptzKey({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 
