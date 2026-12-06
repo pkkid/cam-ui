@@ -101,8 +101,8 @@ never as a brand's URL (`src/main/media.ts`, `src/core/media.ts`):
   The window lockdown above still blocks every other origin, and the
   page's CSP allows `cam-media:` only for `img-src` and `media-src`.
 - Core keeps the bytes in a small in-memory LRU per backend (64 MB total,
-  items over 16 MB served but not kept), dropped when that backend signs
-  out. Nothing is written to disk or temp.
+  items over 16 MB served but not kept), dropped on any sign-in or
+  sign-out and on a demo reset. Nothing is written to disk or temp.
 
 ## Confirmation
 

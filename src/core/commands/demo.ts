@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { isDemoBackend, SCENARIO_NAMES, SCENARIOS, type ScenarioName } from "../demo";
 import { CommandError } from "../errors";
+import { clearMediaCaches } from "../media";
 import { type AnyCommand, defineCommand } from "../spec";
 import { ALL_TOPICS } from "./auth";
 
@@ -33,6 +34,8 @@ export const commands: AnyCommand[] = [
       const before = (await backend.status()).signedIn;
       backend.setScenario(scenario);
       ctx.invalidate([...ALL_TOPICS]);
+      // New fixtures reuse event ids, so the window's media must be read again.
+      clearMediaCaches(ctx.backends);
       const signedIn = (await backend.status()).signedIn;
       if (signedIn !== before) ctx.emit({ type: "session.changed", brand: backend.brand, state: signedIn ? "signed_in" : "signed_out", storage: "memory" });
       return { scenario, description: SCENARIOS[scenario], signedIn };

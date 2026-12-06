@@ -47,7 +47,7 @@ function demoWithClips(clipSize = 10_000): Backend {
   return Object.assign(demo, {
     eventMedia: async (id: string, kind: "thumbnail" | "clip") => {
       if (kind === "thumbnail") return thumbnail(id, kind);
-      if (id === "expired") throw new BackendError("brand_error", "Wyze refused the clip link.");
+      if (id === "refused") throw new BackendError("brand_error", "Wyze refused the clip link.");
       // A careless fetch error that names the signed URL: the engine must never pass its text on.
       if (id === "careless") throw new Error(`GET ${SIGNED} failed`);
       const ev = (await demo.events?.({}))?.find((e) => e.id === id);
@@ -168,8 +168,8 @@ describe("serving cam-media://", () => {
       expect(res.status, url).toBe(404);
       expect(await res.text()).toBe("");
     }
-    // A brand that refuses the link (it expired) is not a 404 but says nothing either.
-    const refused = await mediaResponse(get(mediaUrl("expired", "clip")), execute);
+    // An event the brand no longer has (expired) is the 404 above; a brand that refuses the fetch is a bare 502.
+    const refused = await mediaResponse(get(mediaUrl("refused", "clip")), execute);
     expect(refused.status).toBe(502);
     expect(await refused.text()).toBe("");
   });
@@ -222,6 +222,7 @@ describe("who may load cam-media://", () => {
     expect(MEDIA_SCHEME_PRIVILEGES.privileges).toMatchObject({ standard: true, secure: true, stream: true });
     expect(MEDIA_SCHEME_PRIVILEGES.privileges).not.toHaveProperty("bypassCSP");
     expect(MEDIA_SCHEME_PRIVILEGES.privileges).not.toHaveProperty("corsEnabled");
+    expect(MEDIA_SCHEME_PRIVILEGES.privileges).not.toHaveProperty("supportFetchAPI");
     expect(MEDIA_URL_FILTER.urls).toEqual(["cam-media://*/*"]);
   });
 });
@@ -242,7 +243,7 @@ describe("no media URL leaves main, and nothing is written", () => {
       [mediaUrl(event, "clip"), {}],
       [mediaUrl(event, "clip"), { Range: "bytes=10-20" }],
       [mediaUrl(event, "thumbnail"), {}],
-      [mediaUrl("expired", "clip"), {}],
+      [mediaUrl("refused", "clip"), {}],
       [mediaUrl("careless", "clip"), {}],
       [mediaUrl("no-such-event", "clip"), {}],
       ["cam-media://event/x/still", {}],
@@ -263,7 +264,7 @@ describe("no media URL leaves main, and nothing is written", () => {
     registerIpc(main, { engine, isAppUrl, broadcast: () => undefined, setTitlebarColors: () => undefined, onWithheld: (w, f) => logged.push(`${w} ${f}`) });
     const execute = handlers.get(IPC.execute);
     if (!execute) throw new Error("no execute handler");
-    for (const params of [{ event, kind: "clip" }, { event: "expired", kind: "clip" }, { event: "careless", kind: "clip" }, { event: "nope", kind: "thumbnail" }]) {
+    for (const params of [{ event, kind: "clip" }, { event: "refused", kind: "clip" }, { event: "careless", kind: "clip" }, { event: "nope", kind: "thumbnail" }]) {
       const payload = structuredClone(await execute({ senderFrame: { url: APP_URL } }, "event.media", params));
       const { result, ...rest } = payload as { result?: { data?: unknown } };
       seen.push(JSON.stringify(rest), JSON.stringify(result ? { ...result, data: null } : null));

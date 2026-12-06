@@ -57,6 +57,7 @@ import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
 import { allowPermission, caughtKey, registerIpc } from "./ipc";
+import { clearMediaCaches } from "../core/media";
 import { MEDIA_SCHEME_PRIVILEGES, MEDIA_URL_FILTER, mediaRequestAllowed, mediaResponse } from "./media";
 import { configPaths, resolveConfigDir } from "./paths";
 import { createSecretStore, keychainName } from "./secret-store";
@@ -317,10 +318,19 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 /** True for URLs that belong to the app itself (dev server or built files). */
 function isAppUrl(url: string): boolean {
   const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (!app.isPackaged && devUrl) return url.startsWith(devUrl);
+  // The dev server: the same origin exactly, so another port that starts with its port does not match.
+  if (!app.isPackaged && devUrl) return sameOrigin(url, devUrl);
   return url.startsWith(pathToFileURL(path.join(__dirname, "../renderer/")).href);
 }
 
@@ -365,6 +375,10 @@ function serveMedia(engine: HostEngine["engine"]): void {
       isAppUrl,
     );
     callback({ cancel: !allowed });
+  });
+  // Signed in or out: the media read under the old session goes.
+  engine.onEvent((event) => {
+    if (event.type === "session.changed") clearMediaCaches(engine.backends);
   });
 }
 

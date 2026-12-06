@@ -22,7 +22,7 @@ import { type EventMediaResult, MEDIA_SCHEME, parseMediaUrl } from "../core/medi
 export const MEDIA_SCHEME_PRIVILEGES = {
   scheme: MEDIA_SCHEME,
   // standard: real URLs with a host and path; secure: no mixed-content block; stream: <video> range requests.
-  privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true },
+  privileges: { standard: true, secure: true, stream: true },
 } as const;
 
 /** The `webRequest` filter for the scheme. */

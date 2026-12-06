@@ -93,6 +93,8 @@ export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: numbe
   const items = new Map<string, MediaItem>();
   const inflight = new Map<string, Promise<MediaItem>>();
   let total = 0;
+  /** Bumped by clear(), so a read that started before it never refills the cache. */
+  let generation = 0;
   const cache: MediaCache = {
     get(key) {
       const hit = items.get(key);
@@ -122,8 +124,9 @@ export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: numbe
       if (hit) return Promise.resolve(hit);
       const running = inflight.get(key);
       if (running) return running;
+      const started = generation;
       const p = fetch().then((item) => {
-        cache.set(key, item);
+        if (generation === started) cache.set(key, item);
         return item;
       });
       inflight.set(key, p);
@@ -135,7 +138,9 @@ export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: numbe
     keys: () => [...items.keys()],
     clear() {
       items.clear();
+      inflight.clear();
       total = 0;
+      generation++;
     },
   };
   return cache;
@@ -150,6 +155,11 @@ export function mediaCacheFor(backend: Backend): MediaCache {
     caches.set(backend, cache);
   }
   return cache;
+}
+
+/** Drops every backend's media: on a session change or a demo reset, when an event id may name another event. */
+export function clearMediaCaches(backends: readonly Backend[]): void {
+  for (const backend of backends) caches.get(backend)?.clear();
 }
 
 /** The capability a backend declares for each kind (backend.ts `CAPABILITY_METHODS`). */

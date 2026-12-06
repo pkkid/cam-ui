@@ -126,6 +126,16 @@ describe("the media LRU", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("never lets a read that started before clear() refill the cache", async () => {
+    const cache = createMediaCache();
+    let finish: (v: { data: Uint8Array; mimeType: string }) => void = () => undefined;
+    const pending = cache.load("k", () => new Promise((r) => (finish = r)));
+    cache.clear();
+    finish(item(5));
+    await pending;
+    expect(cache.keys()).toEqual([]);
+  });
+
   it("forgets a failed fetch so the next asks again", async () => {
     const cache = createMediaCache();
     await expect(cache.load("k", async () => Promise.reject(new Error("gone")))).rejects.toThrow("gone");
@@ -194,6 +204,16 @@ describe("event.media through engine.execute", () => {
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.code).toBe("unknown_command");
     }
+  });
+
+  it("reads media again after a demo reset, which reuses event ids", async () => {
+    const backend = demoWithClips();
+    const event = await firstEvent(backend);
+    const engine = engineFor(backend);
+    expect((await engine.execute("event.media", { event, kind: "thumbnail" })).ok).toBe(true);
+    expect(mediaCacheFor(backend).bytes()).toBeGreaterThan(0);
+    expect((await engine.execute("demo.scenario.set", { scenario: "default" })).ok).toBe(true);
+    expect(mediaCacheFor(backend).bytes()).toBe(0);
   });
 
   it("drops a backend's media when it is signed out", async () => {
