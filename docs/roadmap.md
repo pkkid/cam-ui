@@ -753,7 +753,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: Port Mesh UI's bar chart (stacked series per hour, no gridlines, tooltip), its filter bar (search, multi-select dropdowns, removable chips) and the flat hero (title, status line, chart slot) as they are, with Cam UI's semantic tokens and series colours. No Events logic here.
 - done when: ported tests pass; the gallery shows each piece; `ui:shot` of the gallery entries light and dark.
 
-### M5.5 Wyze signed requests ☐
+### M5.5 Wyze signed requests ✅ (#127)
 - after: M4.R
 - docs: architecture/wyze-client.md, wyze-api/endpoints.md (hosts), open-questions.md (9)
 - files: src/core/brands/wyze/client.ts, src/core/brands/wyze/client.test.ts, src/core/brands/wyze/signing.ts, src/core/brands/wyze/signing.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md
