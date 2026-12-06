@@ -8,7 +8,8 @@
  *
  * Packaged smoke: checks the stream server binary is in <resources>/bin/
  * (universal on macOS) and prints its ready line, and that every demo clip
- * in test/fixtures/demo is in <resources>/demo/, then runs the packaged CLI (`--cli --version`, `--cli --demo
+ * in test/fixtures/demo is in <resources>/demo/ (and every demo event clip
+ * in <resources>/demo/events/), then runs the packaged CLI (`--cli --version`, `--cli --demo
  * commands`), then opens the window with `--demo` and checks over the
  * DevTools protocol that the renderer loaded, `window.cam` is there and no
  * errors were logged. The window renders offscreen and is never shown.

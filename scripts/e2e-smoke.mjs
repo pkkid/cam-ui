@@ -960,7 +960,7 @@ async function main() {
       writeFileSync(join(userData, "settings.json"), JSON.stringify({ snapshotDir }));
       // Broken list: every event list request answers 500. Broken player: the clip is not decodable (set once the list shows).
       if (opts.breakList) fake.failNext({ kind: "500", path: PATHS.eventList, times: 100_000 });
-      // The app's local midnight falls in the hour before the latest of the cameras' newest events
+      // The app's local midnight falls in the hour before the earliest of the cameras' newest events
       // (a whole-hour time zone, TZ for the app only), so whenever the run starts every camera has
       // events today (the today strip) and yesterday (two day groups).
       const newest = fake.devicesOf(FAKE_EMAIL).map((d) => fx.events(d, stopped)).filter((l) => l.length).map((l) => Math.max(...l.map((e) => e.event_ts)));

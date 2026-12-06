@@ -164,7 +164,7 @@ nothing. The fake's clock is stopped at its start for this run: the fake
 dates its events from its clock on every list, and an event's id holds its
 time, so a running clock would give each list new ids. The app runs in a
 whole-hour time zone (`TZ`) whose midnight falls in the hour before the
-latest of the cameras' newest events, so whenever the run starts every
+earliest of the cameras' newest events, so whenever the run starts every
 camera has events today and yesterday. Then it:
 
 1. checks the topbar's Events button counts unseen events
