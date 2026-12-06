@@ -32,3 +32,5 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
+
+replace github.com/AlexxIT/go2rtc => github.com/pkkid/go2rtc v0.0.0-20261205234049-f5319ff30aa2

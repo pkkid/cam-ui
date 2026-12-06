@@ -8,7 +8,7 @@
  */
 
 import { BackendError, type ErrorDetail } from "../errors";
-import type { CameraId, Quality, StreamStatus } from "../model";
+import type { CameraAction, CameraId, Quality, StreamStatus } from "../model";
 import type { StreamServer } from "../streams";
 import { type Endpoint, StreamdProcess, type StreamdOptions } from "./process";
 import { parseStatus, type StreamCamera } from "./protocol";
@@ -17,7 +17,28 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** The only `lastError.message` surfaces see; `code` says what failed. */
 export const STREAM_FAILED = "The stream failed.";
 
+/** The pan and tilt actions the stream server takes (not presets). */
+export type PtzAction = Extract<CameraAction, { kind: "ptz_move" | "ptz_goto" | "ptz_home" }>;
+
+/** The JSON body of `POST /cameras/{id}/ptz` for an action. */
+export function ptzBody(action: PtzAction): string {
+  switch (action.kind) {
+    case "ptz_move":
+      return JSON.stringify({ direction: action.direction, steps: action.steps });
+    case "ptz_goto":
+      return JSON.stringify({ pan: action.pan, tilt: action.tilt });
+    case "ptz_home":
+      return JSON.stringify({ home: true });
+  }
+}
+
 export type StreamClient = StreamServer & {
+  /**
+   * Pans or tilts a camera over its stream session. `not_supported` (501)
+   * when the camera cannot pan, `camera_offline` (409) while its stream is
+   * not connected, `stream_error` (400) for a move out of range.
+   */
+  ptz(camera: CameraId, action: PtzAction): Promise<void>;
   setCameras(cameras: StreamCamera[]): Promise<void>;
   close(): Promise<void>;
   /** Stops the process until the next call needs it (which starts a new one). */
@@ -62,6 +83,7 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     if (res.status === 501) {
       throw new BackendError("not_supported", "This camera's stream does not support that.", { status: 501 });
     }
+    if (res.status === 409) throw new BackendError("camera_offline", "The camera's stream is not connected.", { status: 409 });
     if (res.status === 404) throw fail("The stream server does not know that camera.", call.camera, { status: 404 });
     if (res.status === 401) throw fail("The stream server refused the request.", call.camera, { status: 401 });
     throw fail("The stream server could not do that.", call.camera, { status: res.status });
@@ -98,6 +120,10 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
 
     setQuality: async (camera, quality: Quality) => {
       await request({ method: "POST", path: `${cam(camera)}/quality`, camera, body: JSON.stringify({ quality }), type: "application/json" });
+    },
+
+    ptz: async (camera, action) => {
+      await request({ method: "POST", path: `${cam(camera)}/ptz`, camera, body: ptzBody(action), type: "application/json" });
     },
 
     setCameras: async (cameras) => {

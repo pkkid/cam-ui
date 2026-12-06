@@ -149,6 +149,23 @@ type wyzeProducer interface {
 	Stop() error
 }
 
+// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
+var _ ptzSession = (*wyze.Client)(nil)
+
+// ptzSessionOf is the session pan and tilt go over: go2rtc's client behind
+// its producer, or the producer itself when it takes frames (a test stub).
+func ptzSessionOf(prod wyzeProducer) ptzSession {
+	if s, ok := prod.(ptzSession); ok {
+		return s
+	}
+	if p, ok := prod.(*wyze.Producer); ok {
+		if s, ok := p.Transport.(ptzSession); ok {
+			return s
+		}
+	}
+	return nil
+}
+
 type wyzeDialer func(rawURL string) (wyzeProducer, error)
 
 // dialWyze holds the dialer; atomic so a test can swap it while players run.
@@ -326,6 +343,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		return
 	}
 	track.Input = cam.wyzeFeed(codec)
+	cam.ptz.set(ptzSessionOf(prod))
 
 	width, height := spsSize(codec)
 	report <- func() {
@@ -343,9 +361,11 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 	go func() { ended <- prod.Start() }()
 	select {
 	case <-stop:
+		cam.ptz.set(nil)
 		_ = prod.Stop()
 		<-ended
 	case <-ended:
+		cam.ptz.set(nil)
 		_ = prod.Stop()
 		s.wyzeFailed(cam, report, errWyzeStopped)
 	}

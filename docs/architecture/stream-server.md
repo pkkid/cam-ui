@@ -210,7 +210,7 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 | `POST /cameras/{id}/webrtc` | SDP offer in, SDP answer out (WHEP-style). Used by `stream.connect` |
 | `POST /cameras/{id}/restart` | Reconnects that camera |
 | `POST /cameras/{id}/quality` | `{"quality":"hd"\|"sd"}` |
-| `POST /cameras/{id}/ptz` | `{"direction":"left"}`, `{"pan":90,"tilt":10}` or `{"home":true}`. Wyze only for now (K-commands over the camera session); other sources answer 501 |
+| `POST /cameras/{id}/ptz` | `{"direction":"left","steps":1}`, `{"pan":90,"tilt":10}` or `{"home":true}`, for a camera whose source has `ptz=true`. See [Pan and tilt](#pan-and-tilt) |
 | `GET /cameras/{id}/snapshot` | A JPEG from the latest keyframe (needs ffmpeg or a Go JPEG path, see open questions) |
 
 Only the engine calls this API. The renderer never gets the port or token.
@@ -218,8 +218,8 @@ Only the engine calls this API. The renderer never gets the port or token.
 Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
 `not_found` for an unknown route or camera id, 501 `not_supported` for a
-camera whose source was refused (`unsupported`) and, for now, for every
-camera on `ptz` and `snapshot`.
+camera whose source was refused (`unsupported`), for a camera that cannot
+pan on `ptz`, and, for now, for every camera on `snapshot`.
 
 `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
 application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the
@@ -245,7 +245,7 @@ that resends a camera with the same source and path leaves it running;
 one with a new quality switches it the same way. The engine (`src/core/streams/client.ts`)
 never shows an error body: any failure becomes `stream_error` with
 `detail.path` and `detail.status`, except 501, which becomes
-`not_supported`.
+`not_supported`, and 409, which becomes `camera_offline`.
 
 `GET /status` returns the cameras in the order the engine sent them, with
 the field names of `StreamStatus` in [data-model.md](data-model.md) (`id`
@@ -263,6 +263,50 @@ playing). A camera that cannot play is `offline` with `lastError`
   "codec":null,"width":null,"height":null,"fps":null,"kbps":null,
   "viewers":0,"since":null,"lastError":null}]}
 ```
+
+### Pan and tilt
+
+`POST /cameras/{id}/ptz` takes exactly one of these JSON bodies (at most
+1 KB, no other keys), else 400 `bad_request`:
+
+| Body | Does |
+| --- | --- |
+| `{"direction":"up\|down\|left\|right","steps":1-5}` | A relative move; `steps` defaults to 1. A step is 10° of pan or 5° of tilt |
+| `{"pan":-180..180,"tilt":-90..90}` | An absolute position in whole degrees, 0, 0 being home |
+| `{"home":true}` | Back to home |
+
+A camera can pan only when the engine says so: its source carries
+`ptz=true` in its query (`demo:front-door?ptz=true`, or the Wyze URL with
+`&ptz=true`), added from the camera's `ptz` capability, so streamd never
+decides by brand or model. Any other camera, and any refused source,
+answers 501 `not_supported` (before the body is checked); an unknown id
+404. Success is 204.
+
+- **Demo:** the camera keeps a virtual position, reported as
+  `"ptz":{"pan":0,"tilt":0}` in its `/status` entry (the key is absent for
+  every other camera). Moves clamp to the ranges; the position survives
+  restarts and quality switches, and resets only when the camera leaves
+  the list. Ranges and steps match the demo backend.
+- **Wyze:** one K-command frame goes over the camera's TUTK session that
+  is already streaming (never a second session), written without waiting
+  for a reply, as no reply is known for these; 204 means it was sent, not
+  that the camera moved. While the camera is not connected the answer is
+  409 `not_connected`, and a failed write is 502 `stream_error` with a
+  fixed message. Neither the frame, nor the source, nor go2rtc's error
+  text is logged.
+
+| Request | K-command | Payload (little-endian) |
+| --- | --- | --- |
+| move | 11000 | pan delta i16, tilt delta i16 (degrees, left and down negative), speed u8 (5) |
+| goto | 11018 | u32 0, vertical u8 (tilt + 90), horizontal u16 (pan mod 360) |
+| home | 11004 | u8 3 (both axes) |
+
+go2rtc v1.10.0 keeps its camera session private, so the frame goes through
+`Client.WriteIOCtrl`, a one-method patch carried in
+[PATCHES.md](../../streamd/PATCHES.md). K11000 matches go2rtc's open PR
+#2761, tested there on a Pan v3. The 11018 field and scale and the 11004
+argument are read from how other clients behave and are unverified: a
+real Pan camera is a manual check (open question 4).
 
 ## Demo mode
 

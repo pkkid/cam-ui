@@ -19,6 +19,8 @@ type camera struct {
 	cfg     CameraConfig
 	clip    string      // demo clip name; "" unless a demo source
 	wyze    *wyzeSource // nil unless a Wyze source
+	canPTZ  bool        // the source says "ptz=true" (ptz.go)
+	ptz     ptzState    // the Wyze session pan and tilt go over
 	status  CameraStatus
 	viewers map[*webrtc.Conn]struct{}
 
@@ -120,14 +122,20 @@ func (s *Server) accept(cam *camera) error {
 		return err
 	}
 	if scheme == "wyze" {
-		cam.wyze, err = parseWyzeSource(cam.cfg.Source)
-		return err
+		if cam.wyze, err = parseWyzeSource(cam.cfg.Source); err != nil {
+			return err
+		}
+		cam.canPTZ = sourcePTZ(cam.cfg.Source)
+		return nil
 	}
 	name, err := demoClipName(cam.cfg.Source)
 	if err != nil {
 		return err
 	}
 	cam.clip = name
+	if cam.canPTZ = sourcePTZ(cam.cfg.Source); cam.canPTZ {
+		cam.status.PTZ = &PTZPosition{}
+	}
 	return nil
 }
 
@@ -269,7 +277,7 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, http.StatusNotImplemented, "not_supported", "not implemented yet")
 		}
 	}
-	mux.HandleFunc("POST /cameras/{id}/ptz", notYet)
+	mux.HandleFunc("POST /cameras/{id}/ptz", s.handlePTZ)
 	mux.HandleFunc("GET /cameras/{id}/snapshot", notYet)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
