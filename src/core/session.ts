@@ -29,7 +29,7 @@
 import type { Backend } from "./backend";
 import { BackendError } from "./errors";
 import type { AppSettings, CameraId, StreamSource, StreamStatus } from "./model";
-import type { StreamCamera, StreamServer } from "./streams";
+import type { PtzAction, StreamCamera, StreamServer } from "./streams";
 
 /** How long a new camera list may take to show in the stream server's status. */
 export const LIST_WAIT_MS = 2_000;
@@ -300,6 +300,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       await known(camera);
       return server.setQuality(camera, quality);
     },
+    ...(server.ptz
+      ? {
+          ptz: async (camera: CameraId, action: PtzAction) => {
+            await known(camera);
+            return (server.ptz as NonNullable<StreamServer["ptz"]>)(camera, action);
+          },
+        }
+      : {}),
     ...(server.close ? { close: () => (server.close as () => Promise<void>)() } : {}),
     resync,
     afterExecute: (id) => {

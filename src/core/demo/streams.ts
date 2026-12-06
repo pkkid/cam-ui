@@ -11,14 +11,16 @@
  * demo cameras that are online and on go to it as `demo:<clip>` sources, so
  * demo video and its live numbers come from `cam-ui-streamd` exactly as a
  * real camera's would. The world still decides offline, off and a camera
- * restart, which the stream server cannot know. Without one, `connect`
+ * restart, which the stream server cannot know. Pan and tilt move the
+ * world's position, and the stream server's too when it pans (its demo
+ * sources carry `ptz=true` for cameras with `ptz`). Without one, `connect`
  * answers `stream_error` and live numbers are simulated: what a dev
  * checkout without Go gets (src/main/streamd.ts).
  */
 
 import { BackendError } from "../backend";
 import type * as M from "../model";
-import type { StreamCamera, StreamServer } from "../streams";
+import type { PtzAction, StreamCamera, StreamServer } from "../streams";
 import { createDemoBackend, type DemoBackend, RESTART_MS } from "./backend";
 import type { DemoCamera } from "./fixtures";
 import type { SceneId } from "./scenes";
@@ -125,7 +127,8 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       .cameras.filter((dc) => dc.camera.online && dc.camera.on)
       .map((dc) => ({
         id: dc.camera.id,
-        source: `demo:${DEMO_CLIPS[dc.scene]}`,
+        // `ptz=true` lets the stream server pan it (from the capability, never the model).
+        source: `demo:${DEMO_CLIPS[dc.scene]}${dc.camera.capabilities.includes("ptz") ? "?ptz=true" : ""}`,
         // The saved override, else the brand's (the world's) choice; the saved quality, else the world's.
         // A quality set in this process without saving is the host's to keep (keepQuality, src/main/streamd.ts).
         path: prefs[dc.camera.id]?.path ?? dc.camera.path.override ?? dc.stream.path ?? DEMO_PATH,
@@ -221,6 +224,14 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       dc.stream.state = "live";
       dc.stream.since = until;
       dc.stream.lastError = null;
+    },
+    ptz: async (camera: M.CameraId, action: PtzAction) => {
+      // The world checks the capability, that the camera is on, and the range, and keeps the position.
+      await backend.runAction?.(camera, action);
+      if (server?.ptz) {
+        await sync(server);
+        await server.ptz(camera, action);
+      }
     },
     setQuality: async (camera, quality) => {
       await world.gate();

@@ -6,7 +6,9 @@
  * (every 2s), `camera.list` (the switcher and Prev and Next, wall order) and
  * `app.settings.get` (its saved quality).
  *
- * Snapshot uses the wall's `takeSnapshot` (M4.4).
+ * Snapshot uses the wall's `takeSnapshot` (M4.4). Pan models get the Pan
+ * and tilt section, the arrow keys and a drag on the video (usePtz.ts)
+ * while the camera plays.
  *
  * Topbar: the crumbs end in the camera switcher (CameraSwitcher.tsx), the
  * subtitle says what plays or the state, and Prev and Next (`[` and `]`)
@@ -16,7 +18,7 @@
  * Pan models), Details, and Actions (M4.7) at the bottom, apart.
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Link, navigate, pathFor } from "~/app/router";
 import { routeById, type PageProps } from "~/app/routes";
@@ -32,6 +34,8 @@ import { ActionsSection } from "./ActionsSection";
 import { cameraSubtitle } from "./ControlBar";
 import { ControlsSection } from "./ControlsSection";
 import { DetailsSection } from "./DetailsSection";
+import { PtzCrosshair, PtzSection } from "./PtzSection";
+import { usePtz } from "./usePtz";
 import { VideoPane } from "./VideoPane";
 
 const LATER = "comes in a later milestone";
@@ -76,11 +80,15 @@ export function CameraView({ params }: PageProps) {
   const now = useNow(5000);
   const [retrying, setRetrying] = useState(false);
   const [connected, setConnected] = useState<TileLook | null>(null);
+  const videoColumn = useRef<HTMLDivElement>(null);
   useTopBarUpdated(got.fetchedAt);
 
   const cameras = list.data ?? (camera ? [camera] : []);
   const stream = streams.data?.find((s) => s.camera === id);
   const has = (cmd: string) => commands?.some((c) => c.id === cmd) === true;
+  const canPan = camera?.capabilities.includes("ptz") === true && has("camera.ptz.move");
+  const ptzLive = camera !== undefined && tileLook(camera, stream, now).state === "live";
+  const ptz = usePtz({ id: id ?? "", displayName: camera?.displayName ?? "" }, canPan && ptzLive, videoColumn);
 
   const step = useCallback(
     (dir: -1 | 1) => {
@@ -160,7 +168,7 @@ export function CameraView({ params }: PageProps) {
       </TopBarTools>
 
       <div className="flex flex-col gap-5 min-[1100px]:grid min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:grid-rows-[minmax(0,1fr)]">
-        <div data-slot="camera-video-column" className="min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
+        <div ref={videoColumn} data-slot="camera-video-column" className="relative min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
           <VideoPane
             key={camera.id}
             camera={camera}
@@ -175,11 +183,12 @@ export function CameraView({ params }: PageProps) {
             snapshot={snapshot}
             onLook={setConnected}
           />
+          <PtzCrosshair drag={ptz.drag} />
         </div>
 
         <aside data-slot="camera-panel" aria-label="Camera panel" className="flex min-w-0 flex-col gap-6 pb-6 min-[1100px]:overflow-y-auto min-[1100px]:pe-0.5">
           <ControlsSection key={`controls-${camera.id}`} camera={camera} />
-          {/* M4.8: <PtzSection /> for cameras with `ptz`. */}
+          {canPan && <PtzSection {...ptz} disabledReason={ptzLive ? null : `${camera.displayName} is not playing`} />}
           <DetailsSection camera={camera} stream={stream} />
           <ActionsSection key={`actions-${camera.id}`} camera={camera} />
         </aside>
