@@ -781,7 +781,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: The tile's "Motion" label and warning dot follow the camera's latest motion or person event from `lib/events.ts` (30 s) instead of `thumbnailAt`; the topbar's Events button shows the count of unseen events and clears when Events opens.
 - done when: tests on demo show Motion for 30 s after a new event and not for an old one, the count rising with demo events and clearing on opening Events; `ui:shot` of a tile with Motion and the topbar count.
 
-### M5.9 Wyze events ☐
+### M5.9 Wyze events ✅ (#139)
 - after: M5.1 (and the maintainer's capture commit), M5.5
 - docs: wyze-api/endpoints.md (Events), wyze-api/captures.md, architecture/wyze-client.md (Events), architecture/brands.md, open-questions.md (10)
 - files: src/core/brands/wyze/events.ts, src/core/brands/wyze/events.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/shapes.test.ts, docs/wyze-api/endpoints.md, docs/open-questions.md
