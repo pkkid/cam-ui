@@ -1,5 +1,5 @@
 /**
- * The Cam UI mark and wordmark inside the app (topbar, the no-brand screen,
+ * The Cam UI mark and wordmark inside the app (topbar, the no-account wall,
  * the page loading mark), drawn in the theme's colours as Mesh UI's AppIcon:
  * a quiet tile in `--color-app-icon` and a camera lens with its status light
  * in `--color-app-icon-foreground` (index.css), so it follows every theme

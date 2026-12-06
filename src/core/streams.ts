@@ -38,21 +38,22 @@ export interface StreamServer {
   close?(): Promise<void>;
 }
 
-const NOT_YET = "The stream server comes in a later milestone.";
+const NO_SERVER = "No stream server is running.";
 
 /**
- * The stream server before M2: status lists nothing, and anything that would
- * stream answers `stream_error`.
+ * No stream server (an engine built without one, or a host whose
+ * cam-ui-streamd binary is missing): status lists nothing, and anything
+ * that would stream answers `stream_error`.
  */
 export const noStreams: StreamServer = {
   status: async () => [],
   connect: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
   restart: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
   setQuality: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
 };

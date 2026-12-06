@@ -8,7 +8,7 @@
  *   pnpm ui:shot --route '#/events' --out events.png
  *   pnpm ui:shot --route '#/' --crop header --theme light --out topbar-light.png
  *   pnpm ui:shot --set shell --out-dir shots/
- *   pnpm ui:shot --live --out no-brand.png
+ *   pnpm ui:shot --live --out no-account.png
  *
  * Options (each also a field of a --shots or --set entry, which override them):
  *   --route <hash>       route to open, e.g. '#/events' (default '#/', the wall)
@@ -31,8 +31,9 @@
  *   --set <name>         a named shot list from test/ui-shots/shots.ts
  *   --shots <list.json>  several shots in one run: [{ "out", "route", "theme", ... }]
  *   --out-dir <dir>      base folder for relative "out" paths
- *   --live               start without demo (no brand is registered in M1, so the app shows
- *                        its no-brand screen); never signs in and never calls a brand
+ *   --live               start without demo, on a fresh user data dir where no camera account
+ *                        is signed in, so the wall shows "No camera account yet"; never
+ *                        signs in and never calls a brand
  *   --build | --no-build force or skip the build (default: build when src/ is newer)
  *   --keep               keep the temp user data dir and print it
  *
@@ -438,7 +439,7 @@ async function main() {
   try {
     const page = await pageTarget(await app.endpoint);
     log(`invisible: ${displayCheck(app.child.pid)}`);
-    log(live ? "live mode: no brand is registered, nothing is signed in" : "demo mode");
+    log(live ? "live mode: no camera account is signed in" : "demo mode");
     const session = cdp(page.webSocketDebuggerUrl);
     await session.open;
     session.on((msg) => {
