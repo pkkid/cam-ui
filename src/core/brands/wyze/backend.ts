@@ -134,7 +134,7 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
       return new WyzeClient({
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
         clock,
-        ...(deps.hosts ? { hosts: deps.hosts } : deps.fakeOrigin ? { hosts: { auth: deps.fakeOrigin, app: deps.fakeOrigin } } : {}),
+        ...(deps.hosts ? { hosts: deps.hosts } : deps.fakeOrigin ? { hosts: { auth: deps.fakeOrigin, app: deps.fakeOrigin, appCore: deps.fakeOrigin } } : {}),
         identity: { phoneId, ...(deps.userAgent ? { userAgent: deps.userAgent } : {}) },
         ...(deps.retryBackoffMs ? { retryBackoffMs: deps.retryBackoffMs } : {}),
         ...(deps.limiter ? { limiter: deps.limiter } : {}),
