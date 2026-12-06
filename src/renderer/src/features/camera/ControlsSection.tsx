@@ -212,11 +212,12 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
   const [pending, setPending] = useState<Partial<Settings>>({});
   // Rows with a write or confirm under way: one change at a time per row.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const inFlight = useRef(0);
+  // The same rows, read by the effect below without waiting for a render.
+  const running = useRef(new Set<string>());
   const settings = camera.settings;
   useEffect(() => {
-    // A fresh read with nothing running is the truth.
-    if (inFlight.current === 0) setPending({});
+    // A fresh read is the truth for every row with nothing under way.
+    setPending((p) => Object.fromEntries(Object.entries(p).filter(([key]) => running.current.has(key))));
   }, [settings]);
   if (rows.length === 0) return null;
 
@@ -224,7 +225,7 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
   const shown = { ...settings, ...pending };
   const change = (row: ControlRow, value: boolean | NightVision) => {
     if (busy.has(row.key)) return;
-    inFlight.current += 1;
+    running.current.add(row.key);
     setBusy((b) => new Set(b).add(row.key));
     void runCameraWrite(appWriteDeps(confirm), {
       ...controlWrite(camera, row, value),
@@ -235,7 +236,7 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
           return rest;
         }),
     }).finally(() => {
-      inFlight.current -= 1;
+      running.current.delete(row.key);
       setBusy((b) => {
         const next = new Set(b);
         next.delete(row.key);
