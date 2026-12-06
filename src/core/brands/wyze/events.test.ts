@@ -16,12 +16,13 @@ import { DEVICES, FAKE_MEDIA, type FakeAccount, type FakeDevice, PLAIN } from ".
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { Backend, BrandSecrets } from "../../backend";
 import { BackendError } from "../../errors";
+import { MAX_EVENT_LIMIT } from "../../commands/event";
 import { createEngine, memorySettings } from "../../engine";
 import type * as M from "../../model";
 import { createWyzeBackend, type WyzeBackendDeps } from "./backend";
 import { cameraId } from "./cameras";
 import { hashPassword, type RequestLogEntry, WyzeClient } from "./client";
-import { EVENT_BATCH, EVENT_PAGE, eventDuration, eventHasClip, eventType, MAX_MEDIA_BYTES, TAG_TYPES, VALUE_TYPES } from "./events";
+import { DEFAULT_LIMIT, EVENT_BATCH, EVENT_PAGE, eventDuration, eventHasClip, eventType, MAX_MEDIA_BYTES, TAG_TYPES, VALUE_TYPES } from "./events";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const clock = () => NOW;
@@ -101,6 +102,7 @@ describe("Wyze event mapping", () => {
     expect(eventType({ event_value: "2" })).toBe("other");
     expect(eventType({ tag_list: [999, 103] })).toBe("pet");
     expect(eventType({})).toBe("other");
+    expect(eventType({ event_value: "constructor", tag_list: ["toString"] })).toBe("other");
   });
 
   it("reads clips from file_list types 2 and 3, and the length from event_resources", () => {
@@ -149,6 +151,12 @@ describe("Wyze events()", () => {
     expect((await events(backend, { cameras: [id(HALLWAY)], types: ["person", "vehicle"] })).map((e) => e.type)).toEqual(["vehicle", "person"]);
     expect(await events(backend, { cameras: [id(KITCHEN), id(HALLWAY)], limit: 3 })).toHaveLength(3);
     expect(await events(backend, { cameras: [] })).toEqual([]);
+    // A since after now: nothing, and no inverted range sent to Wyze.
+    const sent = fake.count(PATHS.eventList);
+    expect(await events(backend, { cameras: [id(KITCHEN)], since: new Date(NOW + 60_000).toISOString() })).toEqual([]);
+    expect(fake.count(PATHS.eventList)).toBe(sent);
+    // No limit (event.get and event.clip.save look events up so): event.list's maximum, so every listed event is found.
+    expect(DEFAULT_LIMIT).toBe(MAX_EVENT_LIMIT);
   });
 
   it("sends cameras in batches and follows next_page until the window ends", async () => {

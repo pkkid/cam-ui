@@ -115,8 +115,9 @@ checked against the live API by us yet.
 - `events()` asks for the query's cameras in batches of 10 MACs, each
   request through the shared limiter, newest first in pages of 20,
   following `next_page` with `end_time` set just before the oldest event
-  seen, until the limit or `since` (sent as `begin_time`; default 14 days
-  back). Types come from the captured tags and value only (table in
+  seen, until the limit (default 1000, `event.list`'s maximum, so
+  `event.get` finds any listed event) or `since` (sent as `begin_time`;
+  default 14 days back; a `since` after now lists nothing). Types come from the captured tags and value only (table in
   [endpoints.md](../wyze-api/endpoints.md#events)); `hasClip` from a
   `file_list` entry of type 2 or 3; the length from `event_resources`.
 - Cam UI's event id is `<camera id>~<event_ts>~<Wyze event id>`: no MAC,

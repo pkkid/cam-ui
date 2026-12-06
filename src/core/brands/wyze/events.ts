@@ -29,8 +29,12 @@ export const EVENT_LIST_PATH = "/app/v4/device/get_event_list";
 export const EVENT_BATCH = 10;
 /** Events per request. The capture asked for 10; Wyze's own maximum is not known. */
 export const EVENT_PAGE = 20;
-/** Events `events()` answers when the query gives no limit. */
-export const DEFAULT_LIMIT = 200;
+/**
+ * Events `events()` answers when the query gives no limit: `event.list`'s
+ * maximum, so `event.get` and `event.clip.save` (which look an event up in
+ * an unlimited list) find every event the window listed.
+ */
+export const DEFAULT_LIMIT = 1000;
 /** How far back `events()` reads when the query gives no `since`: Wyze keeps 14 days of free event clips. */
 export const DEFAULT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 /** A thumbnail is a few hundred KB, a clip a few MB; refuse anything far larger. */
@@ -75,10 +79,11 @@ type WyzeFile = { type?: unknown; url?: unknown };
 export function eventType(e: WyzeEvent): M.EventType {
   const tags = Array.isArray(e.tag_list) ? e.tag_list : [];
   for (const tag of tags) {
-    const type = TAG_TYPES[Number(tag)];
-    if (type) return type;
+    const code = Number(tag);
+    if (Object.hasOwn(TAG_TYPES, code)) return TAG_TYPES[code] as M.EventType;
   }
-  return VALUE_TYPES[String(e.event_value ?? "")] ?? "other";
+  const value = String(e.event_value ?? "");
+  return Object.hasOwn(VALUE_TYPES, value) ? (VALUE_TYPES[value] as M.EventType) : "other";
 }
 
 function files(e: WyzeEvent): WyzeFile[] {
@@ -160,6 +165,8 @@ export async function listEvents(ctx: WyzeContext, query: M.EventQuery): Promise
   const limit = query.limit ?? DEFAULT_LIMIT;
   const now = ctx.clock();
   const begin = query.since ? Date.parse(query.since) : now - DEFAULT_WINDOW_MS;
+  // Nothing has happened after now; never send Wyze an inverted range.
+  if (!(begin <= now)) return [];
   const types = query.types ? new Set(query.types) : null;
   const stored = await connections(ctx, ids);
   const byMac = new Map<string, M.CameraId>();
