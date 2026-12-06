@@ -211,6 +211,30 @@ export const SHOTS: Record<string, Shot[]> = {
       confirm("off", action("Turn off camera")),
     ];
   }),
+  /** M4.8: Pan and tilt on Nursery: the section, Pan left held, and the crosshair while dragging the video left, light and dark. */
+  ptz: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { out: `ptz-section-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`, theme, wait: 3000, crop: '[data-place="pan-and-tilt"]', cropPad: 12 },
+    {
+      out: `ptz-held-${theme}.png`,
+      route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`,
+      theme,
+      wait: 3000,
+      before: `document.querySelector('[aria-label="Pan left"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7 }));`,
+      crop: '[data-place="pan-and-tilt"]',
+      cropPad: 12,
+    },
+    {
+      out: `ptz-drag-${theme}.png`,
+      route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`,
+      theme,
+      wait: 7000,
+      before: `const box = document.querySelector('[data-slot="camera-video-column"] [data-camera]');
+        const r = box.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        box.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 9, clientX: x, clientY: y }));
+        box.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 9, clientX: x - 80, clientY: y + 10 }));`,
+      crop: '[data-slot="camera-video-column"]',
+    },
+  ]),
   /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
   "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
