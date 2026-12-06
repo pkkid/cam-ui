@@ -1,6 +1,6 @@
 {
   "endpoint": "POST /app/v2/device/get_device_Info",
-  "captured": "2026-12-05",
+  "captured": "2026-12-06",
   "response": {
     "code": "1",
     "ts": "integer",

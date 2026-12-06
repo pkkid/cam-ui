@@ -20,6 +20,11 @@ export type WyzeModel = {
    * source next to it.
    */
   ptz?: true;
+  /**
+   * Lists events and their thumbnails and clips (`get_event_list`, events.ts).
+   * Only models the capture (2026-12-06) shows an event list for.
+   */
+  events?: true;
 };
 
 /**
@@ -31,9 +36,10 @@ export type WyzeModel = {
 export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
   WYZEC1: { name: "Cam v1", path: null },
   "WYZEC1-JZ": { name: "Cam v2", path: "tutk" },
-  WYZE_CAKP2JFUS: { name: "Cam v3", path: "tutk" },
+  // get_event_list answered for both in the capture (2026-12-06).
+  WYZE_CAKP2JFUS: { name: "Cam v3", path: "tutk", events: true },
   HL_CAM3P: { name: "Cam v3 Pro", path: "tutk" },
-  HL_CAM4: { name: "Cam v4", path: "tutk" },
+  HL_CAM4: { name: "Cam v4", path: "tutk", events: true },
   WYZECP1_JEF: { name: "Cam Pan", path: "tutk" },
   HL_PAN2: { name: "Cam Pan v2", path: "tutk" },
   // go2rtc PR #2761 (open; the K11000 move streamd sends) was checked at runtime on a "Wyze Pan V3".
@@ -75,7 +81,7 @@ export function isCameraDevice(productType: unknown, model: unknown): boolean {
 
 /**
  * Capabilities and paths for a model: the stream's, plus one per property
- * map entry (properties.ts), plus `ptz` for models marked so. Unsupported models get only `snapshot`: the
+ * map entry (properties.ts), plus `ptz` and `events` and `event_clips` for models marked so. Unsupported models get only `snapshot`: the
  * cloud thumbnail needs no stream.
  */
 export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
@@ -83,5 +89,6 @@ export function modelCapabilities(model: string): { capabilities: M.Capability[]
   if (!info.path) return { capabilities: ["snapshot"], path: { preferred: null, override: null, offered: [] } };
   const controls = Object.keys(modelControls(model)) as M.Capability[];
   const ptz: M.Capability[] = info.ptz ? ["ptz"] : [];
-  return { capabilities: [...STREAM_CAPABILITIES, ...controls, ...ptz], path: { preferred: info.path, override: null, offered: [info.path] } };
+  const events: M.Capability[] = info.events ? ["events", "event_clips"] : [];
+  return { capabilities: [...STREAM_CAPABILITIES, ...controls, ...ptz, ...events], path: { preferred: info.path, override: null, offered: [info.path] } };
 }

@@ -84,7 +84,7 @@ async function signedIn(over: Partial<WyzeClientOptions> = {}) {
 
 const list = (c: WyzeClient) => c.app<{ device_list: { mac: string }[] }>({ path: PATHS.objectList, effect: "query" });
 
-type EventList = { event_list: { event_id: string; device_mac: string; event_ts: number }[] };
+type EventList = { event_list: { event_id: string; device_id: string; event_ts: number }[] };
 const KITCHEN = "02AA00000002";
 const events = (c: WyzeClient, body: Record<string, unknown> = {}) =>
   c.app<EventList>({
@@ -221,7 +221,7 @@ describe("signed requests (app-core)", () => {
     const c = await signedIn({ identity: { phoneId: "fixed-phone", appVersion: "9.9.9" } });
     const data = await events(c);
     expect(data.event_list.length).toBeGreaterThan(0);
-    expect(data.event_list.every((e) => e.device_mac === KITCHEN)).toBe(true);
+    expect(data.event_list.every((e) => e.device_id === KITCHEN)).toBe(true);
     const sent = wyze.requests.at(-1);
     const token = c.tokenLog.at(-1)?.accessToken ?? "";
     expect(sent?.path).toBe(PATHS.eventList);

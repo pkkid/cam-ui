@@ -75,6 +75,19 @@ into the docs they affect.
     and signature work, what types and tags the account's cameras report,
     and whether clips are listed. It does not show clip length beyond the
     fields' shape, Cam Plus differences, or deletion (never called).
+    **Answered in part by the capture of 2026-12-06** (M5.9): the signed
+    app-core call works (`code` "1"; the v2 fallback was not needed). Both
+    models the account has (`HL_CAM4`, `WYZE_CAKP2JFUS`) list events in the
+    last 24 hours, with `event_value` "13" and AI tags 101, 102 and 103,
+    `read_state`, `thumbnail_only`, `event_resources` (`begin_time`,
+    `end_time`) and `next_page`. `HL_CAM4`'s event listed a jpg and two mp4
+    files (`file_list` types 1, 2, 3); `WYZE_CAKP2JFUS`'s two listed only a
+    jpg, so whether an account or model gets clips varies, and Cam UI shows
+    a clip only when the event lists one. Still open: how far back the list
+    goes and how many events it holds (the capture asked for 24 hours, 10
+    at most), the units of `begin_time` and `end_time` and so the clip
+    length, what type 3 is beside type 2, what Cam Plus adds, and deletion.
+    Manual checks in the M5 review cover a real list and clip.
 11. **Key stability:** does `enr` change after a firmware update, or only on
     reset and re-setup?
     **Not answered by the capture** (one snapshot, values redacted). What

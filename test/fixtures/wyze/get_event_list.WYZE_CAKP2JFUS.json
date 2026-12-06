@@ -1,0 +1,65 @@
+{
+  "endpoint": "POST app-core /app/v4/device/get_event_list (signed)",
+  "captured": "2026-12-06",
+  "response": {
+    "code": "1",
+    "ts": "integer",
+    "msg": "string",
+    "data": {
+      "event_list": [
+        {
+          "thumbnail_only": "boolean",
+          "event_id": "string:hex",
+          "device_id": "string:hex",
+          "device_model": "WYZE_CAKP2JFUS",
+          "event_value": "13",
+          "event_ts": "integer",
+          "file_list": [
+            {
+              "type": 1,
+              "url": "string:url:jpg"
+            }
+          ],
+          "event_resources": {
+            "resource_type": "string",
+            "resource_version": "integer",
+            "begin_time": "integer",
+            "end_time": "integer"
+          },
+          "event_params": {},
+          "tag_list": [
+            102
+          ],
+          "read_state": 0
+        },
+        {
+          "thumbnail_only": "boolean",
+          "event_id": "string:hex",
+          "device_id": "string:hex",
+          "device_model": "WYZE_CAKP2JFUS",
+          "event_value": "13",
+          "event_ts": "integer",
+          "file_list": [
+            {
+              "type": 1,
+              "url": "string:url:jpg"
+            }
+          ],
+          "event_resources": {
+            "resource_type": "string",
+            "resource_version": "integer",
+            "begin_time": "integer",
+            "end_time": "integer"
+          },
+          "event_params": {},
+          "tag_list": [
+            101
+          ],
+          "read_state": 0
+        }
+      ],
+      "next_page": "boolean"
+    },
+    "traceId": "string:hex"
+  }
+}

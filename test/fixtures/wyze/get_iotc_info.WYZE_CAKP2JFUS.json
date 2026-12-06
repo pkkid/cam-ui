@@ -1,6 +1,6 @@
 {
   "endpoint": "POST /app/v2/device/get_iotc_info",
-  "captured": "2026-12-05",
+  "captured": "2026-12-06",
   "response": {
     "timestamp": "string",
     "path": "string",
