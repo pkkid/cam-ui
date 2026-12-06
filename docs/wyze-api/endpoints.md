@@ -46,7 +46,7 @@ shapes.
 | --- | --- |
 | `https://auth-prod.api.wyze.com` | Sign-in, token refresh |
 | `https://api.wyzecam.com/app` | Device list, properties, actions, P2P info |
-| `https://app-core.cloud.wyze.com/app` | Newer endpoints (events), signed requests |
+| `https://app-core.cloud.wyze.com/app` | Newer endpoints (events), signed requests (`signature2` header, see architecture/wyze-client.md). **Not captured** |
 | `https://wyze-mars-service.wyzecam.com` | WebRTC (KVS) signaling credentials, used for WebRTC-path cameras |
 
 ## Sign-in

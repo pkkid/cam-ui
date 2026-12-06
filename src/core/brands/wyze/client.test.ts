@@ -2,6 +2,8 @@
  * The Wyze client against the fake Wyze server (test/fake-wyze/): sign-in
  * requests, the envelope, refresh once and replay, single-flight refresh,
  * rate limits and their reset, query-only retries, every error mapping, and
+ * signed requests to the app-core host (signature checked by the fake, the
+ * same refresh, limiter and errors), and
  * a scan of every error and log line for tokens, keys and passwords. Also the
  * backend skeleton. Nothing here reaches a Wyze host (test/setup.ts).
  */
@@ -11,7 +13,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ACCOUNTS, DEVICES, PLAIN, SMS, TOTP } from "../../../../test/fake-wyze/fixtures";
-import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
+import { FAKE_CODES, type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import { BLOCKED_MESSAGE } from "../../../../test/setup";
 import { type BrandSecrets, missingMethods } from "../../backend";
 import { BackendError } from "../../errors";
@@ -19,6 +21,7 @@ import { createWyzeBackend, createWyzeContext, WYZE_CAPABILITIES, WYZE_SETUP } f
 import { DEFAULT_IDENTITY, hashPassword, SC_SV_BY_PATH, type RequestLogEntry, WYZE_HOSTS, WyzeClient, type WyzeClientOptions, type WyzeTokens } from "./client";
 import { MESSAGES } from "./errors";
 import { RateLimiter } from "./limiter";
+import { requestId, signature, SIGNING_APP_ID } from "./signing";
 
 // Everything any test saw: scanned for secrets at the end.
 const seenLogs: RequestLogEntry[] = [];
@@ -35,6 +38,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const t of wyze.issued) secrets.add(t);
+  // Signatures are derived from the token: none may reach a log or an error either.
+  for (const r of wyze.requests) for (const h of ["signature2", "requestid"]) if (r.headers[h]) secrets.add(r.headers[h]);
   await wyze.close();
 });
 
@@ -78,6 +83,16 @@ async function signedIn(over: Partial<WyzeClientOptions> = {}) {
 }
 
 const list = (c: WyzeClient) => c.app<{ device_list: { mac: string }[] }>({ path: PATHS.objectList, effect: "query" });
+
+type EventList = { event_list: { event_id: string; device_mac: string; event_ts: number }[] };
+const KITCHEN = "02AA00000002";
+const events = (c: WyzeClient, body: Record<string, unknown> = {}) =>
+  c.app<EventList>({
+    host: "appCore",
+    path: PATHS.eventList,
+    body: { device_mac_list: [KITCHEN], begin_time: now - 86_400_000, end_time: now, count: 20, order_by: 2, ...body },
+    effect: "query",
+  });
 
 describe("sign-in requests", () => {
   it("sends the hashed password and the API key headers, and answers Wyze's tokens", async () => {
@@ -198,6 +213,141 @@ describe("app requests", () => {
     const sent = wyze.requests.at(-1);
     expect(sent?.headers["user-agent"]).toBe("Custom/1.0");
     expect(sent?.body).toMatchObject({ app_version: "9.9.9", phone_id: "fixed-phone" });
+  });
+});
+
+describe("signed requests (app-core)", () => {
+  it("signs a query: token, app id and signature in headers, the body sorted with a nonce, and the envelope unwrapped", async () => {
+    const c = await signedIn({ identity: { phoneId: "fixed-phone", appVersion: "9.9.9" } });
+    const data = await events(c);
+    expect(data.event_list.length).toBeGreaterThan(0);
+    expect(data.event_list.every((e) => e.device_mac === KITCHEN)).toBe(true);
+    const sent = wyze.requests.at(-1);
+    const token = c.tokenLog.at(-1)?.accessToken ?? "";
+    expect(sent?.path).toBe(PATHS.eventList);
+    expect(sent?.body).toEqual({ begin_time: now - 86_400_000, count: 20, device_mac_list: [KITCHEN], end_time: now, nonce: String(now), order_by: 2 });
+    expect(Object.keys(sent?.body ?? {})).toEqual(Object.keys(sent?.body ?? {}).sort());
+    // No common fields, and the token travels in a header only.
+    expect(sent?.body.access_token).toBeUndefined();
+    expect(sent?.body.sc).toBeUndefined();
+    expect(sent?.headers).toMatchObject({
+      access_token: token,
+      appid: SIGNING_APP_ID,
+      appinfo: "wyze_android_9.9.9",
+      phoneid: "fixed-phone",
+      requestid: requestId(String(now)),
+      signature2: signature(JSON.stringify(sent?.body), token),
+    });
+  });
+
+  it("the fake refuses a bad signature: brand_error with the code, not retried, and the session kept", async () => {
+    const c = await signedIn();
+    const token = c.tokenLog.at(-1)?.accessToken ?? "";
+    const tamper: typeof fetch = (input, init) => {
+      const headers = { ...(init?.headers as Record<string, string>), signature2: "0".repeat(32) };
+      return globalThis.fetch(input, { ...init, headers });
+    };
+    const bad = client({ fetch: tamper, tokens: { accessToken: token, refreshToken: "unused" } });
+    const before = wyze.count(PATHS.eventList);
+    expect(await failure(events(bad))).toMatchObject({ code: "brand_error", detail: { brandCode: FAKE_CODES.signature, status: 200 } });
+    expect(wyze.count(PATHS.eventList)).toBe(before + 1);
+    expect(bad.signedIn).toBe(true);
+    // A body changed after signing is refused too.
+    const rewrite: typeof fetch = (input, init) => globalThis.fetch(input, { ...init, body: String(init?.body).replace('"count":20', '"count":21') });
+    expect(await failure(events(client({ fetch: rewrite, tokens: { accessToken: token, refreshToken: "unused" } })))).toMatchObject({
+      detail: { brandCode: FAKE_CODES.signature },
+    });
+    // The same request signed properly answers.
+    expect((await events(c)).event_list.length).toBeGreaterThan(0);
+  });
+
+  it("refreshes once on 2001 and replays on app-core, signed again with the new token", async () => {
+    // app-core is its own origin here (localhost names the fake too), so the URLs show which host each attempt went to.
+    const urls: string[] = [];
+    const record: typeof fetch = (input, init) => {
+      urls.push(String(input));
+      return globalThis.fetch(String(input).replace("//localhost:", "//127.0.0.1:"), init);
+    };
+    const appCore = wyze.origin.replace("127.0.0.1", "localhost");
+    const c = await signedIn({ fetch: record, hosts: { ...wyze.hosts, appCore } });
+    const old = c.tokenLog.at(-1)?.accessToken;
+    wyze.expireAccessTokens();
+    now += 5;
+    urls.length = 0;
+    await events(c);
+    expect(urls).toEqual([`${appCore}${PATHS.eventList}`, `${wyze.origin}${PATHS.refresh}`, `${appCore}${PATHS.eventList}`]);
+    expect(wyze.count(PATHS.refresh)).toBe(1);
+    expect(wyze.count(PATHS.eventList)).toBe(2);
+    const fresh = c.tokenLog.at(-1)?.accessToken ?? "";
+    expect(fresh).not.toBe(old);
+    const [first, replay] = wyze.requests.filter((r) => r.path === PATHS.eventList);
+    expect(first?.headers.access_token).toBe(old);
+    expect(replay?.headers.access_token).toBe(fresh);
+    expect(replay?.headers.signature2).toBe(signature(JSON.stringify(replay?.body), fresh));
+    expect(replay?.headers.signature2).not.toBe(first?.headers.signature2);
+  });
+
+  it("single flight across hosts: app and app-core requests share one refresh", async () => {
+    const c = await signedIn();
+    wyze.expireAccessTokens();
+    wyze.refreshDelayMs = 80;
+    await Promise.all([list(c), events(c), list(c), events(c)]);
+    expect(wyze.count(PATHS.refresh)).toBe(1);
+  });
+
+  it("a refused refresh ends the session from app-core too", async () => {
+    const c = await signedIn();
+    wyze.expireAccessTokens();
+    wyze.revokeRefreshTokens();
+    expect(await failure(events(c))).toMatchObject({ code: "not_signed_in" });
+    expect(c.signedIn).toBe(false);
+  });
+
+  it("shares the rate limit with the app host: a limit on app-core pauses the app host, and the other way", async () => {
+    const c = await signedIn();
+    wyze.rateLimit({ kind: "http", resetSec: 30, path: PATHS.eventList });
+    expect(await failure(events(c))).toMatchObject({ code: "rate_limited", detail: { status: 429, retryAfterSec: 30 } });
+    const sent = wyze.requests.length;
+    expect(await failure(list(c))).toMatchObject({ code: "rate_limited" });
+    expect(wyze.requests.length).toBe(sent);
+    now += 30_001;
+    wyze.rateLimit({ kind: "code", resetSec: 20, path: PATHS.objectList });
+    expect(await failure(list(c))).toMatchObject({ code: "rate_limited", detail: { brandCode: "1015" } });
+    const after = wyze.requests.length;
+    expect(await failure(events(c))).toMatchObject({ code: "rate_limited" });
+    expect(wyze.requests.length).toBe(after);
+  });
+
+  it("shares request slots with the app host: an app request waits for a held app-core one", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const holdEvents: typeof fetch = async (input, init) => {
+      if (String(input).includes(PATHS.eventList)) await held;
+      return globalThis.fetch(input, init);
+    };
+    const c = await signedIn({ fetch: holdEvents, limiter: new RateLimiter({ clock, maxInFlight: 1 }) });
+    const pending = events(c);
+    const listed = list(c);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wyze.count(PATHS.objectList)).toBe(0);
+    release();
+    await Promise.all([pending, listed]);
+    expect(wyze.requests.map((r) => r.path).slice(-2)).toEqual([PATHS.eventList, PATHS.objectList]);
+  });
+
+  it("retries a query after a 5xx, and maps a bad parameter", async () => {
+    const c = await signedIn();
+    wyze.failNext({ kind: "500", path: PATHS.eventList });
+    await events(c);
+    expect(wyze.count(PATHS.eventList)).toBe(2);
+    expect(await failure(events(c, { count: 0 }))).toMatchObject({ code: "brand_error", message: MESSAGES.param });
+  });
+
+  it("logs the host and path only", async () => {
+    const logs: RequestLogEntry[] = [];
+    const c = await signedIn({ onLog: (e) => logs.push(e) });
+    await events(c);
+    expect(logs.at(-1)).toEqual({ host: "appCore", path: PATHS.eventList, status: 200, brandCode: "1", ms: 0, outcome: "ok" });
   });
 });
 
@@ -488,11 +638,12 @@ describe("error mapping", () => {
 
 describe("the sandbox", () => {
   it("defaults to Wyze's real hosts, which test/setup.ts blocks before anything is sent", async () => {
-    expect(WYZE_HOSTS).toEqual({ auth: "https://auth-prod.api.wyze.com", app: "https://api.wyzecam.com" });
+    expect(WYZE_HOSTS).toEqual({ auth: "https://auth-prod.api.wyze.com", app: "https://api.wyzecam.com", appCore: "https://app-core.cloud.wyze.com" });
     await expect(globalThis.fetch(`${WYZE_HOSTS.app}/app/v2/home_page/get_object_list`, { method: "POST" })).rejects.toThrow(BLOCKED_MESSAGE);
     const real = new WyzeClient({ retryBackoffMs: [0, 0], tokens: { accessToken: "a", refreshToken: "r" } });
     expect(await failure(real.app({ path: PATHS.objectList, effect: "query" }))).toMatchObject({ code: "network_error" });
     expect(await failure(real.auth({ path: PATHS.login, body: {} }))).toMatchObject({ code: "network_error" });
+    expect(await failure(real.app({ host: "appCore", path: PATHS.eventList, effect: "query" }))).toMatchObject({ code: "network_error" });
   });
 });
 

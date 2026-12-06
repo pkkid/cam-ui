@@ -1,7 +1,8 @@
 /**
  * WyzeClient: the only code in Cam UI that sends requests to Wyze. It builds
- * app-like requests for the two hosts (auth and app), adds the access token
- * and the app's common fields, unwraps Wyze's `{ code, msg, data }`
+ * app-like requests for the three hosts (auth, app and app-core), adds the access
+ * token and the app's common fields (or, on app-core, signs the request:
+ * signing.ts), unwraps Wyze's `{ code, msg, data }`
  * envelope, refreshes the token once on code 2001 and replays (single
  * flight), applies the rate limiter, retries `query` requests only, and maps
  * every failure to a BackendError (errors.ts).
@@ -31,6 +32,7 @@ import {
   safeCode,
 } from "./errors";
 import { RateLimiter, resetFromHeaders } from "./limiter";
+import { signRequest } from "./signing";
 
 // ---------------------------------------------------------------------------
 // Hosts and app identity
@@ -40,12 +42,15 @@ export type WyzeHosts = {
   auth: string;
   /** Device list, properties, actions, P2P info, token refresh. */
   app: string;
+  /** Newer endpoints (events): signed requests, the token in a header. */
+  appCore: string;
 };
 
 /** Wyze's hosts (docs/wyze-api/endpoints.md). Tests and `pnpm dev:fake` pass the fake's origin instead. */
 export const WYZE_HOSTS: WyzeHosts = {
   auth: "https://auth-prod.api.wyze.com",
   app: "https://api.wyzecam.com",
+  appCore: "https://app-core.cloud.wyze.com",
 };
 
 /**
@@ -105,8 +110,13 @@ export type WyzeTokens = { accessToken: string; refreshToken: string };
 export type RequestEffect = "query" | "write";
 
 export type AppRequest = {
-  /** Path on the app host, e.g. "/app/v2/home_page/get_object_list". */
+  /** Path on the host, e.g. "/app/v2/home_page/get_object_list". */
   path: string;
+  /**
+   * Default: app (common fields and the token in the body). appCore signs the
+   * request instead (signing.ts). Both share the limiter, refresh and errors.
+   */
+  host?: "app" | "appCore";
   /** Request fields; the client adds the common ones and the access token. */
   body?: Record<string, unknown>;
   /** Default: write. Reads say "query" so they may be retried. */
@@ -125,7 +135,7 @@ export type AuthRequest = {
 
 /** One line per HTTP attempt. Never a token, key, header, query or body. */
 export type RequestLogEntry = {
-  host: "auth" | "app";
+  host: "auth" | "app" | "appCore";
   path: string;
   status: number | null;
   /** Wyze's code, digits only. */
@@ -186,7 +196,11 @@ export class WyzeClient {
   private session = 0;
 
   constructor(options: WyzeClientOptions = {}) {
-    this.hosts = { auth: checkHost(options.hosts?.auth ?? WYZE_HOSTS.auth), app: checkHost(options.hosts?.app ?? WYZE_HOSTS.app) };
+    this.hosts = {
+      auth: checkHost(options.hosts?.auth ?? WYZE_HOSTS.auth),
+      app: checkHost(options.hosts?.app ?? WYZE_HOSTS.app),
+      appCore: checkHost(options.hosts?.appCore ?? WYZE_HOSTS.appCore),
+    };
     this.identity = { ...DEFAULT_IDENTITY, phoneId: randomUUID(), ...stripUndefined(options.identity ?? {}) };
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.clock = options.clock ?? (() => Date.now());
@@ -264,9 +278,10 @@ export class WyzeClient {
   }
 
   /**
-   * One request to the app host with the session: common fields and the
-   * access token added, the envelope unwrapped to its `data`. On code 2001 it
-   * refreshes once (shared by every request waiting on it) and replays.
+   * One request to the app host (or app-core, `req.host`) with the session:
+   * common fields and the access token added (app-core: signed), the envelope
+   * unwrapped to its `data`. On code 2001 it refreshes once (shared by every
+   * request waiting on it) and replays, signed again with the new token.
    */
   async app<T = unknown>(req: AppRequest): Promise<T> {
     const effect = req.effect ?? "write";
@@ -286,6 +301,7 @@ export class WyzeClient {
     let retries = 0;
     let refreshed = false;
     const session = this.session;
+    const host = req.host ?? "app";
     for (;;) {
       // Signed out or in again since this request started: never replay it under another session.
       if (this.session !== session) throw notSignedIn(MESSAGES.sessionEnded);
@@ -293,11 +309,12 @@ export class WyzeClient {
       if (!tokens) throw notSignedIn();
       const started = this.clock();
       const log = (status: number | null, code: string | null, outcome: RequestLogEntry["outcome"], err?: unknown) =>
-        this.log("app", req.path, status, code, started, outcome, err);
+        this.log(host, req.path, status, code, started, outcome, err);
 
       let answer: Answer;
       try {
-        answer = await this.send(new URL(req.path, this.hosts.app), this.appHeaders(), JSON.stringify(this.appBody(req.path, req.body, tokens.accessToken)));
+        const out = this.build(host, req, tokens.accessToken);
+        answer = await this.send(new URL(req.path, this.hosts[host]), out.headers, out.body);
       } catch (err) {
         const canRetry = effect === "query" && retries < this.backoff.length && err instanceof BackendError && err.code === "network_error";
         log(null, null, canRetry ? "retry" : "error", err);
@@ -449,6 +466,13 @@ export class WyzeClient {
       clearTimeout(timer);
       release();
     }
+  }
+
+  /** Headers and body of one attempt; app-core signs each attempt afresh (new nonce, maybe a new token). */
+  private build(host: "app" | "appCore", req: AppRequest, accessToken: string): { headers: Record<string, string>; body: string } {
+    if (host === "app") return { headers: this.appHeaders(), body: JSON.stringify(this.appBody(req.path, req.body, accessToken)) };
+    const signed = signRequest({ body: req.body ?? {}, accessToken, nonce: this.clock(), appVersion: this.identity.appVersion, phoneId: this.identity.phoneId });
+    return { headers: { "Content-Type": "application/json", Accept: "application/json", ...signed.headers }, body: signed.body };
   }
 
   private appHeaders(): Record<string, string> {
