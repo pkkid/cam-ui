@@ -30,6 +30,8 @@ export type MediaKind = (typeof MEDIA_KINDS)[number];
 export const MAX_EVENT_ID = 256;
 /** Bytes of media the LRU keeps per backend. */
 export const MEDIA_CACHE_BYTES = 64 * 1024 * 1024;
+/** How long the LRU keeps an item: long enough for a clip's range requests, short enough that a gone event soon answers 404. */
+export const MEDIA_TTL_MS = 10 * 60 * 1000;
 /** Media larger than this is served but never kept. */
 export const MEDIA_ITEM_BYTES = 16 * 1024 * 1024;
 
@@ -86,32 +88,42 @@ export interface MediaCache {
   clear(): void;
 }
 
-/** An in-memory LRU of media by key, capped by total bytes. Never touches disk. */
-export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: number } = {}): MediaCache {
+/**
+ * An in-memory LRU of media by key, capped by total bytes. An item lives at
+ * most `ttlMs`, so an event the brand no longer has answers 404 again soon.
+ * Never touches disk.
+ */
+export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: number; ttlMs?: number; now?: () => number } = {}): MediaCache {
   const maxBytes = opts.maxBytes ?? MEDIA_CACHE_BYTES;
   const maxItem = Math.min(opts.maxItemBytes ?? MEDIA_ITEM_BYTES, maxBytes);
-  const items = new Map<string, MediaItem>();
+  const ttl = opts.ttlMs ?? MEDIA_TTL_MS;
+  const now = opts.now ?? Date.now;
+  const items = new Map<string, MediaItem & { expires: number }>();
   const inflight = new Map<string, Promise<MediaItem>>();
   let total = 0;
-  /** Bumped by clear(), so a read that started before it never refills the cache. */
+  /** Bumped by clear(): a read that started before it neither refills the cache nor answers. */
   let generation = 0;
+  const drop = (key: string) => {
+    const old = items.get(key);
+    if (!old) return;
+    items.delete(key);
+    total -= old.data.byteLength;
+  };
   const cache: MediaCache = {
     get(key) {
       const hit = items.get(key);
       if (!hit) return undefined;
+      drop(key);
+      if (now() >= hit.expires) return undefined;
       // Most recently used goes last.
-      items.delete(key);
       items.set(key, hit);
-      return hit;
+      total += hit.data.byteLength;
+      return { data: hit.data, mimeType: hit.mimeType };
     },
     set(key, item) {
-      const old = items.get(key);
-      if (old) {
-        items.delete(key);
-        total -= old.data.byteLength;
-      }
+      drop(key);
       if (item.data.byteLength > maxItem) return;
-      items.set(key, item);
+      items.set(key, { data: item.data, mimeType: item.mimeType, expires: now() + ttl });
       total += item.data.byteLength;
       for (const [k, v] of items) {
         if (total <= maxBytes) break;
@@ -126,11 +138,15 @@ export function createMediaCache(opts: { maxBytes?: number; maxItemBytes?: numbe
       if (running) return running;
       const started = generation;
       const p = fetch().then((item) => {
-        if (generation === started) cache.set(key, item);
+        if (generation !== started) throw new Error("The media was dropped while it was read.");
+        cache.set(key, item);
         return item;
       });
       inflight.set(key, p);
-      const done = () => inflight.delete(key);
+      // Only this read's own entry: after a clear() a newer read may own the key.
+      const done = () => {
+        if (inflight.get(key) === p) inflight.delete(key);
+      };
       p.then(done, done);
       return p;
     },

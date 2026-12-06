@@ -126,14 +126,30 @@ describe("the media LRU", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("never lets a read that started before clear() refill the cache", async () => {
+  it("never lets a read that started before clear() answer or refill the cache", async () => {
     const cache = createMediaCache();
-    let finish: (v: { data: Uint8Array; mimeType: string }) => void = () => undefined;
-    const pending = cache.load("k", () => new Promise((r) => (finish = r)));
+    let finishOld: (v: { data: Uint8Array; mimeType: string }) => void = () => undefined;
+    const old = cache.load("k", () => new Promise((r) => (finishOld = r)));
     cache.clear();
-    finish(item(5));
-    await pending;
+    const fetch = vi.fn(() => new Promise<{ data: Uint8Array; mimeType: string }>(() => undefined));
+    void cache.load("k", fetch);
+    finishOld(item(5));
+    await expect(old).rejects.toThrow();
     expect(cache.keys()).toEqual([]);
+    // The newer read still owns the key: a third caller shares it.
+    void cache.load("k", fetch);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets an item after its time, so a gone event answers again from the brand", () => {
+    let t = 0;
+    const cache = createMediaCache({ ttlMs: 1000, now: () => t });
+    cache.set("k", item(5));
+    t = 999;
+    expect(cache.get("k")).toBeDefined();
+    t = 1000;
+    expect(cache.get("k")).toBeUndefined();
+    expect(cache.bytes()).toBe(0);
   });
 
   it("forgets a failed fetch so the next asks again", async () => {
