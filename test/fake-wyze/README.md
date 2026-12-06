@@ -5,8 +5,8 @@ backend (`src/core/brands/wyze/`) are tested without ever calling Wyze.
 Tests and `pnpm dev:fake` use it; nothing in it is real.
 
 - `server.ts`: the server. `startFakeWyze(options?)` listens on
-  `127.0.0.1` (port 0 by default) and answers as both the auth host and the
-  app host, so pass `fake.hosts` to the client. Standalone (dev only):
+  `127.0.0.1` (port 0 by default) and answers as the auth host, the app
+  host and the app-core host, so pass `fake.hosts` to the client. Standalone (dev only):
   `node test/fake-wyze/server.ts [--port 0] [--parent-pid <pid>]` prints
   `{"event":"ready","origin":"http://127.0.0.1:<port>"}`.
 - `fixtures.ts`: invented accounts and devices. MACs are locally
@@ -32,6 +32,15 @@ cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 | `POST /app/v2/device/set_property` | `device_mac`, `device_model`, `pid`, `pvalue` (a string of digits). Sets the device's property, which `get_device_Info` then answers. An id the device lacks, `P3`, `P5`, or a value that is not digits: code 1001; unknown device: 3001 |
 | `POST /app/v2/auto/run_action` | `provider_key` (model), `instance_id` (MAC), `action_key`. `power_on` / `power_off` set `power_switch` (1, 2) and `P3`; `siren_on` / `siren_off` set `P1049` (1, 2) on devices that have it; `restart` is only recorded. Each key a device took is in `actions`. Any other key: 1001; unknown device: 3001 |
 | `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
+| `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). `data.event_list`: from `events()` in `fixtures.ts`, two per camera that is online and on, with `file_list` URLs on a host that does not exist. Field names follow public clients until the capture; M5.9 matches them. A bad `count` or time: 1001 |
+
+App-core requests (`SIGNED_PATHS`) are checked first: `appid` must be the
+app's public id, `requestid` the MD5 of the MD5 of the body's `nonce`, and
+`signature2` the HMAC-MD5 of the raw body keyed with the MD5 of the
+`access_token` header plus the public secret; anything else answers code
+1005 (a placeholder: Wyze's real answer is not captured). The token comes
+from the `access_token` header there. The check is written separately
+from the client's `signing.ts`, so one bug cannot hide in both.
 
 Every app host request needs a valid `access_token` in the body (else code
 2001) and gets Wyze's envelope, `{ code: "1", ts, msg: "SUCCESS", data, traceId }`, with

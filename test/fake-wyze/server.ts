@@ -1,7 +1,7 @@
 /**
  * A stateful Node stand-in for the Wyze cloud, for tests and `pnpm dev:fake`.
- * It answers every endpoint M3 uses on one loopback origin, which serves as
- * both the auth host and the app host:
+ * It answers every endpoint Cam UI uses on one loopback origin, which serves
+ * as the auth host, the app host and the app-core host:
  *
  *   POST /api/user/login                    sign-in, with or without a second factor
  *   POST /user/login/sendSmsCode            sends the SMS code (counted, never sent)
@@ -12,6 +12,7 @@
  *   POST /app/v2/device/get_iotc_info       the gateway error Wyze answered in the capture
  *   POST /app/v2/device/set_property        sets one property (`pid`, `pvalue`) of a device
  *   POST /app/v2/auto/run_action            power, restart and siren actions
+ *   POST /app/v4/device/get_event_list      app-core: events, signed (signature2 checked)
  *
  * Keys and types follow the read-only capture in test/fixtures/wyze/
  * (`wyze-shapes.test.ts` compares them); see README.md for the controls
@@ -26,11 +27,11 @@
  * and exits when the parent pid disappears or on SIGTERM.
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { FakeAccount, FakeDevice, FakeProperties } from "./fixtures";
+import type { FakeAccount, FakeDevice, FakeEvent, FakeProperties } from "./fixtures";
 
 // Loaded at run time so the file also runs under plain node (type stripping needs the extension).
 type Fixtures = {
@@ -38,6 +39,7 @@ type Fixtures = {
   DEVICES: readonly FakeDevice[];
   iotcInfo: (d: FakeDevice) => { p2p_id: string; enr: string; ip: string | null; dtls: number };
   properties: (d: FakeDevice) => FakeProperties;
+  events: (d: FakeDevice, now: number) => FakeEvent[];
 };
 const loadFixtures = (): Promise<Fixtures> => import(new URL("./fixtures.ts", import.meta.url).href) as Promise<Fixtures>;
 
@@ -51,7 +53,15 @@ export const PATHS = {
   userInfo: "/app/user/get_user_info",
   setProperty: "/app/v2/device/set_property",
   runAction: "/app/v2/auto/run_action",
+  /** On the app-core host: a signed request. */
+  eventList: "/app/v4/device/get_event_list",
 } as const;
+
+/** Paths on the app-core host: the token comes in a header and every request must carry a good signature. */
+export const SIGNED_PATHS: ReadonlySet<string> = new Set([PATHS.eventList]);
+
+/** The Wyze app's public signing id and secret, as public clients ship them (written separately from the client's signing.ts on purpose). */
+export const FAKE_SIGNING = { appId: "9319141212m2ik", secret: "wyze_app_secret_key_132" } as const;
 
 /** Codes the fake answers with; errors.ts maps the same ones. */
 export const FAKE_CODES = {
@@ -64,6 +74,8 @@ export const FAKE_CODES = {
   authCredentials: "1000",
   authApiKey: "1003",
   authCode: "1100",
+  /** A missing or wrong signature on app-core. Wyze's real answer is not captured; a placeholder. */
+  signature: "1005",
 } as const;
 
 export type FakeRateLimit = {
@@ -116,8 +128,8 @@ export type FakeWyzeOptions = {
 
 export type FakeWyze = {
   origin: string;
-  /** Pass to the client: both hosts are the fake's origin. */
-  hosts: { auth: string; app: string };
+  /** Pass to the client: every host is the fake's origin. */
+  hosts: { auth: string; app: string; appCore: string };
   requests: FakeRequest[];
   /** Requests to `path` so far. */
   count(path: string): number;
@@ -177,7 +189,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
 
   const fake: FakeWyze = {
     origin: "",
-    hosts: { auth: "", app: "" },
+    hosts: { auth: "", app: "", appCore: "" },
     requests: [],
     count: (path) => fake.requests.filter((r) => r.path === path).length,
     smsSent: 0,
@@ -328,7 +340,10 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     // request go2rtc v1.10.0 describes (capture 2026-12-05). The HTTP status was not captured; 400 is a guess.
     if (path === PATHS.iotcInfo) return send(res, 400, gatewayError(now, path, 400, "Bad Request"), extra);
 
-    const session = access.get(String(body.access_token ?? ""));
+    // app-core: the token is in a header and the signature must cover the exact body sent.
+    const signed = SIGNED_PATHS.has(path);
+    if (signed && !signatureOk(raw, headers, body)) return send(res, 200, { code: FAKE_CODES.signature, ts: now, msg: "SignatureError", data: {} }, extra);
+    const session = access.get(String((signed ? headers.access_token : body.access_token) ?? ""));
     if (!session || session.expired) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
     const account = byUser(session.userId);
     if (!account) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
@@ -430,6 +445,22 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       (fake.actions[mac] ??= []).push(key);
       return ok({ session_id: randomBytes(8).toString("hex") });
     }
+    if (path === PATHS.eventList) {
+      const macs = Array.isArray(body.device_mac_list) ? body.device_mac_list.map(String) : [];
+      const begin = Number(body.begin_time ?? 0);
+      const end = Number(body.end_time ?? now);
+      const count = Number(body.count ?? 20);
+      if (!Number.isFinite(begin) || !Number.isFinite(end) || !Number.isInteger(count) || count < 1) {
+        return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      }
+      const cams = devicesOf(account).filter((d) => d.product_type === "Camera" && (!macs.length || macs.includes(d.mac)));
+      const list = cams
+        .flatMap((d) => fx.events(d, now))
+        .filter((e) => e.event_ts >= begin && e.event_ts <= end)
+        .sort((a, b) => (body.order_by === 1 ? a.event_ts - b.event_ts : b.event_ts - a.event_ts))
+        .slice(0, count);
+      return ok({ event_list: list });
+    }
     return send(res, 404, { code: "404", msg: "not found" });
   };
 
@@ -441,7 +472,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   fake.origin = `http://127.0.0.1:${port}`;
-  fake.hosts = { auth: fake.origin, app: fake.origin };
+  fake.hosts = { auth: fake.origin, app: fake.origin, appCore: fake.origin };
   fake.close = () =>
     new Promise<void>((resolve) => {
       server.closeAllConnections();
@@ -456,6 +487,21 @@ const NO_MFA = { mfa_options: null, mfa_details: null, sms_session_id: null, ema
 /** The gateway's error body (Spring style), as get_iotc_info answered in the capture. */
 function gatewayError(now: number, path: string, status: number, error: string): Record<string, unknown> {
   return { timestamp: new Date(now).toISOString(), path, status, error, requestId: randomBytes(4).toString("hex") };
+}
+
+/**
+ * A signed request as public clients describe it: `signature2` is HMAC-MD5 of
+ * the raw body keyed with MD5(access token + secret) in hex, `requestid` is
+ * MD5(MD5(nonce)), and the app id and phone id are present.
+ */
+function signatureOk(raw: string, headers: Record<string, string>, body: Record<string, unknown>): boolean {
+  const md5 = (t: string) => createHash("md5").update(t, "utf8").digest("hex");
+  const token = headers.access_token ?? "";
+  const nonce = typeof body.nonce === "string" ? body.nonce : "";
+  if (!token || !nonce || headers.appid !== FAKE_SIGNING.appId || !headers.phoneid || headers.requestid !== md5(md5(nonce))) return false;
+  const want = Buffer.from(createHmac("md5", md5(token + FAKE_SIGNING.secret)).update(raw, "utf8").digest("hex"));
+  const got = Buffer.from(headers.signature2 ?? "");
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 /** Wyze's password hash: MD5 three times, hex. */

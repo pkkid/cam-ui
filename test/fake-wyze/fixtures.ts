@@ -261,6 +261,43 @@ export function properties(d: FakeDevice): FakeProperties {
   return props;
 }
 
+/**
+ * One event as the fake's `get_event_list` answers it. Field names follow
+ * public clients until the capture (M5.1) shows Wyze's; M5.9 matches them.
+ * Media URLs point at a host that does not exist.
+ */
+export type FakeEvent = {
+  event_id: string;
+  device_mac: string;
+  device_model: string;
+  /** Epoch ms. */
+  event_ts: number;
+  event_category: number;
+  event_value: string;
+  tag_list: number[];
+  file_list: { type: number; url: string }[];
+};
+
+/**
+ * Events for one camera: two in the last few hours (motion, then a person)
+ * for every camera that is online and on, none for the rest. Times are
+ * relative to the fake's clock so tests are stable.
+ */
+export function events(d: FakeDevice, now: number): FakeEvent[] {
+  if (d.product_type !== "Camera" || d.conn_state !== 1 || d.device_params.power_switch === 2) return [];
+  const n = Number.parseInt(d.mac.slice(-2), 16);
+  const at = (minutesAgo: number) => now - minutesAgo * 60_000;
+  const media = (id: string) => [
+    { type: 1, url: `https://fake-wyze.invalid/media/${id}.jpg` },
+    { type: 2, url: `https://fake-wyze.invalid/media/${id}.mp4` },
+  ];
+  const id = (k: number) => `fake-ev-${d.mac.slice(-4)}-${k}`;
+  return [
+    { event_id: id(1), device_mac: d.mac, device_model: d.product_model, event_ts: at(10 + n), event_category: 1, event_value: "1", tag_list: [], file_list: media(id(1)) },
+    { event_id: id(2), device_mac: d.mac, device_model: d.product_model, event_ts: at(120 + n), event_category: 1, event_value: "1", tag_list: [101], file_list: media(id(2)) },
+  ];
+}
+
 const ALL = DEVICES.map((d) => d.mac);
 
 export const ACCOUNTS: readonly FakeAccount[] = [

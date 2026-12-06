@@ -84,9 +84,30 @@ checked against the live API by us yet.
 - **Pan and tilt** go through the stream server (local K-commands), not
   the cloud.
 
+## Signed requests (app-core)
+
+- The newer host, `https://app-core.cloud.wyze.com`, takes signed requests
+  (`signing.ts`, written fresh from how wyze-sdk, MIT, describes its
+  "dynamic signature"). The body is JSON with sorted keys and a `nonce`
+  (epoch ms as a string), with none of the app host's common fields. The
+  headers carry `access_token`, `appid` (the app's public id), `appinfo`
+  and `User-Agent` (`wyze_android_<app version>`), `phoneid`, `requestid`
+  (MD5 of the MD5 of the nonce) and `signature2`: HMAC-MD5 over the exact
+  body, keyed with the hex MD5 of the access token plus the app's public
+  signing secret.
+- `client.app({ host: "appCore", ... })` sends one. It shares everything
+  else with the app host: the one limiter (slots, budget and Wyze's pauses
+  count across both hosts), refresh once on 2001 and replay (each attempt is
+  signed again, so the replay uses the new token), query-only retries and
+  the error mapping. The refresh itself stays on the app host.
+- The signature derives from the token, so it is handled like one: headers
+  only, never in a log line (which names the host and path), an error or a
+  result. The fake checks the signature and refuses a bad one (a
+  placeholder code, 1005, until Wyze's real answer is seen).
+
 ## Events
 
-- `get_event_list` (newer cloud host, signed request) returns events with
+- `get_event_list` (app-core host, signed request) returns events with
   thumbnail and clip URLs. URLs are signed and short-lived: core fetches the
   bytes and hands the renderer a local `cam-media://` URL, so Wyze URLs never
   reach the renderer.
