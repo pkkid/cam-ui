@@ -309,13 +309,14 @@ export function invalidate(prefixes?: ReadonlyArray<string>): void {
 /**
  * Areas whose reads also change when a command in the key area writes. A
  * camera write shows in its stream status and events; `app.cameras.set` and
- * `app.groups.set` change the camera list's names, groups and order; a stream
- * write changes what the camera reports.
+ * `app.groups.set` change the camera list's names, groups and order, and a
+ * local name shows in events too; a stream write changes what the camera
+ * reports.
  */
 const RELATED: Record<string, ReadonlyArray<string>> = {
   camera: ["stream.", "event."],
   stream: ["camera."],
-  app: ["camera."],
+  app: ["camera.", "event."],
 };
 
 /** What a successful write makes stale: its own area and related areas. `auth` writes refetch everything. */

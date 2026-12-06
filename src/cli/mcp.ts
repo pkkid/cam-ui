@@ -142,9 +142,13 @@ type PictureResult = { data: string; mimeType: string } & Record<string, unknown
 const isPicture = (v: unknown): v is PictureResult =>
   v !== null && typeof v === "object" && typeof (v as PictureResult).data === "string" && typeof (v as PictureResult).mimeType === "string";
 
-/** A command's result as tool content. An image command's picture becomes an `image` block plus its metadata as JSON text. */
+/**
+ * A command's result as tool content. A picture (an image command's, or a
+ * query's such as event.get's thumbnail) becomes an `image` block plus its
+ * metadata as JSON text; the base64 never goes into text or structured content.
+ */
 export function toolResult(info: CommandInfo, result: unknown): CallToolResult {
-  if (info.sensitive === "image" && isPicture(result)) {
+  if (isPicture(result) && (info.sensitive === "image" || result.mimeType.startsWith("image/"))) {
     const { data, mimeType, ...meta } = result;
     return { content: [{ type: "image", data, mimeType }, { type: "text", text: JSON.stringify(meta) }] };
   }

@@ -205,7 +205,8 @@ never MCP, and emit `session.changed` when the session starts or ends.
 
 The controls from `camera.rename` to `camera.siren.stop` call the camera's
 backend (`setProperty` or `runAction`), invalidate `cameras` (and `streams`
-for power and restart), and answer a `CameraChange`: `{ camera, name,
+for power and restart, `events` for a rename, since `event.list` shows the
+name), and answer a `CameraChange`: `{ camera, name,
 setting, value, message }`, where `setting` is the `Camera.settings` field
 (or `name`, `on`, `restart`, `siren`), `value` what was set (null for a
 restart) and `message` one line for people ("Night vision on for
@@ -252,7 +253,7 @@ brand's account; in the demo one that is off also does, except to
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
 | `app.info` | query | | Version, Electron version, OS and architecture, and demo or not, for Settings, About. Never a path or secret | v1 |
-| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params` | v1 |
+| `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params`. Invalidates `cameras`, `settings` and `events` (a local name shows in `event.list`) | v1 |
 | `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |
 | `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |
 | `app.access.set` | write | `cli?`, `mcp?`, `secrets?`, `images?` | Window only: hidden from MCP, `bad_params` from the CLI | v1 |
