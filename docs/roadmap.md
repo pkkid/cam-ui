@@ -767,7 +767,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: Route `#/events` in place of Coming soon, in the 1000px column: the hero ("38 events today, most on Driveway" and events per hour for 24 hours by type), the filter bar (search, Camera, Type with unreported types hidden, Range), the list grouped by day with thumbnails from `cam-media://`, the unseen dot, the player pane (plays on select, muted; camera, type, time, length; Save clip; Open camera), `Up` and `Down`, `?camera=` and `?event=` in the route (the today strip links here), and the plan footnote. Opening Events marks events seen.
 - done when: component tests on demo cover filters, grouping, keyboard selection, the unseen dot and marking seen, the route params, Save clip and an empty state; `ui:shot` light and dark, and of a filtered list.
 
-### M5.7 Today strip ☐
+### M5.7 Today strip ✅ (#137)
 - after: M5.2, M5.3, M5.12
 - docs: ux/pages/camera.md (Today strip), mockups/02-camera.html
 - files: src/renderer/src/features/camera/TodayStrip.tsx, src/renderer/src/features/camera/todayStrip.test.ts, src/renderer/src/features/camera/CameraView.tsx, test/ui-shots/shots.ts

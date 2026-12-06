@@ -70,8 +70,6 @@ type Props = {
   /** From `tileActions`. */
   actions: TileActions;
   onSnapshot: () => void;
-  /** Unused: the tile switches its light itself (`switchLight`), so a slow write shows "Waiting for Wyze…". WallView still passes it until it is dropped there. */
-  onSpotlight?: () => void;
 };
 
 /** Switches the tile's light (spotlight or floodlight): refetches, a toast on failure, "Waiting for Wyze…" while slow. */

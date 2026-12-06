@@ -14,6 +14,10 @@
  * subtitle says what plays or the state, and Prev and Next (`[` and `]`)
  * step through the wall's cameras.
  *
+ * Under the control bar, the today strip (TodayStrip.tsx, M5.7) for a
+ * camera with events. Motion comes from the camera's latest motion or person
+ * event, from the shared `event.list` query (`useEvents`), as on the wall.
+ *
  * The panel's sections, top to bottom: Controls (M4.7), Pan and tilt (M4.8,
  * Pan models), Details, and Actions (M4.7) at the bottom, apart.
  */
@@ -27,15 +31,18 @@ import { Button } from "~/components/ui/button";
 import { trackWrite, withMissingDetails } from "~/components/ui/status";
 import { toast } from "~/components/ui/toast";
 import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
-import { tileLook, type TileLook } from "~/features/wall/cameraState";
+import { lookWithEvents, type TileLook } from "~/features/wall/cameraState";
 import { takeSnapshot } from "~/features/wall/useSnapshot";
-import type { AppSettings, CameraView as Camera, Quality, StreamStatus } from "../../../../core/model";
+import { useEvents } from "~/lib/events";
+import { cn } from "~/lib/utils";
+import type { AppSettings, CameraView as Camera, EventView, Quality, StreamStatus } from "../../../../core/model";
 import { CameraSwitcher, stepCamera } from "./CameraSwitcher";
 import { ActionsSection } from "./ActionsSection";
 import { cameraSubtitle } from "./ControlBar";
 import { ControlsSection } from "./ControlsSection";
 import { DetailsSection } from "./DetailsSection";
 import { PtzCrosshair, PtzSection } from "./PtzSection";
+import { STRIP_SPACE, TodayStrip } from "./TodayStrip";
 import { usePtz } from "./usePtz";
 import { VideoPane } from "./VideoPane";
 
@@ -57,8 +64,15 @@ async function write(id: string, params: Record<string, unknown>, failure: strin
   return res.ok;
 }
 
-/** The tile's look, with "Missing connection details" on the chip and subtitle where the picture says it. */
-const viewLook = (camera: Camera, stream: StreamStatus | undefined, now: number): TileLook => withMissingDetails(tileLook(camera, stream, now));
+/** The tile's look with Motion from events, and "Missing connection details" on the chip and subtitle where the picture says it. */
+const viewLook = (camera: Camera, stream: StreamStatus | undefined, events: readonly EventView[], now: number): TileLook =>
+  withMissingDetails(lookWithEvents(camera, stream, events, now));
+
+/** The control bar's height plus the gap above it (VideoPane's BAR_SPACE). */
+const BAR_SPACE = 42;
+
+/** No events yet: one shared empty list, so memos keep. */
+const NO_EVENTS: EventView[] = [];
 
 /** Anything open over the view (a dialog, popover, menu or list) keeps `[` and `]` for itself. */
 const OVERLAY = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
@@ -80,6 +94,7 @@ export function CameraView({ params }: PageProps) {
   const settings = useQuery<AppSettings>("app.settings.get");
   const commands = useCommands();
   const now = useNow(5000);
+  const events = useEvents("elsewhere").data ?? NO_EVENTS;
   const [retrying, setRetrying] = useState(false);
   const [connected, setConnected] = useState<TileLook | null>(null);
   const videoColumn = useRef<HTMLDivElement>(null);
@@ -89,7 +104,7 @@ export function CameraView({ params }: PageProps) {
   const stream = streams.data?.find((s) => s.camera === id);
   const has = (cmd: string) => commands?.some((c) => c.id === cmd) === true;
   const canPan = camera?.capabilities.includes("ptz") === true && has("camera.ptz.move");
-  const ptzLive = camera !== undefined && viewLook(camera, stream, now).state === "live";
+  const ptzLive = camera !== undefined && viewLook(camera, stream, events, now).state === "live";
   const ptz = usePtz({ id: id ?? "", displayName: camera?.displayName ?? "" }, canPan && ptzLive, videoColumn);
 
   const step = useCallback(
@@ -124,11 +139,12 @@ export function CameraView({ params }: PageProps) {
   }
   if (!camera) return <div className="flex-1" />;
 
-  const look = viewLook(camera, stream, now);
+  const look = viewLook(camera, stream, events, now);
   const shown = connected && connected.state === look.state ? connected : look;
   const prev = stepCamera(cameras, camera.id, -1);
   const next = stepCamera(cameras, camera.id, 1);
   const savedQuality = settings.data?.cameras[camera.id]?.quality;
+  const strip = camera.capabilities.includes("events");
 
   const retry = async () => {
     setRetrying(true);
@@ -165,20 +181,37 @@ export function CameraView({ params }: PageProps) {
 
       <div className="flex flex-col gap-5 min-[1100px]:grid min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:grid-rows-[minmax(0,1fr)]">
         <div ref={videoColumn} data-slot="camera-video-column" className="relative min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
-          <VideoPane
-            key={camera.id}
-            camera={camera}
-            stream={stream}
-            look={look}
-            savedQuality={savedQuality}
-            onQuality={(q) => void setQuality(q)}
-            onRetry={() => void retry()}
-            retrying={retrying}
-            onTurnOn={turnOn.run}
-            turnOnTitle={turnOn.title}
-            snapshot={snapshot}
-            onLook={setConnected}
-          />
+          {/* With the strip, the player sizes to the column less the strip (its own size container, no taller than the video needs), and the strip matches the video's width. */}
+          <div className="flex flex-col min-[1100px]:h-full">
+            <div
+              className={cn(strip && "min-[1100px]:h-[min(calc(100%-var(--strip-space)),calc(100cqw*9/16+var(--bar-space)))] min-[1100px]:[container-type:size]")}
+              style={{ "--strip-space": `${STRIP_SPACE}px`, "--bar-space": `${BAR_SPACE}px` } as React.CSSProperties}
+            >
+              <VideoPane
+                key={camera.id}
+                camera={camera}
+                stream={stream}
+                look={look}
+                savedQuality={savedQuality}
+                onQuality={(q) => void setQuality(q)}
+                onRetry={() => void retry()}
+                retrying={retrying}
+                onTurnOn={turnOn.run}
+                turnOnTitle={turnOn.title}
+                snapshot={snapshot}
+                onLook={setConnected}
+              />
+            </div>
+            {strip && (
+              <TodayStrip
+                key={`today-${camera.id}`}
+                camera={camera}
+                now={now}
+                className="mx-auto w-full pt-3 min-[1100px]:h-[var(--strip-space)] min-[1100px]:w-[min(100cqw,calc((100cqh-var(--strip-space)-var(--bar-space))*16/9))]"
+                style={{ "--strip-space": `${STRIP_SPACE}px`, "--bar-space": `${BAR_SPACE}px` } as React.CSSProperties}
+              />
+            )}
+          </div>
           <PtzCrosshair drag={ptz.drag} />
         </div>
 
