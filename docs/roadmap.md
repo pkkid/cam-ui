@@ -788,7 +788,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: The Wyze backend's `events()` from `get_event_list` (cameras in batches inside the limiter, `since` as `begin_time`, types mapped from the captured tags, `hasClip` from `file_list`) and `eventMedia()` (the signed URL looked up per call, https only, size cap, never stored or logged). `events` and `event_clips` are granted only to models the capture shows them for. The fake answers the captured shape and serves invented media.
 - done when: tests against the fake cover the mapping for each captured tag, paging and `since`, a clip and a thumbnail through `eventMedia`, a refused or expired URL, the shapes test passing, and no URL in any result, log or error; endpoints.md marks `get_event_list` checked with the capture date; open question 10 answered as far as the capture shows.
 
-### M5.10 Wyze controls from the capture ☐
+### M5.10 Wyze controls from the capture ✅ (#140)
 - after: M5.1 (and the maintainer's capture commit)
 - docs: wyze-api/captures.md, wyze-api/endpoints.md (property ids), reviews/M4.md (question 1)
 - files: src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, docs/wyze-api/endpoints.md

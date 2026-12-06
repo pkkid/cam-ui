@@ -269,7 +269,8 @@ const ACCESSORY_MODELS = new Set(["HL_CFL2"]);
  * device: `P1` notifications, `P3` power (kept in step with
  * `power_switch`), `P5` online, `P1001` and `P1047` motion detection,
  * `P1048` sound, `P1049` siren (1 on, 2 off), `P1056` the accessory or
- * floodlight (1 on, 2 off). The fake applies `set_property` and
+ * floodlight (1 on, 2 off), and on `HL_CAM4` `P1063` the spotlight (2 on,
+ * 1 off, from the capture). The fake applies `set_property` and
  * `run_action` to its own copy.
  */
 export function properties(d: FakeDevice): FakeProperties {
