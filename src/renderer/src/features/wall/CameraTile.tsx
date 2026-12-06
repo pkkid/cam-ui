@@ -7,8 +7,9 @@
  *   the warning colour for 30s after an event;
  * - top left on hover, the stream badge ("HD · LAN"), unless Settings hides it;
  * - top right on hover and focus, the tools: Mute or unmute, Snapshot and
- *   Spotlight (each only when the camera can, and disabled until their
- *   commands land), then Open.
+ *   Spotlight (each only when the camera can, from `tileActions`; Spotlight
+ *   shows on or off and is disabled with why while the camera is offline or
+ *   off), then Open.
  *
  * The tile streams while its camera is live, it is in view and the window
  * has not been hidden for 30s (`streamWanted`); a stopped tile keeps its
@@ -17,10 +18,10 @@
  * width calls for (`qualityFor`), without saving it.
  *
  * The tile is focusable; Enter or a double-click opens Camera, right-click
- * opens the tile menu, M mutes or unmutes, and dragging it onto another tile swaps them. Hover
+ * opens the tile menu, M mutes or unmutes, S takes a snapshot, and dragging it onto another tile swaps them. Hover
  * never changes the border; focus and a drop target show the ring outside it.
  */
-import { Camera, Lightbulb, Maximize2, Volume2, VolumeX } from "lucide-react";
+import { Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { execute } from "~/app/useCommand";
@@ -28,6 +29,7 @@ import { StatusDot, cameraStatus } from "~/components/ui/status";
 import { VideoChip, VideoChipButton } from "~/components/ui/video-chip";
 import { cn } from "~/lib/utils";
 import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
+import type { TileActions } from "./TileMenu";
 import { CameraVideo } from "./CameraVideo";
 import { streamBadge, type TileLook } from "./cameraState";
 import { TileState } from "./TileState";
@@ -36,8 +38,6 @@ import type { WallSettings } from "./useWallPrefs";
 
 /** The drag payload type: a camera id. */
 export const DRAG_TYPE = "application/x-cam-ui-camera";
-
-const LATER = "comes in a later milestone";
 
 type Props = {
   camera: CameraView;
@@ -64,15 +64,18 @@ type Props = {
   onToggleMute: () => void;
   /** Bumped by Reconnect: starts a fresh connection. */
   epoch: number;
+  /** From `tileActions`. */
+  actions: TileActions;
+  onSnapshot: () => void;
+  onSpotlight: () => void;
 };
 
 /** Waits this long after a resize before switching quality. */
 const QUALITY_SETTLE_MS = 800;
 
 export function CameraTile(props: Props) {
-  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch } = props;
+  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot, onSpotlight } = props;
   const [dropping, setDropping] = useState(false);
-  const can = (c: string) => camera.capabilities.includes(c as CameraView["capabilities"][number]);
 
   const tile = useRef<HTMLDivElement>(null);
   const inView = useInView(tile);
@@ -93,6 +96,9 @@ export function CameraTile(props: Props) {
     } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey && look.picture === "live") {
       e.preventDefault();
       onToggleMute();
+    } else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.metaKey && !e.altKey && actions.snapshot.shown && actions.snapshot.blocked === null) {
+      e.preventDefault();
+      onSnapshot();
     }
   };
   const onDragStart = (e: DragEvent<HTMLDivElement>) => {
@@ -153,14 +159,20 @@ export function CameraTile(props: Props) {
         <VideoChipButton aria-label={muted ? "Unmute" : "Mute"} aria-pressed={!muted} title={muted ? "Unmute (M)" : "Mute (M)"} onClick={onToggleMute} disabled={look.picture !== "live"}>
           {muted ? <VolumeX /> : <Volume2 />}
         </VideoChipButton>
-        {can("snapshot") && (
-          <VideoChipButton aria-label="Snapshot" title={`Snapshot (S), ${LATER}`} disabled>
+        {actions.snapshot.shown && (
+          <VideoChipButton aria-label="Snapshot" title={actions.snapshot.blocked ?? "Snapshot (S)"} onClick={onSnapshot} disabled={actions.snapshot.blocked !== null}>
             <Camera />
           </VideoChipButton>
         )}
-        {can("spotlight") && (
-          <VideoChipButton aria-label="Spotlight" title={`Spotlight, ${LATER}`} disabled>
-            <Lightbulb />
+        {actions.spotlight.shown && (
+          <VideoChipButton
+            aria-label="Spotlight"
+            aria-pressed={actions.spotlight.on}
+            title={actions.spotlight.blocked ?? (actions.spotlight.on ? "Spotlight on" : "Spotlight off")}
+            onClick={onSpotlight}
+            disabled={actions.spotlight.blocked !== null}
+          >
+            {actions.spotlight.on ? <Lightbulb /> : <LightbulbOff />}
           </VideoChipButton>
         )}
         <VideoChipButton aria-label="Open" title="Open (Enter)" onClick={onOpen}>

@@ -179,6 +179,14 @@ export const SHOTS: Record<string, Shot[]> = {
       crop: "0,0,640,360",
     },
   ]),
+  /** M4.9: Driveway's tile menu (Snapshot, Restart camera…), its hover tools (Snapshot, Spotlight) and Restart's confirm, dark. */
+  "tile-tools": [
+    { out: "wall-tile-menu-dark.png", theme: "dark", before: tileMenu("Driveway"), crop: "0,0,1280,800" },
+    { out: "wall-tile-tools-dark.png", theme: "dark", hover: `[data-camera="wyze:02DE00000002"]`, crop: `[data-camera="wyze:02DE00000002"]`, cropPad: 8 },
+    { out: "wall-restart-confirm-dark.png", theme: "dark", before: `${tileMenu("Driveway")}
+      await new Promise((r) => setTimeout(r, 300));
+      [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes("Restart camera")).click();` },
+  ],
   /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
   "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */
@@ -193,6 +201,13 @@ export const SHOTS: Record<string, Shot[]> = {
     palette("dark", "list cameras", "run", true),
   ],
 };
+
+/** Right-clicks a tile (by camera name), opening its tile menu at the tile's centre. */
+function tileMenu(name: string): string {
+  return `const tile = document.querySelector('[data-camera][aria-label^=${JSON.stringify(name)}]');
+    const r = tile.getBoundingClientRect();
+    tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));`;
+}
 
 /** Opens the palette from the topbar search and types `query` into it, as a person would; `enter` then presses Enter. */
 function palette(theme: "light" | "dark", query: string, name: string, enter = false): Shot {
