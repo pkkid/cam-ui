@@ -19,20 +19,20 @@ import { navigate, pathFor } from "~/app/router";
 import type { PageProps } from "~/app/routes";
 import { affectedBy, execute, invalidate, useCommands, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
+import { ConfirmDialog } from "~/components/ui/confirm";
 import { toast } from "~/components/ui/toast";
 import { ACCOUNTS_SECTION, NoAccountWall, needsAccount } from "~/features/shell/NoBrandYet";
 import { TopBarSubtitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
+import { performRun, type RunAsk } from "~/features/palette/search";
 import type { AppSettings, AuthStatus, CameraView, StreamStatus } from "../../../../core/model";
 import { CameraTile } from "./CameraTile";
 import { stateOf, tileLook, wallSubtitle } from "./cameraState";
 import { ALL_GROUPS, currentGroup, type LayoutId, swapWrites } from "./layout";
-import { TileMenu } from "./TileMenu";
+import { restartRequest, TileMenu, tileActions } from "./TileMenu";
 import { takeSnapshot } from "./useSnapshot";
 import { layoutOf, useWallPrefs } from "./useWallPrefs";
 import { WallGrid } from "./WallGrid";
 import { WallTools } from "./WallTools";
-
-const LATER = "comes in a later milestone";
 
 /** The current time, ticking every `ms`, for Motion and "Last seen 2h ago". */
 function useNow(ms: number): number {
@@ -95,6 +95,8 @@ function Wall() {
   const [unmuted, setUnmuted] = useState<string | null>(null);
   // Bumped per camera by Reconnect, so its tile connects afresh.
   const [epochs, setEpochs] = useState<Readonly<Record<string, number>>>({});
+  // The open confirm (Restart camera…) and how to answer it.
+  const [ask, setAsk] = useState<{ ask: RunAsk; answer: (ok: boolean) => void } | null>(null);
   const now = useNow(5000);
   useTopBarUpdated(list.fetchedAt);
   useKioskTopbar();
@@ -147,13 +149,17 @@ function Wall() {
     invalidate(affectedBy("app.cameras.set"));
   };
 
-  const turnOn = (c: CameraView): { run?: () => void; title: string } => {
-    if (!c.capabilities.includes("power")) return { title: "This camera cannot be turned on from Cam UI" };
-    if (!has("camera.on")) return { title: `Turn on ${LATER}` };
-    return { run: () => void write("camera.on", { camera: c.id }, `Could not turn on ${c.displayName}`), title: `Turn on ${c.displayName}` };
+  const turnOn = (c: CameraView) => void write("camera.on", { camera: c.id }, `Could not turn on ${c.displayName}`);
+  const spotlight = (c: CameraView) => void write("camera.spotlight.set", { camera: c.id, on: c.settings.spotlight !== true }, `Could not change the spotlight on ${c.displayName}`);
+  const restart = async (c: CameraView) => {
+    const res = await performRun(restartRequest(c), {
+      execute: (id, params) => execute(id, params),
+      ask: (a) => new Promise<boolean>((resolve) => setAsk({ ask: a, answer: resolve })),
+      notify: toast,
+    });
+    if (res) invalidate(affectedBy("camera.restart"));
   };
-  const snapshotBlocked = has("camera.snapshot") ? null : `Snapshot ${LATER}`;
-  const reconnectBlocked = has("stream.restart") ? null : `Reconnect ${LATER}`;
+  const reconnectBlocked = has("stream.restart") ? null : "Reconnect is not available";
 
   const reconnect = async (c: CameraView) => {
     await write("stream.restart", { camera: c.id }, `Could not reconnect ${c.displayName}`);
@@ -191,7 +197,7 @@ function Wall() {
           renderTile={(i, size) => {
             const c = shown[i] as CameraView;
             const stream = streamById.get(c.id);
-            const on = turnOn(c);
+            const actions = tileActions(c, has);
             const look = tileLook(c, stream, now);
             return (
               <TileMenu
@@ -202,8 +208,9 @@ function Wall() {
                 onHide={() => void hide(c)}
                 onMoveToGroup={(g) => moveToGroup(c, g)}
                 onEditGroups={editGroups}
-                snapshotBlocked={snapshotBlocked}
-                onSnapshot={snapshotBlocked === null ? () => void takeSnapshot(c) : undefined}
+                actions={actions}
+                onSnapshot={() => void takeSnapshot(c)}
+                onRestart={() => void restart(c)}
                 reconnectBlocked={reconnectBlocked}
                 onReconnect={reconnectBlocked === null ? () => void reconnect(c) : undefined}
                 muted={unmuted !== c.id}
@@ -221,20 +228,30 @@ function Wall() {
                   onOpen={() => open(c)}
                   onRetry={() => void retry(c)}
                   retrying={retrying.has(c.id)}
-                  onTurnOn={on.run}
-                  turnOnTitle={on.title}
+                  onTurnOn={actions.turnOn.blocked === null ? () => turnOn(c) : undefined}
+                  turnOnTitle={actions.turnOn.blocked ?? `Turn on ${c.displayName}`}
                   onSwap={(fromId) => void swap(fromId, c.id)}
                   wall={wall}
                   savedQuality={settings.data?.cameras[c.id]?.quality}
                   muted={unmuted !== c.id}
                   onToggleMute={() => toggleMute(c)}
                   epoch={epochs[c.id] ?? 0}
+                  actions={actions}
+                  onSnapshot={() => void takeSnapshot(c)}
+                  onSpotlight={() => spotlight(c)}
                 />
               </TileMenu>
             );
           }}
         />
       )}
+      <ConfirmDialog
+        ask={ask?.ask ?? null}
+        onAnswer={(ok) => {
+          ask?.answer(ok);
+          setAsk(null);
+        }}
+      />
     </div>
   );
 }

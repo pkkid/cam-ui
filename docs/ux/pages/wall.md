@@ -37,9 +37,11 @@ it gets the whole window: no hero, no sections, no 1000px column.
   Until the events commands land, the motion time is the camera's
   `thumbnailAt` (the brand's latest event thumbnail).
 - **Hover tools**, top right, appear on hover and focus (opacity only), as
-  chips on the same translucent surface: Mute or unmute, Snapshot,
-  Spotlight (when the camera has one, shows on or off), Open. Nothing
-  disruptive lives on a tile; the siren and power are on Camera.
+  chips on the same translucent surface: Mute or unmute, Snapshot
+  (`camera.snapshot`, also `S` on a focused tile), Spotlight (when the
+  camera has one: a lit or struck-out bulb for on or off, toggled with
+  `camera.spotlight.set`), Open. Nothing disruptive is one click away on a
+  tile; the siren and power off are on Camera.
 - **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
   `text-2xs` mono, so a slow tile explains itself.
 - **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
@@ -50,7 +52,10 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - Audio is muted on every tile by default. Unmuting one tile mutes the rest
   (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
-  Open, Snapshot, Reconnect, Mute, Hide from wall, Move to group.
+  Open, Snapshot, Reconnect, Mute, Restart camera…, Hide from wall, Move
+  to group. Restart camera… (`camera.restart`, disruptive) asks first in
+  the confirm dialog, titled "Restart Front door?" with the engine's
+  `needs_confirm` message, and shows a progress toast while it runs.
 - States (Connecting, Reconnecting, Offline, Camera off, Not supported) as
   in [../overview.md#camera-states](../overview.md#camera-states). The state
   is `stream.status`'s (polled every 2s) when it reports the camera, else
@@ -62,9 +67,13 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - Settings, Wall applies here: Default layout (until a layout is picked for
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.
-- Tools and menu items whose command is not built yet (Snapshot,
-  Spotlight, Turn on in M2) show disabled with why in their
-  tooltip, never hidden, so the wall's shape does not change when they land.
+- Which tools and items a tile shows is `tileActions` in
+  `features/wall/TileMenu.tsx`: Snapshot, Spotlight and Restart camera…
+  are hidden on a camera without the capability. Spotlight and Restart
+  show disabled with why ("Garage is offline", "Living room is off")
+  while the camera cannot take them; Snapshot stays enabled, since an
+  offline camera falls back to its cloud thumbnail. The Camera off tile's
+  Turn on (`camera.on`) shows disabled with why on a camera without power.
 
 ## Empty states
 
