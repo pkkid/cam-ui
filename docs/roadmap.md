@@ -618,7 +618,7 @@ each add one section), `src/cli/format.ts`,
 - scope: `camera.ptz.move`, `camera.ptz.goto` and `camera.ptz.home` (write, needs `ptz`) through `ctx.streams.ptz`. The Pan and tilt section: a round D-pad with Home that repeats while held, arrow keys and a drag on the video with a faint crosshair, rate limited to the camera's step pace.
 - done when: tests through `engine.execute` on demo for each command (`bad_params`, `not_supported`, `camera_offline`); component tests for the D-pad repeat, keys and drag; `ui:shot` of the section.
 
-### M4.9 Wall tools and tile menu ☐
+### M4.9 Wall tools and tile menu ✅ (#104)
 - issue: [#93](https://github.com/pkkid/cam-ui/issues/93)
 - after: M4.1, M4.4
 - docs: ux/pages/wall.md (tools, tile menu), mockups/01-wall.html
