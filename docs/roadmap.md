@@ -610,7 +610,7 @@ each add one section), `src/cli/format.ts`,
 - scope: The Controls section (switch rows for Motion detection, Notifications, Status light, Flip; Night vision dropdown; Spotlight or Floodlight switch) and the Actions section (Sound siren…, Restart camera…, Turn off camera…, apart from the rest with the Disruptive label), only for capabilities the camera has, through the existing confirm dialog for `needs_confirm`, with optimistic state and rollback on error. Camera off dims Controls with the reason and shows **Turn on camera** in the video box.
 - done when: component tests on demo cover each control, the confirm for each disruptive action and for motion detection and notifications off, a failed write rolling back, hidden controls for a camera without them, and Turn on; `ui:shot` of the panel and of each confirm, light and dark.
 
-### M4.8 Pan and tilt commands and controls ☐
+### M4.8 Pan and tilt commands and controls ✅ (#106)
 - issue: [#92](https://github.com/pkkid/cam-ui/issues/92)
 - after: M4.1, M4.5, M4.6
 - docs: architecture/commands.md (ptz), ux/pages/camera.md (Pan and tilt), mockups/02-camera.html

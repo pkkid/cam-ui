@@ -8,8 +8,10 @@
 
 import { BackendError } from "./errors";
 import type { CameraId, Quality, StreamStatus } from "./model";
+import type { PtzAction } from "./streams/client";
 import type { StreamCamera } from "./streams/protocol";
 
+export type { PtzAction } from "./streams/client";
 export type { StreamCamera } from "./streams/protocol";
 
 export interface StreamServer {
@@ -20,6 +22,12 @@ export interface StreamServer {
   /** Reconnects one camera's stream. */
   restart(camera: CameraId): Promise<void>;
   setQuality(camera: CameraId, quality: Quality): Promise<void>;
+  /**
+   * Pans or tilts a camera over its stream session (`camera.ptz.*`).
+   * Optional: a stream server without it cannot pan, and the commands
+   * answer `not_supported`.
+   */
+  ptz?(camera: CameraId, action: PtzAction): Promise<void>;
   /**
    * The cameras to serve, with their source URLs (secret: they go to the
    * stream server on stdin only). Resent whenever the list changes.

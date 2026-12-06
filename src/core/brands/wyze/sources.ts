@@ -5,6 +5,7 @@
  *
  *   wyze://<ip>?uid=<p2pId>&enr=<enr>&mac=<mac>&model=<model>&dtls=true
  *
+ * `&ptz=true` follows for models with the `ptz` capability.
  * `dtls=true` only when the camera wants DTLS; go2rtc plays DTLS firmware
  * only, so streamd reports the others as unsupported. Secret: only the
  * stream server client uses these. See docs/architecture/stream-server.md.
@@ -15,7 +16,7 @@ import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
 import { DEVICE_INFO_PATH, IOTC_INFO_PATH, isOpaqueId, listCameras, storedConnections, type WyzeConnection } from "./cameras";
 import type { WyzeClient } from "./client";
-import { modelInfo } from "./models";
+import { modelCapabilities, modelInfo } from "./models";
 
 /** How long details asked per camera are trusted before `sources()` asks again. */
 export const IOTC_TTL_MS = 60 * 60 * 1000;
@@ -25,6 +26,8 @@ export function sourceUrl(c: WyzeConnection): string | null {
   if (!c.ip || !c.p2pId || !c.enr || !c.mac || !c.model) return null;
   const q = new URLSearchParams({ uid: c.p2pId, enr: c.enr, mac: c.mac, model: c.model });
   if (c.dtls) q.set("dtls", "true");
+  // The stream server pans only a source that says it can: from the model's capabilities.
+  if (modelCapabilities(c.model).capabilities.includes("ptz")) q.set("ptz", "true");
   return `wyze://${c.ip}?${q.toString()}`;
 }
 

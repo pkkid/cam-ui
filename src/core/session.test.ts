@@ -86,6 +86,7 @@ function fakeServer() {
     connect: async (camera) => (calls.push(`connect ${camera}`), "v=0"),
     restart: async (camera) => void calls.push(`restart ${camera}`),
     setQuality: async (camera, q) => void calls.push(`quality ${camera} ${q}`),
+    ptz: async (camera, action) => void calls.push(`ptz ${camera} ${action.kind}`),
   };
   return { server, lists, errors, calls, reached: () => reached };
 }
@@ -264,7 +265,9 @@ describe("createLiveStreams", () => {
     expect(await live.connect("wyze:A", "v=0")).toBe("v=0");
     await live.restart("wyze:A");
     await live.setQuality("wyze:A", "sd");
-    expect(calls).toEqual(["connect wyze:A", "restart wyze:A", "quality wyze:A sd"]);
+    await expect(live.ptz?.("wyze:WEBRTC", { kind: "ptz_home" })).rejects.toMatchObject({ code: "not_supported" });
+    await live.ptz?.("wyze:A", { kind: "ptz_move", direction: "up", steps: 1 });
+    expect(calls).toEqual(["connect wyze:A", "restart wyze:A", "quality wyze:A sd", "ptz wyze:A ptz_move"]);
   });
 
   it("rewrites sources for dev:fake and never logs one", async () => {
