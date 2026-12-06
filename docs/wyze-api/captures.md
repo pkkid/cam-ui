@@ -25,9 +25,31 @@ no app code.
    reads like a camera, doorbell or floodlight), calls
    `POST /app/v2/device/get_device_Info` and
    `POST /app/v2/device/get_iotc_info`.
+6. For the same camera, asks for its events over the last 24 hours (10 at
+   most, newest first): `POST /app/v4/device/get_event_list` on the
+   app-core host (`app-core.cloud.wyze.com`), signed. If that answers
+   anything but a list, it also tries the unsigned
+   `POST /app/v2/device/get_event_list` on the API host, the call wyze-sdk
+   and wyzeapy make, and keeps both shapes.
+7. For every other camera (up to 40 in all), calls `get_device_Info` once
+   more and keeps only its `property_list` (see `properties.json` below).
 
 Requests are 3 seconds apart, about 20 a minute. Nothing else is called;
-nothing on any camera changes. The password, tokens and keys stay in the
+nothing on any camera changes, and no thumbnail or clip is fetched (the
+event list carries their URLs; the script keeps only their file type).
+
+### The signed request
+
+Written fresh from how public clients (wyzeapy, wyze-sdk) describe the
+Wyze app's signed calls; no AGPL code was read. The body is compact JSON
+with a `nonce`; headers `appid` (`9319141212m2ik`), `appinfo`
+(`wyze_android_2.19.14`), `phoneid`, `access_token`, `requestid` (MD5 of
+the MD5 of the nonce) and `signature2`: HMAC-MD5 over the exact body text,
+keyed with the hex MD5 of the access token followed by the app's public
+signing secret. The body sends the camera's MAC as both `device_id_list`
+and `device_mac_list`, since public clients disagree on the name. Neither
+the path nor the signature has been seen working: the first run's
+`get_event_list.<model>.json` shows whether Wyze accepted it. The password, tokens and keys stay in the
 script's memory and are gone when it exits.
 
 ## What it writes
@@ -50,8 +72,36 @@ One JSON file per response, `{ endpoint, captured, response }`, where
   (lower-case start, no digit pairs) or property ids, and contain no value
   Wyze returned outside an enum field. Any other key (a MAC, id or camera
   name used in a map key) becomes `<key>`.
+- Events: `event_value`, `event_category`, `event_type`, `event_tag`,
+  `tag`, `tag_list`, `type` (a `file_list` entry: image or video),
+  `file_type`, `media_type` and `read_state` as numbers of up to six
+  digits; `content_type` and `mime_type` as a media type (`image/jpeg`).
+  A URL becomes `string:url`, or `string:url:<ext>` when its path ends in a
+  media extension (`jpg`, `mp4`, `m3u8` and a few more), so the media kind
+  survives without the URL. Ids, MACs, names and times become their type.
 - Arrays keep one entry per distinct shape, so twenty cameras of three
   models become about three entries.
+
+### properties.json
+
+One more file, `{ endpoint, captured, cameras }`, where `cameras` maps
+`<model>#<n>` (`HL_CAM4#2`) to `{ "<property id>": value }` for every
+camera. A value is kept only when it is a small number; anything else is
+its type. Cameras of one model are numbered in MAC order, so a camera keeps
+its label between runs (the MAC is never written). Its own check allows
+only labels, property ids, small numbers and type markers.
+
+If a `properties.json` is already there, the run renames it
+`properties.before.json` first, then prints what changed. To compare any
+two files offline:
+
+```sh
+pnpm wyze:capture --diff test/fixtures/wyze/properties.before.json test/fixtures/wyze/properties.json
+```
+
+It prints one line per camera, such as `HL_CAM4#1: P50 2 -> 1` or
+`no change`. `--diff` reads only the two files (no sign-in, no network)
+and refuses a file holding anything but ids and small values.
 
 Redaction runs once every response is in, so a value returned anywhere (a
 camera name) is never kept in a key elsewhere. Before writing, each file is
@@ -113,6 +163,23 @@ gateway error, so Cam UI asks `get_device_Info` when it lacks keys.
 M3.11 reshaped the fake to these files; `test/fake-wyze/shapes.test.ts`
 keeps it there.
 
+## The events and properties capture (M5)
+
+For M5 the maintainer runs the capture twice from `milestone/M5`, with a
+setting toggled between the runs:
+
+1. `pnpm wyze:capture`.
+2. In the Wyze app, change night vision, the status light, flip (rotate
+   the image) and, where a camera has one, the spotlight, noting which
+   camera and model got which change and the old and new setting.
+3. `pnpm wyze:capture` again. It prints the property changes per camera.
+4. Review as above (the `get_event_list` files too), then commit the JSON
+   files, `properties.json` and `properties.before.json` included, on
+   `capture/wyze-events` off `origin/milestone/M5` and open a PR into
+   `milestone/M5`, with the setting changes from step 2 in its description.
+
+M5.9 maps events and M5.10 maps the controls from that commit.
+
 ## Unverified
 
 The second-factor calls (the SMS code request, the TOTP `verification_id`)
@@ -120,4 +187,6 @@ follow public client behaviour and have not been seen live: the first
 capture's account had no second factor. If a later login shape shows a kind
 the script does not know, it saves that shape and stops, and the next
 change adds it. The script records bodies only, so HTTP statuses and
-rate-limit headers are not captured either.
+rate-limit headers are not captured either. The signed app-core event call
+(path, body field names, signature) follows public client descriptions and
+is unverified until the first M5 run.

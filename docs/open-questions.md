@@ -67,6 +67,14 @@ into the docs they affect.
 10. **Events:** what a free account gets from `get_event_list` (count,
     window, clip length), what Cam Plus adds, and whether deleting events
     is available to third-party clients.
+    **To be answered by the M5 capture** (M5.1): `pnpm wyze:capture` now
+    asks for the last 24 hours of events (10 at most) per camera model,
+    signed on the app-core host and, if that is refused, unsigned on the
+    v2 host. It keeps the event type and tag codes, each `file_list`
+    entry's kind and media type, and the field set, so it shows which host
+    and signature work, what types and tags the account's cameras report,
+    and whether clips are listed. It does not show clip length beyond the
+    fields' shape, Cam Plus differences, or deletion (never called).
 11. **Key stability:** does `enr` change after a firmware update, or only on
     reset and re-setup?
     **Not answered by the capture** (one snapshot, values redacted). What

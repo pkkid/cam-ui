@@ -6,8 +6,13 @@
  * Wyze host besides. Every value below is invented.
  */
 import { spawnSync } from "node:child_process";
+import { createHash, createHmac } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -55,7 +60,38 @@ const PLANTED = {
   authKey: "plantedAuthKeyQwErTy123",
   mfaName: "PlantedNurseryCam",
   mapKey: "PlantedKitchen",
+  eventId: "plantedevent9f8e7d6c5b4a",
+  fileId: "plantedfile1a2b3c4d5e6f",
+  eventThumb: "https://planted-media.example.test/thumb/PLNTDTHUMB.jpg?Signature=PLANTEDSIG1&Expires=1764999999",
+  eventClip: "https://planted-media.example.test/clip/PLNTDCLIP.mp4?Signature=PLANTEDSIG2&Expires=1764999999",
+  eventTs: "1764912345678",
+  eventTs2: "1764923456789",
 };
+
+/** The signature the stub expects: written here independently of the script. */
+function expectedSignature(bodyText: string, token: string) {
+  const key = createHash("md5").update(`${token}wyze_app_secret_key_132`).digest("hex");
+  return createHmac("md5", key).update(bodyText).digest("hex");
+}
+
+function event(mac: string, value: string, tags: number[], ts: string) {
+  return {
+    event_id: PLANTED.eventId,
+    device_mac: mac,
+    device_model: "HL_CAM4",
+    nickname: PLANTED.nickname1,
+    event_ts: Number(ts),
+    event_category: 1,
+    event_value: value,
+    event_params: { beginTime: Number(ts), endTime: Number(PLANTED.eventTs2), PlantedKitchen: 1 },
+    tag_list: tags,
+    read_state: 0,
+    file_list: [
+      { file_id: PLANTED.fileId, type: 1, status: 1, url: PLANTED.eventThumb, content_type: "image/jpeg", file_params: { size: 12345 } },
+      { file_id: PLANTED.fileId, type: 2, status: 1, url: PLANTED.eventClip, content_type: "video/mp4", file_params: { size: 1234567 } },
+    ],
+  };
+}
 
 function device(n: 1 | 2 | 3, model: string, type: string) {
   const mac = PLANTED[`mac${n}` as const];
@@ -82,12 +118,30 @@ function device(n: 1 | 2 | 3, model: string, type: string) {
 }
 
 /** An in-memory Wyze: answers only the endpoints the script may call, and records every call. */
-function fakeWyze({ mfa }: { mfa: "none" | "totp" | "sms" }) {
-  const calls: { url: string; body: Record<string, unknown>; headers: Record<string, string> }[] = [];
+function fakeWyze({ mfa, nightVision = "2" }: { mfa: "none" | "totp" | "sms"; nightVision?: string }) {
+  const calls: { url: string; body: Record<string, unknown>; headers: Record<string, string>; raw: string }[] = [];
   let logins = 0;
-  const post = async (url: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
-    calls.push({ url, body, headers });
+  const post = async (url: string, sent: Record<string, unknown> | string, headers: Record<string, string> = {}) => {
+    const raw = typeof sent === "string" ? sent : JSON.stringify(sent);
+    const body = typeof sent === "string" ? (JSON.parse(sent) as Record<string, unknown>) : sent;
+    calls.push({ url, body, headers, raw });
     const u = new URL(url);
+    if (u.pathname === "/app/v4/device/get_event_list") {
+      // The stub checks the signature as Wyze would; WYZEDB3 answers a refusal so the v2 fallback runs.
+      if (headers.signature2 !== expectedSignature(raw, PLANTED.accessToken)) return { code: "1001", msg: PLANTED.msg, data: {} };
+      const mac = (body.device_mac_list as string[])[0];
+      if (mac === PLANTED.mac3) return { code: "2001", msg: PLANTED.msg, data: {} };
+      return {
+        code: "1",
+        msg: "SUCCESS",
+        ts: Number(PLANTED.eventTs2),
+        data: { event_list: [event(mac, "1", [101], PLANTED.eventTs), event(mac, "13", [101, 102], PLANTED.eventTs2), event(mac, "2", [], PLANTED.eventTs)] },
+      };
+    }
+    if (u.pathname === "/app/v2/device/get_event_list") {
+      const mac = (body.device_mac_list as string[])[0];
+      return { code: "1", msg: "SUCCESS", data: { event_list: [event(mac, "10", [104], PLANTED.eventTs)] } };
+    }
     if (u.pathname === "/api/user/login" || u.pathname === "/user/login") {
       logins++;
       if (mfa !== "none" && logins === 1) {
@@ -135,6 +189,7 @@ function fakeWyze({ mfa }: { mfa: "none" | "totp" | "sms" }) {
             { pid: "P3", value: "3", ts: 1764900000000 },
             { pid: "P13", value: "1", ts: 1764900000000 },
             { pid: "P1", value: 2, ts: 1764900000000 },
+            { pid: "P50", value: body.device_mac === PLANTED.mac3 && body.device_model === "HL_CAM4" ? nightVision : "2", ts: 1764900000000 },
             { pid: "P1612", value: PLANTED.propString, ts: 1764900000000 },
             { pid: "P1613", value: PLANTED.ssid, ts: 1764900000000 },
           ],
@@ -167,8 +222,8 @@ function answers() {
   return { ask, asked };
 }
 
-async function run(mfa: "none" | "totp" | "sms") {
-  const wyze = fakeWyze({ mfa });
+async function run(mfa: "none" | "totp" | "sms", nightVision?: string) {
+  const wyze = fakeWyze({ mfa, nightVision });
   const { ask, asked } = answers();
   const files: { name: string; text: string }[] = await cap.capture({ ask, post: wyze.post, wait: async () => {} });
   return { files, calls: wyze.calls, asked, all: files.map((f) => f.text).join("\n") };
@@ -203,13 +258,20 @@ describe("wyze-capture redaction", () => {
       "/app/v2/home_page/get_object_list",
       "/app/v2/device/get_device_Info",
       "/app/v2/device/get_iotc_info",
+      "/app/v4/device/get_event_list",
+      "/app/v2/device/get_event_list",
     ]);
     for (const p of paths) expect(allowed.has(p)).toBe(true);
     expect(paths.filter((p) => p === "/api/user/login")).toHaveLength(1);
     expect(paths.filter((p) => p === "/app/v2/home_page/get_object_list")).toHaveLength(1);
-    // Three camera models (the second HL_CAM4 and the plug are skipped).
+    // Three camera models, then the second HL_CAM4's properties; the plug is skipped.
     const models = calls.filter((c) => c.url.endsWith("get_device_Info")).map((c) => c.body.device_model);
-    expect(models).toEqual(["WYZE_CAKP2JFUS", "HL_CAM4", "WYZEDB3"]);
+    expect(models).toEqual(["WYZE_CAKP2JFUS", "HL_CAM4", "WYZEDB3", "HL_CAM4"]);
+    expect(calls.filter((c) => c.url.endsWith("get_iotc_info"))).toHaveLength(3);
+    // One signed event call per model, on the app-core host; the v2 fallback only where it refused.
+    const v4 = calls.filter((c) => c.url.endsWith("/v4/device/get_event_list"));
+    expect(v4.map((c) => new URL(c.url).hostname)).toEqual(["app-core.cloud.wyze.com", "app-core.cloud.wyze.com", "app-core.cloud.wyze.com"]);
+    expect(calls.filter((c) => c.url.endsWith("/v2/device/get_event_list")).map((c) => c.body.device_mac_list)).toEqual([[PLANTED.mac3]]);
     // Sign-in sends the developer keys; the second-factor calls send only the app key (as wyze-sdk).
     const login = calls.find((c) => c.url.endsWith("/api/user/login"))!;
     expect(login.headers).toMatchObject({ keyid: PLANTED.keyId, apikey: PLANTED.apiKey });
@@ -238,7 +300,7 @@ describe("wyze-capture redaction", () => {
     expect(list.data.device_list[0].product_type).toBe("Camera");
     expect(list.data.device_list[0].mac).toBe("string:hex");
     expect(list.data.device_list[0].device_params.ip).toBe("string:ipv4");
-    expect(list.data.device_list[0].device_params.camera_thumbnails.thumbnails_url).toBe("string:url");
+    expect(list.data.device_list[0].device_params.camera_thumbnails.thumbnails_url).toBe("string:url:jpg");
     expect(list.data.device_sort_list).toEqual({ "<key>": "integer" });
     expect(byName["login.json"].response.mfa_options).not.toContain(PLANTED.mfaName);
     const info = byName["get_device_Info.HL_CAM4.json"].response;
@@ -344,6 +406,125 @@ describe("wyze-capture redaction", () => {
   });
 });
 
+describe("wyze-capture events", () => {
+  it("signs the app-core call as the stub expects and keeps the token out of the body", async () => {
+    const { calls } = await run("none");
+    for (const c of calls.filter((x) => x.url.endsWith("/v4/device/get_event_list"))) {
+      expect(c.headers.signature2).toBe(expectedSignature(c.raw, PLANTED.accessToken));
+      expect(c.headers.appid).toBe("9319141212m2ik");
+      expect(c.headers.access_token).toBe(PLANTED.accessToken);
+      expect(c.headers.requestid).toBe(createHash("md5").update(createHash("md5").update(String(c.body.nonce)).digest("hex")).digest("hex"));
+      expect(c.raw).not.toContain(PLANTED.accessToken);
+      // The last 24 hours, a few events.
+      expect(Number(c.body.end_time) - Number(c.body.begin_time)).toBe(24 * 60 * 60 * 1000);
+      expect(c.body.count).toBe(cap.EVENT_COUNT);
+      expect(cap.EVENT_COUNT).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it("keeps event types, tags and media kinds; drops URLs, ids, names and times", async () => {
+    const { files, all } = await run("none");
+    const byName = Object.fromEntries(files.map((f) => [f.name, JSON.parse(f.text)]));
+    const ev = byName["get_event_list.HL_CAM4.json"].response.data.event_list;
+    expect(ev.map((e: { event_value: string }) => e.event_value)).toEqual(["1", "13", "2"]);
+    expect(ev.map((e: { tag_list: number[] }) => e.tag_list)).toEqual([[101], [101, 102], []]);
+    expect(ev[0].event_category).toBe(1);
+    expect(ev[0].event_id).toBe("string");
+    expect(ev[0].event_ts).toBe("integer");
+    expect(ev[0].event_params).toEqual({ beginTime: "integer", endTime: "integer", "<key>": "integer" });
+    expect(ev[0].file_list).toEqual([
+      { file_id: "string", type: 1, status: "integer", url: "string:url:jpg", content_type: "image/jpeg", file_params: { size: "integer" } },
+      { file_id: "string", type: 2, status: "integer", url: "string:url:mp4", content_type: "video/mp4", file_params: { size: "integer" } },
+    ]);
+    // The refused signed call is kept, and the v2 answer beside it.
+    expect(byName["get_event_list.WYZEDB3.json"].response).toEqual({ code: "2001", msg: "string", data: {} });
+    expect(byName["get_event_list_v2.WYZEDB3.json"].response.data.event_list[0].tag_list).toEqual([104]);
+    expect(byName["get_event_list_v2.HL_CAM4.json"]).toBeUndefined();
+    expectNoPlanted(all);
+    for (const t of [PLANTED.eventTs, PLANTED.eventTs2, "1764999999", "Signature", "Expires", "planted-media"]) expect(all).not.toContain(t);
+  });
+
+  it("does not keep a name or URL in a MIME or tag field", () => {
+    expect(cap.redact({ content_type: PLANTED.nickname1, tag_list: [PLANTED.nickname2, 101, Number(PLANTED.eventTs)], type: PLANTED.eventThumb })).toEqual({
+      content_type: "string",
+      tag_list: ["string", 101, "integer"],
+      type: "string:url:jpg",
+    });
+  });
+});
+
+describe("wyze-capture properties", () => {
+  it("writes every camera's property ids and small values, labelled by model", async () => {
+    const { files } = await run("none");
+    const props = JSON.parse(files.find((f) => f.name === "properties.json")!.text);
+    expect(Object.keys(props.cameras).sort()).toEqual(["HL_CAM4#1", "HL_CAM4#2", "WYZEDB3#1", "WYZE_CAKP2JFUS#1"]);
+    expect(props.cameras["HL_CAM4#1"]).toEqual({ P1: 2, P3: "3", P13: "1", P50: "2", P1612: "string", P1613: "string" });
+    expect(() => cap.checkProperties(props)).not.toThrow();
+  });
+
+  it("names the changed id per camera with --diff (a planted change)", async () => {
+    const a = JSON.parse((await run("none", "2")).files.find((f) => f.name === "properties.json")!.text);
+    const b = JSON.parse((await run("none", "1")).files.find((f) => f.name === "properties.json")!.text);
+    const lines: string[] = cap.diffProperties(a, b);
+    expect(lines).toEqual(["HL_CAM4#1: no change", "HL_CAM4#2: P50 2 -> 1", "WYZEDB3#1: no change", "WYZE_CAKP2JFUS#1: no change"]);
+
+    const dir = mkdtempSync(join(tmpdir(), "cam-ui-M5.1-diff-"));
+    try {
+      writeFileSync(join(dir, "a.json"), JSON.stringify(a));
+      writeFileSync(join(dir, "b.json"), JSON.stringify(b));
+      const ok = spawnSync(process.execPath, [SCRIPT, "--diff", join(dir, "a.json"), join(dir, "b.json")], { encoding: "utf8", timeout: 20_000 });
+      expect(ok.status).toBe(0);
+      expect(ok.stdout).toContain("HL_CAM4#2: P50 2 -> 1");
+      // A file holding anything but ids and small values is refused before anything is printed.
+      writeFileSync(join(dir, "bad.json"), JSON.stringify({ cameras: { "HL_CAM4#1": { P50: PLANTED.nickname1 } } }));
+      const bad = spawnSync(process.execPath, [SCRIPT, "--diff", join(dir, "a.json"), join(dir, "bad.json")], { encoding: "utf8", timeout: 20_000 });
+      expect(bad.status).toBe(1);
+      expect(`${bad.stdout}${bad.stderr}`).not.toContain(PLANTED.nickname1);
+      expect(() => cap.checkProperties({ cameras: { [PLANTED.nickname1]: {} } })).toThrow(/Refusing/);
+      expect(() => cap.checkProperties({ cameras: { "HL_CAM4#1": { nickname: "1" } } })).toThrow(/Refusing/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("wyze-capture against a stub server", () => {
+  it("sends every call over HTTP to the stub and writes no planted value", async () => {
+    const wyze = fakeWyze({ mfa: "sms" });
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", (c) => (raw += c));
+      req.on("end", async () => {
+        const host = String(req.headers["x-stub-host"]);
+        const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)]));
+        const answer = await wyze.post(`https://${host}${req.url}`, raw, headers);
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(answer));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const post = (url: string, body: unknown, headers: Record<string, string> = {}) => {
+        const u = new URL(url);
+        return cap.httpPost(`${origin}${u.pathname}${u.search}`, body, { ...headers, "x-stub-host": u.hostname });
+      };
+      const files: { name: string; text: string }[] = await cap.capture({ ask: answers().ask, post, wait: async () => {} });
+      const names = files.map((f) => f.name);
+      expect(names).toContain("get_event_list.HL_CAM4.json");
+      expect(names).toContain("properties.json");
+      // The signature survived the wire: the stub answered the list, not a refusal.
+      expect(JSON.parse(files.find((f) => f.name === "get_event_list.HL_CAM4.json")!.text).response.code).toBe("1");
+      const all = files.map((f) => f.text).join("\n");
+      expectNoPlanted(all);
+      for (const t of [PLANTED.eventTs, PLANTED.eventTs2, "Signature", "planted-media"]) expect(all).not.toContain(t);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
 describe("wyze-capture refuses to run", () => {
   it("without a TTY", () => {
     const env = { ...process.env };
@@ -401,7 +582,7 @@ describe("wyze-capture against the fake Wyze", () => {
   function toFake(wyze: FakeWyze, account: FakeAccount) {
     return (url: string, body: Record<string, unknown>, headers: Record<string, string> = {}) => {
       const u = new URL(url);
-      expect(["auth-prod.api.wyze.com", "api.wyzecam.com"]).toContain(u.hostname);
+      expect(["auth-prod.api.wyze.com", "api.wyzecam.com", "app-core.cloud.wyze.com"]).toContain(u.hostname);
       if (u.pathname === "/user/login") {
         u.pathname = "/api/user/login";
         headers = { ...headers, keyid: account.keyId, apikey: account.apiKey };
@@ -424,7 +605,9 @@ describe("wyze-capture against the fake Wyze", () => {
         const files: { name: string; text: string }[] = await cap.capture({ ask: async (q: string) => map[q], post: toFake(wyze, account), wait: async () => {} });
         const all = files.map((f) => f.text).join("\n");
         expect(files.map((f) => f.name)).toContain("get_iotc_info.HL_PAN3.json");
-        expect(wyze.count("/app/v2/device/get_device_Info")).toBe(cap.MAX_MODELS);
+        // One per camera: the models' own reads plus every other camera's properties.
+        expect(wyze.count("/app/v2/device/get_device_Info")).toBe(DEVICES.filter((d) => d.product_type === "Camera").length);
+        expect(files.map((f) => f.name)).toContain("properties.json");
 
         const secrets = [account.email, account.password, account.keyId, account.apiKey, account.userId, account.nickname, wyzeHash(account.password), ...wyze.issued, "fake-totp-app"];
         if (account.code) secrets.push(account.code);
