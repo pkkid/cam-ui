@@ -187,6 +187,30 @@ export const SHOTS: Record<string, Shot[]> = {
       await new Promise((r) => setTimeout(r, 300));
       [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes("Restart camera")).click();` },
   ],
+  /** M4.7: the Camera panel's Controls and Actions (Driveway has every control; Living room is off) and each confirm, light and dark. */
+  "camera-controls": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
+    const panel = (out: string, route: string): Shot => ({ out: `camera-panel-${out}-${theme}.png`, route, theme, size: "1280x1300", crop: '[data-slot="camera-panel"]', cropPad: 8 });
+    const confirm = (out: string, click: string): Shot => ({
+      out: `camera-confirm-${out}-${theme}.png`,
+      route: driveway,
+      theme,
+      before: click,
+      crop: '[data-slot="dialog-popup"]',
+      cropPad: 24,
+    });
+    const action = (label: string) => `[...document.querySelectorAll('[data-slot="camera-actions"] button')].find((b) => b.textContent.includes(${JSON.stringify(label)})).click();`;
+    const off = (key: string) => `document.querySelector('[aria-labelledby="control-${key}"]').click();`;
+    return [
+      panel("controls", driveway),
+      panel("off", `#/camera/${encodeURIComponent("wyze:02DE00000006")}`),
+      confirm("motion", off("motionDetection")),
+      confirm("notifications", off("notifications")),
+      confirm("siren", action("Sound siren")),
+      confirm("restart", action("Restart camera")),
+      confirm("off", action("Turn off camera")),
+    ];
+  }),
   /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
   "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */

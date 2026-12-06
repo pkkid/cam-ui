@@ -28,7 +28,9 @@ import { tileLook, type TileLook } from "~/features/wall/cameraState";
 import { takeSnapshot } from "~/features/wall/useSnapshot";
 import type { AppSettings, CameraView as Camera, Quality, StreamStatus } from "../../../../core/model";
 import { CameraSwitcher, stepCamera } from "./CameraSwitcher";
+import { ActionsSection } from "./ActionsSection";
 import { cameraSubtitle } from "./ControlBar";
+import { ControlsSection } from "./ControlsSection";
 import { DetailsSection } from "./DetailsSection";
 import { VideoPane } from "./VideoPane";
 
@@ -176,10 +178,10 @@ export function CameraView({ params }: PageProps) {
         </div>
 
         <aside data-slot="camera-panel" aria-label="Camera panel" className="flex min-w-0 flex-col gap-6 pb-6 min-[1100px]:overflow-y-auto min-[1100px]:pe-0.5">
-          {/* M4.7: <ControlsSection />, dimmed while the camera is off. */}
+          <ControlsSection key={`controls-${camera.id}`} camera={camera} />
           {/* M4.8: <PtzSection /> for cameras with `ptz`. */}
           <DetailsSection camera={camera} stream={stream} />
-          {/* M4.7: <ActionsSection /> last, apart from the rest. */}
+          <ActionsSection key={`actions-${camera.id}`} camera={camera} />
         </aside>
       </div>
     </div>
