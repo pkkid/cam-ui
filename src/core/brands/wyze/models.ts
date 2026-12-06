@@ -64,9 +64,9 @@ export function isCameraDevice(productType: unknown, model: unknown): boolean {
   return productType === "Camera" || (typeof model === "string" && model in WYZE_MODELS);
 }
 
-/** Capabilities and paths for a model. Unsupported models get none. */
+/** Capabilities and paths for a model. Unsupported models get only `snapshot`: the cloud thumbnail needs no stream. */
 export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
   const info = modelInfo(model);
-  if (!info.path) return { capabilities: [], path: { preferred: null, override: null, offered: [] } };
+  if (!info.path) return { capabilities: ["snapshot"], path: { preferred: null, override: null, offered: [] } };
   return { capabilities: [...SUPPORTED_CAPABILITIES], path: { preferred: info.path, override: null, offered: [info.path] } };
 }

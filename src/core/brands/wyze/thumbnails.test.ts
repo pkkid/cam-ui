@@ -79,6 +79,14 @@ describe("Wyze thumbnails", () => {
     expect(typeof backend.thumbnail).toBe("function");
   });
 
+  it("gives a model it cannot stream its cloud thumbnail too", async () => {
+    const unsupported = DEVICES.find((d) => EXPECTATIONS.find((e) => e.mac === d.mac && e.camera && !e.supported) && PLAIN.devices.includes(d.mac)) as FakeDevice;
+    const { backend } = await signedIn();
+    const cam = (await backend.cameras()).find((c) => c.id === cameraId(unsupported.mac));
+    expect(cam?.capabilities).toEqual(["snapshot"]);
+    expect((await backend.thumbnail?.(cameraId(unsupported.mac)))?.mimeType).toBe("image/jpeg");
+  });
+
   it("answers null for a camera with no thumbnail, an http URL or an unknown camera, without fetching", async () => {
     const devices = DEVICES.map((d) => structuredClone(d)) as FakeDevice[];
     const a = devices.find((d) => d.mac === first.mac) as FakeDevice;

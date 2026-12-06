@@ -86,7 +86,7 @@ describe("Wyze cameras", () => {
         expect(cam?.capabilities).toEqual(["quality", "stream_path", "snapshot"]);
         expect(cam?.path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
       } else {
-        expect(cam?.capabilities).toEqual([]);
+        expect(cam?.capabilities).toEqual(["snapshot"]);
         expect(cam?.path.preferred).toBeNull();
       }
     }
