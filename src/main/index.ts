@@ -44,11 +44,11 @@ import { createBrandBackends } from "../core/brands";
 import { createDemoBackend } from "../core/demo";
 import { accessControl } from "../core/access";
 import { auditHook, fileAudit } from "../core/audit";
-import { createEngine, type Engine, type ExecutedRecord } from "../core/engine";
+import { createEngine, type ExecutedRecord } from "../core/engine";
 import { fileSettings } from "../core/settings";
 import type { HostActions, Surface } from "../core/spec";
 import type { StreamServer } from "../core/streams";
-import { type CliHost, cliMain, nodeHost } from "../cli";
+import { type CliHost, cliMain, type HostEngine, nodeHost } from "../cli";
 import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
@@ -174,13 +174,14 @@ const windowFrames = windowLive(() => mainWindow?.webContents ?? null);
  * The engine for any surface. Demo never opens the SecretStore. Every surface
  * shares settings.json in the config dir. Only the window gets host actions.
  */
-function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
+function buildEngine(mode: EngineMode, surface: Surface, dir: string): HostEngine {
   let backends: Backend[];
   let streams: StreamServer | undefined;
   let afterExecute: ((id: string) => void) | undefined;
   const settings = fileSettings(configPaths(dir).settings);
   const limited = mode === "live" && surface !== "ui";
   const audit = limited ? auditHook(fileAudit(configPaths(dir).audit)) : null;
+  const access = limited ? accessControl(settings, surface) : null;
   if (mode === "demo") {
     // One demo world for the backend and the stream server, so writes show in stream status.
     const demo = createDemoBackend();
@@ -198,7 +199,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
     backends,
     ...(streams ? { streams } : {}),
     // Live CLI and MCP runs: the access levels and switches (Allow camera images) and the audit log (security.md).
-    ...(limited ? { authorize: accessControl(settings, surface).authorize } : {}),
+    ...(access ? { authorize: access.authorize } : {}),
     ...(afterExecute || audit
       ? {
           onExecuted: async (record: ExecutedRecord) => {
@@ -224,7 +225,8 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): Engine {
   });
   // A session that ended on its own (an expired refresh token) resends the list too.
   if (afterExecute) engine.onEvent((event) => event.type === "session.changed" && afterExecute("auth.logout"));
-  return engine;
+  // The grant goes with the engine, so `cam-ui mcp` lists tools by the level and switches it enforces.
+  return access ? { engine, grant: access.grant } : { engine };
 }
 
 /**
@@ -360,7 +362,7 @@ if (isCli) {
   if (isHeadless) app.dock?.hide();
   void app.whenReady().then(() => {
     lockDownSession();
-    const engine = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
+    const { engine } = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
     registerIpc(ipcMain, {
       engine,
       isAppUrl,
