@@ -10,14 +10,17 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../package.json";
 import { accessControl } from "../core/access";
 import { createDemoBackend } from "../core/demo";
-import { createEngine } from "../core/engine";
+import { createEngine, memorySettings } from "../core/engine";
 import type { AppSettings } from "../core/model";
 import { fileSettings } from "../core/settings";
 import { type CliHost, nodeHost, runCli } from "./index";
+import { createMcpServer } from "./mcp";
 
 type ListedTool = { name: string; annotations?: { readOnlyHint?: boolean } };
 
@@ -122,5 +125,58 @@ describe("cam-ui mcp on a live host", () => {
     expect(names(run.tools)).toContain("camera_snapshot");
     expect(names(run.tools)).toEqual(names(demo.tools).filter((n) => !n.startsWith("demo_")));
     expect(run.stderr).toMatch(/serving \d+ tools on stdio\n$/);
+  });
+});
+
+describe("event.get over MCP", () => {
+  const CLIPS = join(import.meta.dirname, "..", "..", "test", "fixtures", "demo");
+
+  /** Calls event.get through a connected client on a limited mcp engine, with Allow camera images on or off. */
+  async function eventGet(allowImages: boolean) {
+    const settings = memorySettings({ mcpAccess: "full", allowImages });
+    const access = accessControl(settings, "mcp");
+    const engine = createEngine({
+      backends: [createDemoBackend({ clipsDir: CLIPS })],
+      settings,
+      surface: "mcp",
+      authorize: access.authorize,
+      host: { version, demo: false },
+    });
+    const server = createMcpServer(engine, { grant: access.grant, watchMs: 0 });
+    const client = new Client({ name: "test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const listed = await client.callTool({ name: "event_list", arguments: { limit: 1 } });
+      const first = (listed.structuredContent as { result: { id: string }[] }).result[0];
+      return await client.callTool({ name: "event_get", arguments: { event: first?.id } });
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+
+  it("answers the thumbnail as an image block, with no base64 in text or structured content", async () => {
+    const res = await eventGet(true);
+    const content = res.content as { type: string; data?: string; mimeType?: string; text?: string }[];
+    expect(content.map((c) => c.type)).toEqual(["image", "text"]);
+    const [image, text] = content;
+    expect(image?.mimeType).toBe("image/png");
+    expect(Buffer.from(image?.data ?? "", "base64").subarray(1, 4).toString()).toBe("PNG");
+    const meta = JSON.parse(text?.text ?? "{}") as Record<string, unknown>;
+    expect(meta).not.toHaveProperty("data");
+    expect(meta).not.toHaveProperty("mimeType");
+    expect(meta).toMatchObject({ thumbnail: expect.stringMatching(/^cam-media:\/\/event\//) });
+    expect(res.structuredContent).toBeUndefined();
+    // The bytes appear once in the whole reply: in the image block.
+    expect(JSON.stringify(res).split(image?.data ?? "-").length).toBe(2);
+  });
+
+  it("answers no picture while Allow camera images is off", async () => {
+    const res = await eventGet(false);
+    const content = res.content as { type: string; text?: string }[];
+    expect(content.map((c) => c.type)).toEqual(["text"]);
+    expect(res.structuredContent).not.toHaveProperty("data");
+    expect(JSON.parse(content[0]?.text ?? "{}")).not.toHaveProperty("data");
   });
 });

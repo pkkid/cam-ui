@@ -9,7 +9,7 @@ import { hashPassword, WyzeClient } from "../brands/wyze/client";
 import { createDemoBackend, DEMO_IDS } from "../demo";
 import { RESTART_MS, SIREN_MS } from "../demo/backend";
 import { createEngine, memorySettings } from "../engine";
-import type { CameraChange, CameraView } from "../model";
+import type { CameraChange, CameraView, EventView } from "../model";
 import { cameraParam, defineCommand } from "../spec";
 import { allCommands } from "../registry";
 import { byWallOrder, type ImportResult } from "./camera";
@@ -530,6 +530,15 @@ describe("camera controls", () => {
     await runOk("camera.siren.start", { camera: "Driveway", confirm: true }, w.engine);
     await runOk("camera.off", { camera: "Driveway", confirm: true }, w.engine);
     expect(w.backend.extras(DEMO_IDS.driveway).siren).toBe(false);
+  });
+
+  it("shows a rename on the next event.list, not after the events cache expires", async () => {
+    const engine = demoEngine();
+    const names = async () =>
+      new Set((await runOk<EventView[]>("event.list", {}, engine)).filter((e) => e.camera === DEMO_IDS.backyard).map((e) => e.name));
+    expect(await names()).toEqual(new Set(["Backyard"]));
+    await runOk("camera.rename", { camera: "Backyard", name: "Yard" }, engine);
+    expect(await names()).toEqual(new Set(["Yard"]));
   });
 
   it("keeps a local name over the brand's after a rename", async () => {

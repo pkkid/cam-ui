@@ -264,7 +264,8 @@ export const commands: AnyCommand[] = [
     params: z.object({ camera: cameraParam, name: z.string().trim().min(1).max(NAME_MAX).describe(`The new name, 1 to ${NAME_MAX} characters.`) }),
     effect: "write",
     needs: "rename",
-    invalidates: ["cameras"],
+    // The name shows in event.list too.
+    invalidates: ["cameras", "events"],
     run: async (ctx, p): Promise<CameraChange> => {
       const camera = await target(ctx, p.camera);
       const before = await nameOf(ctx, camera);

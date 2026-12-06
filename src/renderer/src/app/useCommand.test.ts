@@ -83,7 +83,7 @@ describe("affectedBy", () => {
   });
 
   it("refreshes the camera list after a local app change (names, groups, order)", () => {
-    expect(affectedBy("app.cameras.set")).toEqual(["app.", "camera."]);
+    expect(affectedBy("app.cameras.set")).toEqual(["app.", "camera.", "event."]);
     expect(affectedBy("stream.quality.set")).toEqual(["stream.", "camera."]);
   });
 

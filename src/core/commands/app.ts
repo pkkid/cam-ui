@@ -82,7 +82,8 @@ export const commands: AnyCommand[] = [
     }),
     effect: "write",
     scope: "app",
-    invalidates: ["cameras", "settings"],
+    // A local name shows in event.list too.
+    invalidates: ["cameras", "settings", "events"],
     run: async (ctx, p): Promise<CameraView> => {
       if (p.hidden === undefined && p.group === undefined && p.order === undefined && p.name === undefined) {
         throw new CommandError("bad_params", "Give hidden, group, order or name.");
