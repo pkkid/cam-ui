@@ -13,8 +13,9 @@
  *   pictures only through `event.get` and `event.clip.save` behind Allow
  *   camera images.
  * - A small in-memory LRU per backend, by event and kind, with a byte cap,
- *   so a `<video>` seeking with range requests fetches a clip once. Nothing
- *   is ever written to disk.
+ *   so a `<video>` seeking with range requests fetches a clip once, and
+ *   requests that arrive together share one fetch. Nothing is ever written
+ *   to disk.
  */
 
 import { z } from "zod";
@@ -30,12 +31,16 @@ export type MediaKind = EventMediaKind;
 
 /** Longest event id a ref may carry. */
 export const MAX_EVENT_ID = 256;
-/** Bytes of media the LRU keeps per backend. */
-export const MEDIA_CACHE_BYTES = 64 * 1024 * 1024;
+/** Bytes of media the LRU keeps per backend: a few clips, not an archive. */
+export const MEDIA_CACHE_BYTES = 128 * 1024 * 1024;
 /** How long the LRU keeps an item: long enough for a clip's range requests, short enough that a gone event soon answers 404. */
 export const MEDIA_TTL_MS = 10 * 60 * 1000;
-/** Media larger than this is served but never kept. */
-export const MEDIA_ITEM_BYTES = 16 * 1024 * 1024;
+/**
+ * Media larger than this is served but never kept. As large as the largest
+ * clip a brand fetches (Wyze: 64 MB), so every clip a brand serves is kept
+ * and a `<video>`'s range requests and seeks never fetch it again.
+ */
+export const MEDIA_ITEM_BYTES = 64 * 1024 * 1024;
 
 /**
  * The event and kind a `cam-media://` URL names (event.ts `parseEventMediaRef`,

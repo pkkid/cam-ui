@@ -22,7 +22,8 @@ import type * as M from "../../model";
 import { createWyzeBackend, type WyzeBackendDeps } from "./backend";
 import { cameraId } from "./cameras";
 import { hashPassword, type RequestLogEntry, WyzeClient } from "./client";
-import { DEFAULT_LIMIT, EVENT_BATCH, EVENT_PAGE, eventDuration, eventHasClip, eventType, MAX_MEDIA_BYTES, TAG_TYPES, VALUE_TYPES } from "./events";
+import { MEDIA_ITEM_BYTES } from "../../media";
+import { DEFAULT_LIMIT, EVENT_BATCH, EVENT_PAGE, LOOKUP_WINDOW_MS, eventDuration, eventHasClip, eventType, MAX_MEDIA_BYTES, TAG_TYPES, VALUE_TYPES } from "./events";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const clock = () => NOW;
@@ -352,5 +353,66 @@ describe("Wyze events through engine.execute", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Wyze event lookups by id", () => {
+  /** get_event_list requests from `from` on: the MACs and time range each asked for. */
+  const listRequests = (fake: FakeWyze, from: number) =>
+    fake.requests
+      .filter((r) => r.path === PATHS.eventList)
+      .slice(from)
+      .map((r) => r.body as { device_mac_list: string[]; device_id_list: string[]; begin_time: number; end_time: number });
+
+  it("event.get and event.clip.save read only the camera the id names, in a narrow window", async () => {
+    const { backend, fake, id } = await signedIn();
+    const dir = await mkdtemp(path.join(tmpdir(), "cam-ui-M5.9-fix-"));
+    try {
+      for (const surface of ["ui", "cli"] as const) {
+        const engine = createEngine({ backends: [backend], settings: memorySettings({ snapshotDir: dir, allowImages: true }), surface, clock });
+        const listed = await engine.execute<M.EventView[]>("event.list", {});
+        if (!listed.ok) throw new Error(listed.error.message);
+        const pet = listed.result.find((e) => e.camera === id(HALLWAY) && e.type === "pet");
+        if (!pet) throw new Error("no pet event");
+        const ts = Date.parse(pet.at);
+
+        const beforeGet = fake.count(PATHS.eventList);
+        const got = await engine.execute<M.EventDetail>("event.get", { event: pet.id });
+        expect(got.ok && got.result.id).toBe(pet.id);
+        // The window gets refs: one lookup. The CLI with Allow camera images also reads the thumbnail: one more.
+        const getReqs = listRequests(fake, beforeGet);
+        expect(getReqs.length).toBe(surface === "ui" ? 1 : 2);
+
+        const beforeSave = fake.count(PATHS.eventList);
+        const saved = await engine.execute<M.SavedClip>("event.clip.save", { event: pet.id });
+        expect(saved.ok).toBe(true);
+        const saveReqs = listRequests(fake, beforeSave);
+        // The lookup, then the clip's own read for its fresh URL.
+        expect(saveReqs.length).toBe(2);
+
+        for (const body of [...getReqs, ...saveReqs]) {
+          expect(body.device_mac_list).toEqual([HALLWAY]);
+          expect(body.device_id_list).toEqual([HALLWAY]);
+          expect([body.begin_time, body.end_time]).toEqual([ts - LOOKUP_WINDOW_MS, ts + LOOKUP_WINDOW_MS]);
+        }
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("answers no event for a malformed id, an unknown camera or a gone event, with at most one request", async () => {
+    const { backend, fake, id } = await signedIn();
+    const before = fake.count(PATHS.eventList);
+    expect(await backend.event?.("not-an-id")).toBeNull();
+    expect(await backend.event?.(`${id(HALLWAY)}~1~fe00000000`)).toBeNull();
+    expect(fake.count(PATHS.eventList) - before).toBe(1);
+    const engine = createEngine({ backends: [backend], settings: memorySettings({}), surface: "ui", clock });
+    const res = await engine.execute("event.get", { event: `${id(HALLWAY)}~1~fe00000000` });
+    expect(!res.ok && res.error.code).toBe("bad_params");
+  });
+
+  it("keeps any clip Wyze serves in core's media cache, so range requests never fetch it again", () => {
+    expect(MEDIA_ITEM_BYTES).toBeGreaterThanOrEqual(MAX_MEDIA_BYTES.clip);
   });
 });

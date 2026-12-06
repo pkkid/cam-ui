@@ -100,10 +100,14 @@ never as a brand's URL (`src/main/media.ts`, `src/core/media.ts`):
   contents is not an app URL, and any top-level or frame navigation to it.
   The window lockdown above still blocks every other origin, and the
   page's CSP allows `cam-media:` only for `img-src` and `media-src`.
-- Core keeps the bytes in a small in-memory LRU per backend (64 MB total,
-  items over 16 MB served but not kept, each for at most 10 minutes so an
-  event the brand no longer has soon answers 404), dropped on any sign-in or
-  sign-out and on a demo reset. Nothing is written to disk or temp.
+- Core keeps the bytes in a small in-memory LRU per backend (128 MB total,
+  items over 64 MB, the largest clip Wyze fetches, served but not kept,
+  each for at most 10 minutes so an event the brand no longer has soon
+  answers 404), dropped on any sign-in or sign-out and on a demo reset.
+  Requests for the same media that arrive together share one fetch, so a
+  `<video>`'s range requests and seeks fetch a clip once. Only bytes are
+  kept: a brand's signed URL is looked up again for each fetch and dropped
+  when it answers. Nothing is written to disk or temp.
 
 ## Confirmation
 
