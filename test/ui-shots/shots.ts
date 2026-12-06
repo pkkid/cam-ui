@@ -263,6 +263,12 @@ export const SHOTS: Record<string, Shot[]> = {
       crop: '[data-slot="camera-video-column"]',
     },
   ]),
+  /** M5.12: the topbar at 1000px on the wall and on Camera, and the Backyard tile's Floodlight tool. */
+  "m4-carryovers": [
+    { ...topbar("dark", "#/", "wall-1000"), size: "1000x700", wait: 2000 },
+    { ...topbar("dark", `#/camera/${encodeURIComponent("wyze:02DE00000003")}`, "camera-1000"), size: "1000x700", wait: 2000 },
+    { out: "wall-tile-floodlight-dark.png", theme: "dark", wait: 2000, hover: `[data-camera="wyze:02DE00000003"]`, crop: `[data-camera="wyze:02DE00000003"]`, cropPad: 8 },
+  ],
   /** M3.9: the wall with no camera account (demo signed_out), light and dark. */
   "no-account": (["dark", "light"] as const).map((theme): Shot => ({ out: `wall-no-account-${theme}.png`, theme, scenario: "signed_out" })),
   /** M1.9: the command palette, opened from the topbar search, with a query typed (06-command-palette). */

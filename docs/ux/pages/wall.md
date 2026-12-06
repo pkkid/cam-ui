@@ -38,9 +38,10 @@ it gets the whole window: no hero, no sections, no 1000px column.
   `thumbnailAt` (the brand's latest event thumbnail).
 - **Hover tools**, top right, appear on hover and focus (opacity only), as
   chips on the same translucent surface: Mute or unmute, Snapshot
-  (`camera.snapshot`, also `S` on a focused tile), Spotlight (when the
-  camera has one: a lit or struck-out bulb for on or off, toggled with
-  `camera.spotlight.set`), Open. Nothing disruptive is one click away on a
+  (`camera.snapshot`, also `S` on a focused tile), the light (Spotlight
+  when the camera has one, else Floodlight: a lit or struck-out bulb for
+  on or off, toggled with `camera.spotlight.set` or
+  `camera.floodlight.set`), Open. Nothing disruptive is one click away on a
   tile; the siren and power off are on Camera.
 - **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
   `text-2xs` mono, so a slow tile explains itself.
@@ -68,8 +69,9 @@ it gets the whole window: no hero, no sections, no 1000px column.
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.
 - Which tools and items a tile shows is `tileActions` in
-  `features/wall/TileMenu.tsx`: Snapshot, Spotlight and Restart camera…
-  are hidden on a camera without the capability. Spotlight and Restart
+  `features/wall/TileMenu.tsx`: Snapshot, the light (Spotlight or
+  Floodlight) and Restart camera… are hidden on a camera without the
+  capability. The light and Restart
   show disabled with why ("Garage is offline", "Living room is off")
   while the camera cannot take them; Snapshot stays enabled, since an
   offline camera falls back to its cloud thumbnail. The Camera off tile's

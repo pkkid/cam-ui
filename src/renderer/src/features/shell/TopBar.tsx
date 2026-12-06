@@ -7,8 +7,9 @@
  * controls their place on the right (WindowControls).
  *
  * Left: app icon and wordmark (to the wall), the Demo badge, Back and
- * Forward, the crumbs and subtitle, then the view tools. Right: search (the
- * command palette), Events, Refresh, the light and dark flip, Settings.
+ * Forward, the crumbs and subtitle, then the view tools. Right: "Waiting for
+ * Wyze…" while a write is held up (`trackWrite`), search (the command
+ * palette), Events, Refresh, the light and dark flip, Settings.
  *
  * Views fill the slots with <TopBarTitle>, <TopBarSubtitle> and
  * <TopBarTools>, which portal into the bar, and report how fresh their data
@@ -27,6 +28,7 @@ import { refreshAll, useRefresh, useUpdating } from "~/app/useCommand";
 import { AppIcon, AppWordmark } from "~/components/cam/AppIcon";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Status, useWaiting, WAITING_LABEL } from "~/components/ui/status";
 import { isMac, runShortcut, useBinding, useShortcut, useShortcutText, withKeys } from "~/lib/shortcuts";
 import { toggleAppearance, useResolvedAppearance } from "~/lib/themes";
 import { cn } from "~/lib/utils";
@@ -106,6 +108,7 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
       <div ref={refs.tools} className="no-drag ms-2 flex shrink-0 items-center gap-1.5 empty:hidden" />
 
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        <WaitingHint />
         <SearchButton />
         <Link to={pathFor("events")} title={eventsTitle} aria-label="Events" className={iconButton}>
           <Bell />
@@ -120,6 +123,16 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
       </div>
       <WindowControls />
     </header>
+  );
+}
+
+/** "Waiting for Wyze…" while a change has not answered for a few seconds (`trackWrite`). */
+function WaitingHint() {
+  if (!useWaiting()) return null;
+  return (
+    <Status tone="warning" role="status" className="me-2" title="Wyze answers about 30 requests a minute; the change goes through when it can">
+      {WAITING_LABEL}
+    </Status>
   );
 }
 
@@ -144,7 +157,11 @@ function HistoryButton({ direction }: { direction: HistoryDirection }) {
   );
 }
 
-/** "Search or run a command" with the palette's keys: opens the command palette (its `palette.open` handler). */
+/**
+ * "Search or run a command" with the palette's keys: opens the command
+ * palette (its `palette.open` handler). Below 1100px it is the icon alone,
+ * so the crumbs keep their room.
+ */
 function SearchButton() {
   const mac = isMac();
   const keys = comboKeys(useBinding("palette.open"), mac).join(mac ? "" : " ");
@@ -153,12 +170,13 @@ function SearchButton() {
       type="button"
       onClick={() => runShortcut("palette.open")}
       aria-label="Search or run a command"
+      title={withKeys("Search or run a command", keys)}
       // 15px on top of the 4px gap, about 26px to the Events glyph, as Mesh UI's search.
-      className="no-drag me-[15px] flex h-7 w-[250px] cursor-pointer items-center gap-2 rounded-[var(--control-radius)] border bg-card ps-2.5 pe-1.5 text-[12.5px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5"
+      className="no-drag me-[15px] flex h-7 w-[250px] cursor-pointer items-center gap-2 rounded-[var(--control-radius)] border bg-card ps-2.5 pe-1.5 text-[12.5px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-[1099px]:me-1 max-[1099px]:w-7 max-[1099px]:justify-center max-[1099px]:px-0 [&_svg]:size-3.5"
     >
       <Search />
-      <span className="truncate">Search or run a command</span>
-      {keys && <kbd className="ms-auto inline-flex h-[18px] min-w-5 items-center justify-center rounded-[5px] border border-input px-1.5 font-kbd text-[10.5px] leading-none">{keys}</kbd>}
+      <span className="truncate max-[1099px]:hidden">Search or run a command</span>
+      {keys && <kbd className="ms-auto inline-flex h-[18px] min-w-5 items-center justify-center rounded-[5px] border border-input px-1.5 font-kbd text-[10.5px] leading-none max-[1099px]:hidden">{keys}</kbd>}
     </button>
   );
 }

@@ -1,14 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { demoEngine, runOk } from "../../../../core/commands/testkit";
 import { DEMO_IDS } from "../../../../core/demo";
-import type { CameraView } from "../../../../core/model";
+import { cameraStatus, isWaiting, trackWrite, WAITING_AFTER_MS, WAITING_LABEL, withMissingDetails } from "~/components/ui/status";
+import type { CameraView, StreamStatus } from "../../../../core/model";
 import { allCommands } from "../../../../core/registry";
 import { type Notify, performRun, type RunAsk } from "../palette/search";
-import { restartRequest, tileActions } from "./TileMenu";
+import { MISSING_DETAILS, tileLook } from "./cameraState";
+import { lightWrite, restartRequest, tileActions } from "./TileMenu";
 
 const every = (id: string) => allCommands().some((c) => c.id === id);
 const none = () => false;
@@ -31,7 +33,7 @@ describe("tileActions on the demo cameras", () => {
     const { by } = await cameras();
     const a = tileActions(by(DEMO_IDS.driveway), every);
     expect(a.snapshot).toEqual({ shown: true, blocked: null });
-    expect(a.spotlight).toEqual({ shown: true, blocked: null, on: false });
+    expect(a.light).toEqual({ shown: true, blocked: null, kind: "spotlight", label: "Spotlight", on: false });
     expect(a.restart).toEqual({ shown: true, blocked: null });
     expect(a.turnOn).toEqual({ shown: true, blocked: null });
   });
@@ -39,11 +41,11 @@ describe("tileActions on the demo cameras", () => {
   it("hides each one on a camera without the capability", async () => {
     const { by } = await cameras();
     const shed = tileActions(by(DEMO_IDS.shed), every);
-    for (const item of [shed.snapshot, shed.spotlight, shed.restart]) expect(item.shown).toBe(false);
+    for (const item of [shed.snapshot, shed.light, shed.restart]) expect(item.shown).toBe(false);
     // Camera off always shows Turn on; without power it is disabled with why.
     expect(shed.turnOn).toEqual({ shown: false, blocked: "Shed cannot be turned on from Cam UI" });
-    // Front door has no spotlight.
-    expect(tileActions(by(DEMO_IDS.frontDoor), every).spotlight.shown).toBe(false);
+    // Front door has neither light.
+    expect(tileActions(by(DEMO_IDS.frontDoor), every).light.shown).toBe(false);
   });
 
   it("disables Spotlight and Restart while the camera is offline or off, but not Snapshot (cloud thumbnail)", async () => {
@@ -62,7 +64,7 @@ describe("tileActions on the demo cameras", () => {
     const { by } = await cameras();
     const a = tileActions(by(DEMO_IDS.driveway), none);
     expect(a.snapshot).toEqual({ shown: true, blocked: "Snapshot is not available" });
-    expect(a.spotlight.blocked).toBe("Spotlight is not available");
+    expect(a.light.blocked).toBe("Spotlight is not available");
     expect(a.restart.blocked).toBe("Restart is not available");
     expect(a.turnOn.blocked).toBe("Turn on is not available");
   });
@@ -72,7 +74,22 @@ describe("tileActions on the demo cameras", () => {
     await runOk("camera.spotlight.set", { camera: DEMO_IDS.driveway, on: true }, engine);
     const { by: after } = await cameras(engine);
     expect(by(DEMO_IDS.driveway).settings.spotlight).toBe(false);
-    expect(tileActions(after(DEMO_IDS.driveway), every).spotlight.on).toBe(true);
+    expect(tileActions(after(DEMO_IDS.driveway), every).light.on).toBe(true);
+  });
+
+  it("offers Floodlight on a floodlight camera, and hides it where the camera has no floodlight", async () => {
+    const { by } = await cameras();
+    const backyard = by(DEMO_IDS.backyard);
+    expect(backyard.capabilities).toContain("floodlight");
+    expect(tileActions(backyard, every).light).toEqual({ shown: true, blocked: null, kind: "floodlight", label: "Floodlight", on: false });
+    // Without the command, disabled with why; without the capability, hidden.
+    expect(tileActions(backyard, none).light).toMatchObject({ shown: true, blocked: "Floodlight is not available" });
+    const noFlood = { ...backyard, capabilities: backyard.capabilities.filter((c) => c !== "floodlight") };
+    expect(tileActions(noFlood, every).light.shown).toBe(false);
+    // Offline or off: shown, disabled with why.
+    expect(tileActions({ ...backyard, online: false }, every).light.blocked).toBe("Backyard is offline");
+    // A camera with both lights shows the spotlight.
+    expect(tileActions({ ...backyard, capabilities: [...backyard.capabilities, "spotlight"] }, every).light.kind).toBe("spotlight");
   });
 });
 
@@ -97,7 +114,17 @@ describe("the tile's commands on demo", () => {
     await runOk("camera.spotlight.set", { camera: DEMO_IDS.driveway, on: true }, engine);
     await runOk("camera.spotlight.set", { camera: DEMO_IDS.driveway, on: false }, engine);
     const { by } = await cameras(engine);
-    expect(tileActions(by(DEMO_IDS.driveway), every).spotlight.on).toBe(false);
+    expect(tileActions(by(DEMO_IDS.driveway), every).light.on).toBe(false);
+  });
+
+  it("Floodlight's write switches the light the tile shows", async () => {
+    const { engine, by } = await cameras();
+    const before = by(DEMO_IDS.backyard);
+    const w = lightWrite(before, tileActions(before, every).light);
+    expect(w).toEqual({ id: "camera.floodlight.set", params: { camera: DEMO_IDS.backyard, on: true }, failure: "Could not change the floodlight on Backyard" });
+    await runOk(w.id, w.params, engine);
+    const { by: after } = await cameras(engine);
+    expect(tileActions(after(DEMO_IDS.backyard), every).light.on).toBe(true);
   });
 
   it("Restart camera… asks first with the engine's words, and does nothing on Cancel", async () => {
@@ -140,5 +167,59 @@ describe("the wall's tooltips", () => {
       .filter((f) => f.endsWith(".tsx"))
       .filter((f) => /later milestone/i.test(readFileSync(join(dir, f), "utf8")));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("the status chip on a camera missing connection details", () => {
+  it("says what the tile says, not Not supported", () => {
+    const camera = { displayName: "Nursery", modelName: "Cam Pan v3", missingDetails: true, state: "unsupported" } as CameraView;
+    const look = tileLook(camera, undefined, 0);
+    expect(look.watermark?.title).toBe(MISSING_DETAILS);
+    const chip = withMissingDetails(look);
+    expect(chip.look).toBe("missing_details");
+    expect(cameraStatus(chip.look).label).toBe(MISSING_DETAILS);
+    // The rest of the look is the tile's.
+    expect({ ...chip, look: look.look }).toEqual(look);
+  });
+
+  it("leaves a camera the stream server calls unsupported as Not supported", () => {
+    const camera = { displayName: "Gate", modelName: "Doorbell", missingDetails: true, state: "unsupported" } as CameraView;
+    const look = withMissingDetails(tileLook(camera, { camera: "x", state: "unsupported" } as StreamStatus, 0));
+    expect(cameraStatus(look.look).label).toBe("Not supported");
+    const live = withMissingDetails(tileLook({ ...camera, missingDetails: false, state: "live" } as unknown as CameraView, undefined, 0));
+    expect(live.look).toBe("live");
+  });
+});
+
+describe("Waiting for Wyze…", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("shows while a write has not answered after a few seconds, and goes when it answers", async () => {
+    vi.useFakeTimers();
+    let answer: (v: string) => void = () => {};
+    const run = trackWrite(new Promise<string>((r) => (answer = r)));
+    expect(isWaiting()).toBe(false);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS - 1);
+    expect(isWaiting()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isWaiting()).toBe(true);
+    expect(WAITING_LABEL).toBe("Waiting for Wyze…");
+    answer("done");
+    expect(await run).toBe("done");
+    expect(isWaiting()).toBe(false);
+  });
+
+  it("never shows for a write that answers in time, nor stays after one that fails", async () => {
+    vi.useFakeTimers();
+    expect(await trackWrite(Promise.resolve(1))).toBe(1);
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS * 2);
+    expect(isWaiting()).toBe(false);
+    let fail: (e: Error) => void = () => {};
+    const run = trackWrite(new Promise<void>((_, r) => (fail = r)));
+    await vi.advanceTimersByTimeAsync(WAITING_AFTER_MS);
+    expect(isWaiting()).toBe(true);
+    fail(new Error("rate limited"));
+    await expect(run).rejects.toThrow("rate limited");
+    expect(isWaiting()).toBe(false);
   });
 });

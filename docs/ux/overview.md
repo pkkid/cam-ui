@@ -77,7 +77,8 @@ Left to right:
 | Crumbs | "Cameras", "Cameras / Front door", "Cameras / Events", "Settings" | As T3 Code's breadcrumb: earlier crumbs muted and links, the last one `text-foreground`. On Camera the last crumb is a switcher listing every camera (Mesh UI's crumb switcher) |
 | Subtitle | Live data, never a fixed label: "6 cameras · 4 live, 1 offline, 1 off", "Live · LAN · 1080p" | `text-xs text-muted-foreground`, from the view's main query |
 | View tools | Wall: Group and Layout dropdowns (`tool` size). Camera: Prev / Next | Navigation and view choices only. Camera actions live in the view |
-| Search | "Search or run a command" with the palette shortcut hint (`F1`) | Opens the [command palette](#command-palette) |
+| Waiting | "Waiting for Wyze…" with a warning dot, only while a change has not answered for 3s | Wyze's ~30 requests a minute can hold a write up to a minute after sign-in; this says why nothing happened yet (`trackWrite` in `components/ui/status.tsx`) |
+| Search | "Search or run a command" with the palette shortcut hint (`F1`) | Opens the [command palette](#command-palette). Below 1100 wide it is the search icon alone, so the crumbs keep their room |
 | Events | `Bell` ghost icon button with a status dot while there are unseen events, tooltip "Events (Ctrl+E)" | Opens the Events view. Not a popover: events need room for clips |
 | Refresh | `RefreshCw` ghost icon button, tooltip "Refresh (F5) · Updated 12s ago" and how often the view updates on its own | Refetches the view's queries past the engine cache. Also the app's only "updating" cue: the icon spins while a background refetch takes over 150ms. Does not restart live video |
 | Theme | Sun or moon icon | Flips light and dark of the picked themes (view state) |

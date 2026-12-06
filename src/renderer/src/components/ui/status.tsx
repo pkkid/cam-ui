@@ -3,6 +3,7 @@
 // colour plus plain text. No pill outline, fill or uppercase. Ported from
 // Mesh UI; its network status words became the camera states.
 import type * as React from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { CameraState } from "../../../../core/model";
 import { cn } from "~/lib/utils";
@@ -41,8 +42,12 @@ function Status({ tone, dot = true, className, children, ...props }: StatusProps
   );
 }
 
-/** A camera state, plus Motion: the 30 seconds after a motion event on a live camera. */
-export type CameraLook = CameraState | "motion";
+/**
+ * A camera state, plus Motion (the 30 seconds after a motion event on a live
+ * camera) and Missing connection details (an `unsupported` camera the brand
+ * gave no complete details for, which a re-import can bring back).
+ */
+export type CameraLook = CameraState | "motion" | "missing_details";
 
 /**
  * The camera state tokens (design-system.md, Camera state): the one dot and
@@ -57,7 +62,16 @@ const CAMERA_STATUS: Record<CameraLook, { tone: StatusTone; label: string; dot: 
   off: { tone: "muted", label: "Camera off", dot: true },
   offline: { tone: "destructive", label: "Offline", dot: true },
   unsupported: { tone: "muted", label: "Not supported", dot: true },
+  missing_details: { tone: "muted", label: "Missing connection details", dot: true },
 };
+
+/**
+ * A look whose picture says "Missing connection details" (the tile's
+ * watermark) gets the same words on its chip and subtitle, not "Not supported".
+ */
+function withMissingDetails<L extends { look: CameraLook; watermark: { title: string } | null }>(look: L): L {
+  return look.look === "unsupported" && look.watermark?.title === CAMERA_STATUS.missing_details.label ? { ...look, look: "missing_details" } : look;
+}
 
 function cameraStatus(state: CameraLook | null | undefined): { tone: StatusTone; label: string; dot: boolean } {
   return CAMERA_STATUS[state ?? "connecting"];
@@ -73,4 +87,56 @@ function CameraStatus({ state, className }: { state: CameraLook | null | undefin
   );
 }
 
-export { CAMERA_STATUS, CameraStatus, cameraStatus, Status, StatusDot };
+// ---------------------------------------------------------------------------
+// Waiting for Wyze: a write that has not answered after a few seconds
+
+/** How long a write runs before the topbar says it is waiting (Wyze's ~30 requests a minute can hold it up to a minute). */
+const WAITING_AFTER_MS = 3_000;
+
+/** "Waiting for Wyze…": the topbar's words while a write is held up. */
+const WAITING_LABEL = "Waiting for Wyze…";
+
+let waiting = 0;
+const waitingListeners = new Set<() => void>();
+const bumpWaiting = (delta: number) => {
+  const was = waiting > 0;
+  waiting += delta;
+  if (was !== waiting > 0) for (const l of waitingListeners) l();
+};
+
+/** True while any tracked write has run longer than `WAITING_AFTER_MS`. */
+const isWaiting = (): boolean => waiting > 0;
+
+/**
+ * Runs a write, and while it has not answered after `WAITING_AFTER_MS` the
+ * topbar says "Waiting for Wyze…" (`useWaiting`), so a change held by the
+ * request budget does not look like nothing happened. Answers what `run` answers.
+ */
+async function trackWrite<T>(run: Promise<T>, afterMs = WAITING_AFTER_MS): Promise<T> {
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    bumpWaiting(1);
+  }, afterMs);
+  try {
+    return await run;
+  } finally {
+    clearTimeout(timer);
+    if (late) bumpWaiting(-1);
+  }
+}
+
+/** Whether the topbar shows "Waiting for Wyze…". */
+function useWaiting(): boolean {
+  const busy = useSyncExternalStore((l) => (waitingListeners.add(l), () => waitingListeners.delete(l)), isWaiting);
+  // Keep it a moment once shown, so a write that lands just after does not flicker it.
+  const [shown, setShown] = useState(busy);
+  useEffect(() => {
+    if (busy) return setShown(true);
+    const t = setTimeout(() => setShown(false), 400);
+    return () => clearTimeout(t);
+  }, [busy]);
+  return shown;
+}
+
+export { CAMERA_STATUS, CameraStatus, cameraStatus, isWaiting, Status, StatusDot, trackWrite, useWaiting, WAITING_AFTER_MS, WAITING_LABEL, withMissingDetails };

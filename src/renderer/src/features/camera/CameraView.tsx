@@ -24,6 +24,7 @@ import { Link, navigate, pathFor } from "~/app/router";
 import { routeById, type PageProps } from "~/app/routes";
 import { affectedBy, execute, invalidate, useCommands, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
+import { trackWrite, withMissingDetails } from "~/components/ui/status";
 import { toast } from "~/components/ui/toast";
 import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
 import { tileLook, type TileLook } from "~/features/wall/cameraState";
@@ -38,8 +39,6 @@ import { PtzCrosshair, PtzSection } from "./PtzSection";
 import { usePtz } from "./usePtz";
 import { VideoPane } from "./VideoPane";
 
-const LATER = "comes in a later milestone";
-
 /** The current time, ticking every `ms`, for Motion and "Turned off 2h ago". */
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -50,13 +49,16 @@ function useNow(ms: number): number {
   return now;
 }
 
-/** Runs a write and refetches what it changes. Errors become a toast. */
+/** Runs a write and refetches what it changes. Errors become a toast; a slow one shows "Waiting for Wyze…" (`trackWrite`). */
 async function write(id: string, params: Record<string, unknown>, failure: string): Promise<boolean> {
-  const res = await execute(id, params);
+  const res = await trackWrite(execute(id, params));
   invalidate(affectedBy(id));
   if (!res.ok) toast.error(failure, { detail: res.error.message });
   return res.ok;
 }
+
+/** The tile's look, with "Missing connection details" on the chip and subtitle where the picture says it. */
+const viewLook = (camera: Camera, stream: StreamStatus | undefined, now: number): TileLook => withMissingDetails(tileLook(camera, stream, now));
 
 /** Anything open over the view (a dialog, popover, menu or list) keeps `[` and `]` for itself. */
 const OVERLAY = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
@@ -87,7 +89,7 @@ export function CameraView({ params }: PageProps) {
   const stream = streams.data?.find((s) => s.camera === id);
   const has = (cmd: string) => commands?.some((c) => c.id === cmd) === true;
   const canPan = camera?.capabilities.includes("ptz") === true && has("camera.ptz.move");
-  const ptzLive = camera !== undefined && tileLook(camera, stream, now).state === "live";
+  const ptzLive = camera !== undefined && viewLook(camera, stream, now).state === "live";
   const ptz = usePtz({ id: id ?? "", displayName: camera?.displayName ?? "" }, canPan && ptzLive, videoColumn);
 
   const step = useCallback(
@@ -122,7 +124,7 @@ export function CameraView({ params }: PageProps) {
   }
   if (!camera) return <div className="flex-1" />;
 
-  const look = tileLook(camera, stream, now);
+  const look = viewLook(camera, stream, now);
   const shown = connected && connected.state === look.state ? connected : look;
   const prev = stepCamera(cameras, camera.id, -1);
   const next = stepCamera(cameras, camera.id, 1);
@@ -135,19 +137,13 @@ export function CameraView({ params }: PageProps) {
   };
   const turnOn: { run?: () => void; title: string } = !camera.capabilities.includes("power")
     ? { title: "This camera cannot be turned on from Cam UI" }
-    : !has("camera.on")
-      ? { title: `Turn on ${LATER}` }
-      : { run: () => void write("camera.on", { camera: camera.id }, `Could not turn on ${camera.displayName}`), title: `Turn on ${camera.displayName}` };
+    : { run: () => void write("camera.on", { camera: camera.id }, `Could not turn on ${camera.displayName}`), title: `Turn on ${camera.displayName}` };
   const setQuality = async (q: Quality) => {
     await write("stream.quality.set", { camera: camera.id, quality: q }, `Could not change the quality of ${camera.displayName}`);
     // The saved quality lives in app.settings.get, which a stream write's own areas do not cover.
     invalidate(["app.settings.get"]);
   };
-  const snapshot = !camera.capabilities.includes("snapshot")
-    ? null
-    : has("camera.snapshot")
-      ? { run: () => void takeSnapshot(camera), title: `Snapshot of ${camera.displayName}` }
-      : { title: `Snapshot ${LATER}` };
+  const snapshot = camera.capabilities.includes("snapshot") ? { run: () => void takeSnapshot(camera), title: `Snapshot of ${camera.displayName}` } : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 min-[1100px]:overflow-hidden">
