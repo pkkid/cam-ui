@@ -27,6 +27,7 @@ interface Backend {
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
   runAction?(id: CameraId, action: CameraAction): Promise<void>;
   events?(query: EventQuery): Promise<CameraEvent[]>;
+  event?(id: EventId): Promise<CameraEvent | null>;    // one event by id, null if unknown; without it core searches events
   eventMedia?(id: EventId, kind: "thumbnail" | "clip"): Promise<EventMedia>; // { data, mimeType }
   deleteEvents?(ids: EventId[]): Promise<void>;
   thumbnail?(id: CameraId): Promise<Picture | null>; // latest cloud thumbnail, camera.snapshot's fallback
@@ -48,6 +49,11 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   through `events`, `eventMedia` and `deleteEvents`; quality, talk,
   snapshots and stream paths come from the stream server), and
   `brands.test.ts` checks that for every registered backend and demo.
+- `event` is optional and not a capability. A brand that can read one
+  event cheaply by id (Wyze: one camera, a narrow time window) implements
+  it, and `event.get` and `event.clip.save` use it. It returns null for an
+  event the brand does not have. A backend without it (demo today) falls
+  back to searching its `events` list for the id.
 - `src/core/brands/index.ts` registers each brand as
   `{ brand, label, create(deps) }`. The host passes `deps`: the brand's own
   section of the `SecretStore` and, in tests, a fake `fetch`.

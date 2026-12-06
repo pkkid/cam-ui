@@ -116,6 +116,14 @@ export interface Backend {
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
   /**
+   * One event by id, or null when the backend has no such event. A brand
+   * that can read one event cheaply (Wyze: one camera, a narrow window)
+   * declares it, so `event.get` and `event.clip.save` never search a whole
+   * list. Without it, core falls back to searching `events`.
+   * Not a capability: it only makes `events` cheaper to look up by id.
+   */
+  event?(id: M.EventId): Promise<M.CameraEvent | null>;
+  /**
    * An event's thumbnail or clip bytes. `bad_params` for an unknown event
    * (or one with no clip when asked for it). Wrappers and doubles: the demo
    * backend (src/core/demo/backend.ts); Wyze gains it in M5.9.
