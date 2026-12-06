@@ -9,7 +9,9 @@
  * Left: app icon and wordmark (to the wall), the Demo badge, Back and
  * Forward, the crumbs and subtitle, then the view tools. Right: "Waiting for
  * Wyze…" while a write is held up (`trackWrite`), search (the command
- * palette), Events, Refresh, the light and dark flip, Settings.
+ * palette), Events with the count of unseen events (`lib/events.ts`: events
+ * newer than the last visit, cleared when Events calls `markSeen`), Refresh,
+ * the light and dark flip, Settings.
  *
  * Views fill the slots with <TopBarTitle>, <TopBarSubtitle> and
  * <TopBarTools>, which portal into the bar, and report how fresh their data
@@ -29,6 +31,7 @@ import { AppIcon, AppWordmark } from "~/components/cam/AppIcon";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Status, useWaiting, WAITING_LABEL } from "~/components/ui/status";
+import { unseenCount, useEvents, useLastSeen } from "~/lib/events";
 import { isMac, runShortcut, useBinding, useShortcut, useShortcutText, withKeys } from "~/lib/shortcuts";
 import { toggleAppearance, useResolvedAppearance } from "~/lib/themes";
 import { cn } from "~/lib/utils";
@@ -87,7 +90,6 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
   const appearance = useResolvedAppearance();
   const themeLabel = appearance === "dark" ? "Switch to light" : "Switch to dark";
   const settingsTitle = withKeys("Settings", useShortcutText("nav.settings"));
-  const eventsTitle = withKeys("Events", isMac() ? "⌘E" : "Ctrl+E");
 
   return (
     <header className="drag-region flex h-(--titlebar-height) shrink-0 items-center gap-2.5 ps-[calc(var(--titlebar-inset-left)+0.875rem)] pe-3">
@@ -110,9 +112,7 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
       <div className="ms-auto flex shrink-0 items-center gap-1">
         <WaitingHint />
         <SearchButton />
-        <Link to={pathFor("events")} title={eventsTitle} aria-label="Events" className={iconButton}>
-          <Bell />
-        </Link>
+        <EventsButton />
         <RefreshButton />
         <button type="button" onClick={toggleAppearance} title={themeLabel} aria-label={themeLabel} className={iconButton}>
           {appearance === "dark" ? <Sun /> : <Moon />}
@@ -123,6 +123,37 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
       </div>
       <WindowControls />
     </header>
+  );
+}
+
+/** The Events button's count, label and tooltip for `count` unseen events. The count stops at "99+". */
+export function eventsBadge(count: number, keys: string): { text: string | null; label: string; title: string } {
+  const unseen = count > 0 ? `${count} unseen` : null;
+  return {
+    text: count > 0 ? (count > 99 ? "99+" : String(count)) : null,
+    label: unseen ? `Events, ${unseen}` : "Events",
+    title: unseen ? `${withKeys("Events", keys)}\n${unseen}` : withKeys("Events", keys),
+  };
+}
+
+/** Events: the bell with the count of events newer than the last visit (the one shared `event.list` poll). */
+function EventsButton() {
+  const { data } = useEvents("elsewhere");
+  const { seen } = useLastSeen();
+  const badge = eventsBadge(unseenCount(data ?? [], seen), isMac() ? "⌘E" : "Ctrl+E");
+  return (
+    <Link to={pathFor("events")} title={badge.title} aria-label={badge.label} className={iconButton}>
+      <Bell />
+      {badge.text && (
+        <span
+          aria-hidden
+          data-unseen={badge.text}
+          className="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 font-semibold text-[9.5px] text-primary-foreground tabular-nums leading-none ring-2 ring-background"
+        >
+          {badge.text}
+        </span>
+      )}
+    </Link>
   );
 }
 
