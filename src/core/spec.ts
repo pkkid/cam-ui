@@ -7,7 +7,7 @@
  */
 
 import { z } from "zod";
-import type { Backend } from "./backend";
+import type { Backend, Picture } from "./backend";
 import type { AppSettings, BrandId, Camera, CameraId, Capability, Effect, HostEvent } from "./model";
 import type { Topic } from "./poll";
 import type { StreamServer } from "./streams";
@@ -47,6 +47,18 @@ export type HostActions = {
 
 export const HOST_ONLY = "Only in the Cam UI window.";
 
+/**
+ * Pictures from the host, for `camera.snapshot` (src/main/snapshot.ts). The
+ * window's engine reads its own `<video>`; a CLI or MCP engine asks the
+ * open window over a local connection. Hosts without a window give none.
+ */
+export type HostImages = {
+  /** A full-quality frame of the camera from the Cam UI window while it plays it, else null. Never throws. */
+  live?(camera: CameraId): Promise<Picture | null>;
+  /** Where snapshots go when no folder is chosen (the OS Pictures folder's "Cam UI"). */
+  defaultDir?: string;
+};
+
 /** What the host tells the engine about itself, for About and `cam-ui status`. */
 export type HostInfo = {
   version: string;
@@ -57,6 +69,7 @@ export type HostInfo = {
   /** True when the demo backend replaces every brand. */
   demo: boolean;
   actions?: HostActions;
+  images?: HostImages;
 };
 
 export interface CommandContext {

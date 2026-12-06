@@ -29,6 +29,7 @@ interface Backend {
   events?(query: EventQuery): Promise<CameraEvent[]>;
   eventMedia?(id: EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
   deleteEvents?(ids: EventId[]): Promise<void>;
+  thumbnail?(id: CameraId): Promise<Picture | null>; // latest cloud thumbnail, camera.snapshot's fallback
   accountInfo?(): Promise<AccountInfo>; // email, name, plan for account.get; not a capability
 }
 
