@@ -14,7 +14,7 @@ import type { Engine } from "../core/engine";
 import type { Effect } from "../core/model";
 import type { CommandInfo, JsonSchema } from "../core/registry";
 import { needsConfirm } from "../core/spec";
-import { type CliIo, EXIT } from "./index";
+import { type CliIo, EXIT, type HostEngine, isHostEngine } from "./index";
 
 export type McpOptions = {
   /** List and allow only `query` tools. */
@@ -236,7 +236,7 @@ export function parseMcpArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 }
 
 /** The engine the server runs on, and where its grant comes from. */
-export type McpEngine = { engine: Engine; grant?: () => Promise<Grant> };
+export type McpEngine = HostEngine;
 
 /**
  * Builds the engine for a run: `runCli` passes the CLI host's engine for the
@@ -247,8 +247,6 @@ export type McpEngine = { engine: Engine; grant?: () => Promise<Grant> };
  * host; a throw reaches `runCli`.
  */
 export type EngineFactory = (args: McpArgs) => Promise<Engine | McpEngine | null>;
-
-const isMcpEngine = (v: Engine | McpEngine): v is McpEngine => "engine" in v && typeof (v as McpEngine).engine?.execute === "function";
 
 /** The `mcp` subcommand. Serves until stdin closes; the caller (cliMain) then stops the stream server. */
 export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactory): Promise<number> {
@@ -264,7 +262,7 @@ export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactor
     io.stderr("cam-ui mcp: no camera account is available in this build; use --demo.\n");
     return EXIT.notSignedIn;
   }
-  const { engine, grant = async () => FULL_GRANT } = isMcpEngine(made) ? made : { engine: made };
+  const { engine, grant = async () => FULL_GRANT } = isHostEngine(made) ? made : { engine: made };
   const server = createMcpServer(engine, { ...args, grant });
   const transport = new StdioServerTransport();
   const closed = new Promise<void>((resolve) => {

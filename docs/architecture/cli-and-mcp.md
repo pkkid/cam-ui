@@ -164,10 +164,11 @@ files are never written over (`Name 2026-12-05 14.03.22 (2).jpg`), mode 600.
 - Wiring (`src/cli/mcp.ts`, `src/core/access.ts`, `src/core/audit.ts`): the
   host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
   and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
-  the server the same `grant()` to filter the tool list. The engine comes
-  from the CLI host (`ctx.engine("mcp")`), so MCP streams through the same
-  stream server as `run`; `runMcp` builds no engine of its own. Until M3 brings a live session,
-  `cam-ui mcp` without `--demo` says to use `--demo` and exits.
+  the server the same `grant()` to filter the tool list: the host's
+  `createEngine` returns `{ engine, grant }` for a live CLI or MCP run; with
+  no grant (demo) the engine is never limited. The engine comes from the CLI
+  host (`ctx.hostEngine("mcp")`), so MCP streams through the same stream
+  server as `run`; `runMcp` builds no engine of its own.
 
 ## Setup snippets
 
