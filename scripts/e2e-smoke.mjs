@@ -692,7 +692,15 @@ async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, bre
   else {
     try {
       await openFromWall(session, pan.id);
-      await waitFor(session, `(() => { const b = document.querySelector('[data-slot="ptz-dpad"] button[aria-label="Pan right"]'); if (!b || b.disabled) return false; b.click(); return true; })()`, "the Pan and tilt D-pad is missing or disabled");
+      // Press and hold Pan right as a person does: the arrow lights while held (the press reached usePtz's
+      // repeater, which sends camera.ptz.move each step, src/renderer/src/features/camera/ptz.test.ts), then release.
+      const RIGHT = `document.querySelector('[data-slot="ptz-dpad"] button[aria-label="Pan right"]')`;
+      await waitFor(session, `(() => { const b = ${RIGHT}; if (!b || b.disabled) return false; b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 7 })); return true; })()`, "the Pan and tilt D-pad is missing or disabled");
+      const held = await waitFor(session, `${RIGHT}?.hasAttribute("data-held") === true`, "Pan right did not light while held", 5_000).then(() => true, () => false);
+      await sleep(700);
+      await evaluate(session, `${RIGHT}.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 7 }))`);
+      out.ptz.click = held ? "held" : null;
+      if (!held) problems.push("pan: Pan right did not light while held");
       // The Pan camera's demo clip keeps ptz=true (src/main/streamd.ts fakeSource), so the stream server
       // moves its demo position: no failure toast, and a goto through the engine answers ok. A source
       // without ptz=true would answer 501 ("does not support that") to both.
