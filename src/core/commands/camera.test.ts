@@ -72,6 +72,40 @@ describe("camera.list", () => {
   });
 });
 
+describe("missing connection details", () => {
+  /** No stream statuses, and sources for every camera but the ones left out (or not known: null). */
+  const engineServing = (served: (ids: string[]) => string[] | null) => {
+    const backend = createDemoBackend();
+    const ids = backend.world.fixtures().cameras.map((dc) => dc.camera.id);
+    const fail = async () => {
+      throw new Error("no stream");
+    };
+    return demoEngine({ backend, streams: { status: async () => [], connect: fail, restart: fail, setQuality: fail, served: async () => served(ids) } });
+  };
+  const states = async (engine: ReturnType<typeof engineServing>) =>
+    Object.fromEntries((await runOk<CameraView[]>("camera.list", {}, engine)).map((c) => [c.name, c.state]));
+
+  it("shows a supported camera its brand gave no source for as unsupported, not connecting", async () => {
+    const engine = engineServing((ids) => ids.filter((id) => id !== DEMO_IDS.frontDoor && id !== DEMO_IDS.garage));
+    const byName = await states(engine);
+    expect(byName["Front door"]).toBe("unsupported");
+    // The brand's own state wins: offline stays offline, and a camera with a source is connecting.
+    expect(byName.Garage).toBe("offline");
+    expect(byName.Driveway).toBe("connecting");
+    const front = await runOk<CameraView>("camera.get", { camera: "Front door" }, engine);
+    expect(front).toMatchObject({ state: "unsupported", missingDetails: true, path: { preferred: expect.any(String) } });
+    // Only the camera missing its details carries the flag.
+    const list = await runOk<CameraView[]>("camera.list", {}, engine);
+    expect(list.filter((c) => c.missingDetails).map((c) => c.name)).toEqual(["Front door"]);
+  });
+
+  it("keeps connecting when the sources are not known", async () => {
+    const engine = engineServing(() => null);
+    expect((await states(engine))["Front door"]).toBe("connecting");
+    expect((await runOk<CameraView>("camera.get", { camera: "Front door" }, engine)).missingDetails).toBeUndefined();
+  });
+});
+
 describe("camera.get", () => {
   it("finds a camera by id, brand name or local name", async () => {
     const engine = demoEngine({ settings: { cameras: { [DEMO_IDS.frontDoor]: { name: "Porch" } } } });

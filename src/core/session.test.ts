@@ -117,6 +117,24 @@ describe("createLiveStreams", () => {
     expect(a.state.sourcesCalls).toBe(1);
   });
 
+  it("answers which cameras have a source without reading the brand again, and null when a brand failed", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    expect(await live.served?.()).toEqual(["wyze:A"]);
+    expect(a.state.sourcesCalls).toBe(1);
+    // A brand whose sources cannot be read: its cameras' details are not known.
+    let failing = 0;
+    a.backend.sources = async () => (failing++, Promise.reject(new Error("network")));
+    await live.resync();
+    expect(await live.served?.()).toBeNull();
+    // served never reads the failing brand itself: only the list's own (re)builds do.
+    const before = failing;
+    await live.served?.();
+    expect(failing).toBe(before);
+  });
+
   it("resends after import, sign-in and sign-out, and ignores other commands", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
     const { server, lists } = fakeServer();

@@ -111,6 +111,7 @@ type CameraView = Camera & {
   displayName: string;      // the local name when set, else the brand's
   localName: string | null;
   state: CameraState;       // from the stream server, else from online and on
+  missingDetails?: true;    // with state unsupported: supported, but its brand gave no complete stream source
   hidden: boolean;
   group: string | null;     // null when the group is not in `groups` any more
   order: number | null;     // wall position, lowest first; null sorts after, by name

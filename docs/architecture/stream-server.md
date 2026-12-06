@@ -125,7 +125,7 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 
   | `code` | `state` | When | Engine |
   | --- | --- | --- | --- |
-  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped | Refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
+  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | Refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
   | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | Refresh the camera's keys from Wyze |
   | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
   | `stream_error` | `offline` | Anything else | Show the error |

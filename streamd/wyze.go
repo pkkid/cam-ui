@@ -47,6 +47,14 @@ var (
 	errWyzeFailed  = &codedError{"stream_error", "camera stream failed"}
 )
 
+// videoStall is how long a live Wyze camera may send no video before its
+// player ends with errWyzeStopped. Audio alone keeps go2rtc's producer
+// running, so without this a camera whose video stopped would stay live.
+// Nanoseconds; tests shorten it.
+var videoStall atomic.Int64
+
+func init() { videoStall.Store(int64(10 * time.Second)) }
+
 // errorCode is the lastError code for an error: its own when it has one.
 func errorCode(err error) string {
 	var ce *codedError
@@ -357,17 +365,35 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
 	}
 
+	stall := time.Duration(videoStall.Load())
+	cam.lastVideo.Store(time.Now().UnixNano())
 	ended := make(chan error, 1)
 	go func() { ended <- prod.Start() }()
-	select {
-	case <-stop:
-		cam.ptz.set(nil)
-		_ = prod.Stop()
-		<-ended
-	case <-ended:
-		cam.ptz.set(nil)
-		_ = prod.Stop()
-		s.wyzeFailed(cam, report, errWyzeStopped)
+	check := time.NewTicker(stall / 4)
+	defer check.Stop()
+	for {
+		select {
+		case <-stop:
+			cam.ptz.set(nil)
+			_ = prod.Stop()
+			<-ended
+			return
+		case <-ended:
+			cam.ptz.set(nil)
+			_ = prod.Stop()
+			s.wyzeFailed(cam, report, errWyzeStopped)
+			return
+		case <-check.C:
+			// Video stopped while the session lives on (audio still coming): not live any more.
+			if time.Since(time.Unix(0, cam.lastVideo.Load())) < stall {
+				continue
+			}
+			cam.ptz.set(nil)
+			_ = prod.Stop()
+			<-ended
+			s.wyzeFailed(cam, report, errWyzeStopped)
+			return
+		}
 	}
 }
 
@@ -405,6 +431,7 @@ func (cam *camera) wyzeFeed(codec *core.Codec) func(*core.Packet) {
 		}
 		cam.feed.Unlock()
 		cam.ts = ts + 90000/20 // the next player starts a frame later
+		cam.lastVideo.Store(time.Now().UnixNano())
 		size += int64(len(p.Payload))
 		frames++
 		if el := time.Since(window); el >= time.Second {

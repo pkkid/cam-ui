@@ -37,15 +37,37 @@ describe("fileSettings", () => {
     if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
-  it("sees another process's change on reload and never writes back a stale copy", async () => {
+  it("sees another process's change on get and reload, and never writes back a stale copy", async () => {
     const window = fileSettings(file);
     const cli = fileSettings(file);
     await cli.get();
     await window.update({ mcpAccess: "off" });
-    expect((await cli.get()).mcpAccess).toBe("changes");
+    expect((await cli.get()).mcpAccess).toBe("off");
     expect((await cli.reload?.())?.mcpAccess).toBe("off");
     await cli.update({ groups: ["G"] });
     expect(await readJson()).toMatchObject({ mcpAccess: "off", groups: ["G"] });
+  });
+
+  it("reads the file again only when it changed on disk", async () => {
+    const store = fileSettings(file);
+    await store.update({ groups: ["A"] });
+    const first = await store.get();
+    // Unchanged on disk (its own save included): the same object, no read.
+    expect(await store.get()).toBe(first);
+    await writeFile(file, JSON.stringify({ groups: ["B", "C"] }));
+    expect((await store.get()).groups).toEqual(["B", "C"]);
+    // Deleted: what this process last had, not the defaults.
+    await rm(file);
+    expect((await store.get()).groups).toEqual(["B", "C"]);
+  });
+
+  it("shows the window engine a setting the CLI engine saved", async () => {
+    const window = demoEngine({ settings: fileSettings(file), surface: "ui" });
+    const cli = demoEngine({ settings: fileSettings(file), surface: "cli" });
+    // The window has read (and cached) its settings before the CLI saves.
+    expect((await runOk<AppSettings>("app.settings.get", {}, window)).groups).toEqual([]);
+    await runOk("app.groups.set", { groups: ["Outside"] }, cli);
+    expect((await runOk<AppSettings>("app.settings.get", {}, window)).groups).toEqual(["Outside"]);
   });
 
   it("drops unknown keys and bad values from a hand-edited file", async () => {

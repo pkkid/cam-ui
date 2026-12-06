@@ -14,6 +14,9 @@ import type { CameraState, CameraView, StreamStatus } from "../../../../core/mod
 /** How long "Motion" shows after an event. */
 export const MOTION_MS = 30_000;
 
+/** What a supported camera without a complete stream source shows (as `camera.import` words it). */
+export const MISSING_DETAILS = "Missing connection details";
+
 /** The glyph a watermark uses: `offline` CloudOff, `off` VideoOff, `cloud` CloudCog, `unsupported` Ban. */
 export type WatermarkIcon = "offline" | "off" | "cloud" | "unsupported";
 
@@ -94,6 +97,17 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
         label: `${name}, waiting for the cloud`,
       };
     case "unsupported":
+      // A camera the app can play but whose brand gave no complete connection details (core says so):
+      // it can come back with a re-import. The stream server calling it unsupported wins.
+      if (camera.missingDetails && stream?.state !== "unsupported") {
+        return {
+          ...base,
+          look: "unsupported",
+          picture: "none",
+          watermark: { icon: "unsupported", title: MISSING_DETAILS, detail: "Re-import cameras in Settings to fetch them" },
+          label: `${name}, missing connection details`,
+        };
+      }
       return {
         ...base,
         look: "unsupported",

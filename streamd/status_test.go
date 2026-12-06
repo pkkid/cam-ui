@@ -18,16 +18,24 @@ func (h *harness) camera(id string) CameraStatus {
 	return CameraStatus{}
 }
 
-// waitFor polls a camera's status for up to d.
+// waitFor polls a camera's status for up to d. A camera not listed yet (a
+// list sent on stdin that the server has not applied) is waited for too.
 func (h *harness) waitFor(id string, d time.Duration, ok func(CameraStatus) bool) CameraStatus {
 	h.t.Helper()
 	var c CameraStatus
+	var raw string
 	for deadline := time.Now().Add(d); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if c = h.camera(id); ok(c) {
-			return c
+		var s statusBody
+		s, raw = h.status()
+		for _, cam := range s.Cameras {
+			if cam.ID == id {
+				if c = cam; ok(c) {
+					return c
+				}
+			}
 		}
 	}
-	h.t.Fatalf("camera %q never matched: %+v", id, c)
+	h.t.Fatalf("camera %q never matched: %+v in %s", id, c, raw)
 	return c
 }
 

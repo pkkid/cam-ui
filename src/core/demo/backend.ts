@@ -30,6 +30,14 @@ const withOfferedPaths = (c: M.Camera): M.Camera => ({
   path: { ...c.path, offered: c.capabilities.includes("stream_path") ? [...DEMO_PATHS] : [] },
 });
 
+/**
+ * The camera as its brand would list it: one the scenario streams on no
+ * path (Shed in "states") has no preferred path, so `camera.import` and
+ * `camera.list` call it not supported, as the wall does.
+ */
+const withRealPath = (dc: { camera: M.Camera; stream: { state: string } }): M.Camera =>
+  dc.stream.state === "unsupported" ? { ...dc.camera, path: { ...dc.camera.path, preferred: null } } : dc.camera;
+
 /** The sign-in code the demo accepts when it asks for one. */
 export const DEMO_CODE = "123456";
 
@@ -395,12 +403,13 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       await gate();
       requireSignedIn();
       catchUp();
-      return clone(fx.cameras.map((dc) => withOfferedPaths(dc.camera)));
+      return clone(fx.cameras.map((dc) => withOfferedPaths(withRealPath(dc))));
     },
     sources: async () => {
       requireSignedIn();
       // Demo sources name the bundled clip; they carry no credentials.
-      return fx.cameras.map((dc) => ({ camera: dc.camera.id, url: `demo://${dc.scene}`, path: dc.stream.path }));
+      // A camera the scenario streams on no path (Shed in "states") has no source, as a brand would give none.
+      return fx.cameras.filter((dc) => dc.stream.state !== "unsupported").map((dc) => ({ camera: dc.camera.id, url: `demo://${dc.scene}`, path: dc.stream.path }));
     },
 
     setProperty,
@@ -423,7 +432,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       const dc = cam(ev.camera);
       if (kind === "clip") {
         if (!ev.hasClip) throw new BackendError("bad_params", "That event has no clip.");
-        throw new BackendError("not_supported", "Demo clips come with the stream server in a later milestone.", { capability: "event_clips" });
+        throw new BackendError("not_supported", "The demo has no event clips.", { capability: "event_clips" });
       }
       const time = ev.at.slice(0, 19).replace("T", " ");
       return new TextEncoder().encode(sceneSvg(dc.scene, { night: dc.camera.settings.nightVision === "on", time, label: `${dc.camera.name} ${ev.type}` }));
