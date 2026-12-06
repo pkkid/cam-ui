@@ -44,7 +44,7 @@ export type WriteRequest = {
   failure: string;
   /** Shows the new value at once. */
   apply?: () => void;
-  /** Puts the old value back: on a cancelled confirm and on a failed write. */
+  /** Shows the camera's own value again: on a cancelled confirm and on a failed write. */
   rollback?: () => void;
 };
 
@@ -100,7 +100,8 @@ export function appWriteDeps(confirm: WriteDeps["confirm"]): WriteDeps {
   return {
     execute: async (id, params) => {
       const res = await execute(id, params);
-      invalidate(affectedBy(id));
+      // Only a write that went through changes the camera; a needs_confirm or failed run leaves the last read as it is.
+      if (res.ok) invalidate(affectedBy(id));
       return res;
     },
     confirm,
@@ -209,6 +210,8 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
   const { dialog, confirm } = useConfirm();
   // Values shown ahead of the camera while a write runs or until the next read.
   const [pending, setPending] = useState<Partial<Settings>>({});
+  // Rows with a write or confirm under way: one change at a time per row.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const inFlight = useRef(0);
   const settings = camera.settings;
   useEffect(() => {
@@ -220,14 +223,24 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
   const reason = offReason(camera);
   const shown = { ...settings, ...pending };
   const change = (row: ControlRow, value: boolean | NightVision) => {
-    const old = shown[row.key];
+    if (busy.has(row.key)) return;
     inFlight.current += 1;
+    setBusy((b) => new Set(b).add(row.key));
     void runCameraWrite(appWriteDeps(confirm), {
       ...controlWrite(camera, row, value),
       apply: () => setPending((p) => ({ ...p, [row.key]: value })),
-      rollback: () => setPending((p) => ({ ...p, [row.key]: old })),
+      rollback: () =>
+        setPending((p) => {
+          const { [row.key]: _, ...rest } = p;
+          return rest;
+        }),
     }).finally(() => {
       inFlight.current -= 1;
+      setBusy((b) => {
+        const next = new Set(b);
+        next.delete(row.key);
+        return next;
+      });
     });
   };
 
@@ -248,7 +261,7 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
                 <Switch
                   aria-labelledby={labelId}
                   checked={shown[row.key]}
-                  disabled={reason !== null}
+                  disabled={reason !== null || busy.has(row.key)}
                   title={reason}
                   onCheckedChange={(next) => change(row, next)}
                 />
@@ -258,7 +271,7 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
                   className="w-24"
                   value={shown.nightVision}
                   options={NIGHT_VISION}
-                  disabled={reason !== null}
+                  disabled={reason !== null || busy.has(row.key)}
                   onValueChange={(v) => v !== shown.nightVision && change(row, v)}
                 />
               )}

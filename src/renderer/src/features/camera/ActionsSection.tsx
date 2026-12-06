@@ -138,7 +138,7 @@ export function ActionsSection({ camera }: { camera: CameraView }) {
                   {row.label}
                 </Button>
               )}
-              <span className="ms-auto text-warning-foreground text-xs">Disruptive</span>
+              {!sounding && <span className="ms-auto text-warning-foreground text-xs">Disruptive</span>}
             </div>
           );
         })}
