@@ -222,6 +222,15 @@ export const SHOTS: Record<string, Shot[]> = {
         await new Promise((r) => setTimeout(r, 1000));`,
     },
   ]),
+  /** M5.7: the today strip on Driveway (the view, the strip cropped, and the narrow layout), light and dark. */
+  "today-strip": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
+    return [
+      { out: `today-strip-view-${theme}.png`, route: driveway, theme, wait: 4000 },
+      { out: `today-strip-${theme}.png`, route: driveway, theme, wait: 2500, crop: '[data-slot="today-strip"]', cropPad: 12 },
+      { out: `today-strip-narrow-${theme}.png`, route: driveway, theme, size: "1000x1400", wait: 2500 },
+    ];
+  }),
   /** M4.9: Driveway's tile menu (Snapshot, Restart camera…), its hover tools (Snapshot, Spotlight) and Restart's confirm, dark. */
   "tile-tools": [
     { out: "wall-tile-menu-dark.png", theme: "dark", before: tileMenu("Driveway"), crop: "0,0,1280,800" },
