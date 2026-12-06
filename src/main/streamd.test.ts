@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FAKE_STREAMD, seen } from "../../test/fake-streamd/server";
-import { EXPECTATIONS, PLAIN } from "../../test/fake-wyze/fixtures";
+import { DEVICES, EXPECTATIONS, PLAIN } from "../../test/fake-wyze/fixtures";
 import { type FakeWyze, startFakeWyze } from "../../test/fake-wyze/server";
 import type { BrandSecrets } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
@@ -334,6 +334,39 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     const s = await seen(await host.clients[0]!.process.ready());
     expect(s.argv).toContain("--clips");
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
+  });
+
+  it("fakeSource keeps ptz=true, and only an exact ptz=true", () => {
+    const first = `demo:${Object.values(DEMO_CLIPS)[0]}`;
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&dtls=true&ptz=true", path: "tutk" }, 0)).toBe(`${first}?ptz=true`);
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&ptz=1", path: "tutk" }, 0)).toBe(first);
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&noptz=true", path: "tutk" }, 0)).toBe(first);
+  });
+
+  it.skipIf(!hasReal)("dev:fake pans the fake's Pan camera to the real cam-ui-streamd's demo position", async () => {
+    wyze = await startFakeWyze();
+    const clips = demoClipsDir({ packaged: false, resourcesPath: "", appPath: ROOT });
+    const host = createStreamdHost({ command: REAL, log: () => {}, clips });
+    hosts.push(host);
+    const secrets = memory({ idKey: ID_KEY });
+    const backends = createBrandBackends(() => ({ secrets, fakeOrigin: wyze.origin }));
+    const settings = memorySettings();
+    const live = host.liveStreams(backends, { settings: () => settings.get(), fakeSources: true });
+    const engine = createEngine({ backends, streams: live, settings, onExecuted: async (r) => live.afterExecute(r.id) });
+    expect(await engine.execute("auth.login.start", { brand: "wyze", fields: { email: PLAIN.email, password: PLAIN.password, keyId: PLAIN.keyId, apiKey: PLAIN.apiKey } })).toMatchObject({ ok: true });
+    expect(await engine.execute("stream.status")).toMatchObject({ ok: true });
+    const ep = await host.clients[0]!.process.ready();
+    const position = async (): Promise<unknown> => {
+      const res = await fetch(`http://127.0.0.1:${ep.port}/status`, { headers: { Authorization: `Bearer ${ep.token}` } });
+      const body = (await res.json()) as { cameras: { id: string; ptz?: unknown }[] };
+      return body.cameras.find((c) => c.id === nursery)?.ptz;
+    };
+    const nursery = cameraId(DEVICES.find((d) => d.product_model === "HL_PAN3")!.mac, ID_KEY);
+    await vi.waitFor(async () => expect(await position()).toEqual({ pan: 0, tilt: 0 }), { timeout: 10_000, interval: 50 });
+    expect(await engine.execute("camera.ptz.goto", { camera: nursery, pan: 30, tilt: 10 })).toMatchObject({ ok: true });
+    expect(await position()).toEqual({ pan: 30, tilt: 10 });
+    expect(await engine.execute("camera.ptz.home", { camera: nursery })).toMatchObject({ ok: true });
+    expect(await position()).toEqual({ pan: 0, tilt: 0 });
   });
 
   it("without the binary: no video, one log line", async () => {

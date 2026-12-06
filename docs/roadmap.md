@@ -802,7 +802,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: Extend the `--fake` e2e: sign in, open Events from the topbar, see the fake's events grouped by day, filter to one camera, select an event and see its clip play (decoded frames in the `<video>`), Save clip into a temp folder, then follow a today strip thumbnail from the Camera view to its event. Runs in `pnpm test:e2e`.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when the list, the player or Save clip breaks (shown by breaking each on purpose).
 
-### M5.12 M4 carry-overs ☐
+### M5.12 M4 carry-overs ✅ (#131, #135)
 - after: M4.R
 - docs: reviews/M4.md (open items), ux/pages/wall.md, ux/pages/camera.md
 - files: src/main/streamd.ts, src/main/streamd.test.ts, src/core/backend.ts, src/renderer/src/features/camera/CameraView.tsx, src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/tileMenu.test.ts, src/renderer/src/components/ui/status.tsx, src/renderer/src/features/shell/Crumbs.tsx, src/renderer/src/features/shell/TopBar.tsx
