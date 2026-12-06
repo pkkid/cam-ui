@@ -515,10 +515,16 @@ func TestWyzeReportsInOrder(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		id := fmt.Sprintf("w%d", i)
 		h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: id, Source: wyzeURL("192.0.2.7")}}})
-		h.waitFor(id, 3*time.Second, func(c CameraStatus) bool { return c.LastError != nil })
-		time.Sleep(20 * time.Millisecond) // a late live report would land here
-		if c := h.camera(id); c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout {
+		c := h.waitFor(id, 3*time.Second, func(c CameraStatus) bool { return c.LastError != nil })
+		if c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout {
 			t.Fatalf("round %d: %+v", i, c)
+		}
+		// The log is written as each report is applied: live, then the failure, each once.
+		// A late live report would show after the failure (no sleep needed to catch it).
+		logs := h.stderr.String()
+		live, failed := `"event":"live","camera":"`+id+`"`, `"event":"stream_error","camera":"`+id+`"`
+		if strings.Count(logs, live) != 1 || strings.Count(logs, failed) != 1 || strings.Index(logs, live) > strings.Index(logs, failed) {
+			t.Fatalf("round %d: reports out of order:\n%s", i, logs)
 		}
 	}
 }
