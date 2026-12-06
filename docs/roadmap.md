@@ -814,7 +814,7 @@ every wrapper and test double of it (M4 review lesson).
 - after: M5.1, M5.2, M5.3, M5.4, M5.5, M5.6, M5.7, M5.8, M5.9, M5.10, M5.11, M5.12
 
 Carried from M5 (to M6 unless the review says otherwise):
-- Wyze night vision, status light, flip and the logo are not in `property_list` on `HL_CAM4` (capture 2026-12-06, #138); they likely need `streamd` to send setting commands over the P2P session, as PTZ does (review question 2). Hidden on real cameras until then.
+- Wyze night vision, status light, flip and the logo are not in `property_list` on `HL_CAM4` (capture 2026-12-06, #138); they likely need `streamd` to send setting commands over the P2P session, as PTZ does (review question 2, decided: an M6 story). Hidden on real cameras until then.
 - Unverified on real cameras: Wyze event codes beyond 101, 102, 103 and 13; requests naming several cameras; `begin_time` units; what `file_list` type 3 is; the response to a bad signature (code 1005 is a placeholder).
 - Demo events claim lengths up to 46 s while the demo clips are 4 s, so Length and the clip disagree in demo mode.
 - Dev scripts should refuse a `--fake` flow without `CAM_UI_FAKE_ORIGIN` (a worker's ad hoc CLI call nearly reached real Wyze with the fake's credentials; the harness blocked it).
