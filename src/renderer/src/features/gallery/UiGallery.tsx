@@ -1,7 +1,7 @@
 /**
- * Dev-only gallery of every UI primitive (components/ui/) and the theme
- * controls, with invented data, so they can be checked in every theme in
- * light and dark. Shown at #/dev/ui only when import.meta.env.DEV is true
+ * Dev-only gallery of every UI primitive (components/ui/, plus the hero,
+ * chart and filter bar in HeaderPieces.tsx) and the theme controls, with
+ * invented data, so they can be checked in every theme in light and dark. Shown at #/dev/ui only when import.meta.env.DEV is true
  * (app/routes.ts), as Mesh UI's chart gallery at #/dev/charts. Not linked from
  * anywhere. Nothing here runs a command.
  */
@@ -27,6 +27,7 @@ import { Switch } from "~/components/ui/switch";
 import { TimeAgo } from "~/components/ui/time-ago";
 import { type Toast, ToastCard, toast } from "~/components/ui/toast";
 import { VideoChip, VideoChipButton } from "~/components/ui/video-chip";
+import { ChartGallery, FilterBarGallery, HeroGallery } from "./HeaderPieces";
 import { openThemeEditor } from "~/features/themeEditor/themeEditorStore";
 import { isBuiltInTheme, useAllThemes } from "~/lib/themeLibrary";
 import { getThemeModes } from "~/lib/themePalettes";
@@ -47,6 +48,9 @@ export function UiGallery() {
         <VideoChips />
         <Popups />
         <Feedback />
+        <HeroGallery />
+        <ChartGallery />
+        <FilterBarGallery />
       </div>
     </div>
   );
