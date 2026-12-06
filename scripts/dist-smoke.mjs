@@ -115,14 +115,20 @@ function packagedStreamd(bin) {
   return join(packagedResources(bin), "bin", process.platform === "win32" ? "cam-ui-streamd.exe" : "cam-ui-streamd");
 }
 
-/** Every demo clip in the repo is in <resources>/demo/. */
+/** Every demo clip in the repo is in <resources>/demo/, and every demo event clip in <resources>/demo/events/. */
 function demoClipsSmoke(bin) {
-  const clips = readdirSync(join(root, "test", "fixtures", "demo")).filter((f) => f.endsWith(".h264"));
-  if (!clips.length) fail("No demo clips in test/fixtures/demo");
   const demo = join(packagedResources(bin), "demo");
-  const missing = clips.filter((f) => !existsSync(join(demo, f)));
-  if (missing.length) fail(`Demo clips missing from ${demo}: ${missing.join(", ")}`);
-  log(`demo clips: ${clips.length} in ${demo}`);
+  const sets = [
+    { from: join(root, "test", "fixtures", "demo"), to: demo, ext: ".h264", what: "demo clips" },
+    { from: join(root, "test", "fixtures", "demo", "events"), to: join(demo, "events"), ext: ".mp4", what: "demo event clips" },
+  ];
+  for (const { from, to, ext, what } of sets) {
+    const clips = readdirSync(from).filter((f) => f.endsWith(ext));
+    if (!clips.length) fail(`No ${what} in ${from}`);
+    const missing = clips.filter((f) => !existsSync(join(to, f)));
+    if (missing.length) fail(`${what[0].toUpperCase()}${what.slice(1)} missing from ${to}: ${missing.join(", ")}`);
+    log(`${what}: ${clips.length} in ${to}`);
+  }
 }
 
 async function streamdSmoke(bin) {

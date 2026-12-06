@@ -53,6 +53,18 @@
  *   --break-control    with --camera: the fake refuses every set_property (the control must fail)
  *   --break-confirm    with --camera: answer the restart's confirm with Cancel (no restart must happen)
  *   --break-snapshot   with --camera: the snapshot folder is a file (no snapshot can be saved)
+ *   --events           with --fake (not with --camera), before signing out: Events, on the fake's
+ *                      events (it serves the demo's Front door clip and a JPEG of it). Last seen is
+ *                      set a day back first (localStorage, then a reload), so the topbar counts
+ *                      unseen events; opening Events from the topbar must clear the count and list
+ *                      every event of event.list under its own day, with decoded thumbnails; the
+ *                      Camera filter narrows to one camera; selecting an event plays its clip
+ *                      (videoWidth, decoded frames and currentTime past 0.5 s); Save clip writes the
+ *                      fake's MP4, mode 600, into a temp folder (settings.json's snapshotDir); Open
+ *                      camera, then a today strip thumbnail, opens Events at that event
+ *   --break-list       with --events: the fake answers 500 to every event list (Events lists nothing)
+ *   --break-player     with --events: the fake's clip becomes a bare `ftyp` box (no frames to decode)
+ *   --break-save       with --events: the clip folder is a file (no clip can be saved)
  *
  * Never shows a window: CAM_UI_HEADLESS=1 (offscreen), and on Linux no
  * DISPLAY or WAYLAND_DISPLAY and `--ozone-platform=headless`, as in
@@ -94,6 +106,10 @@ function parseArgs(argv) {
     else if (arg === "--break-control") opts.breakControl = true;
     else if (arg === "--break-confirm") opts.breakConfirm = true;
     else if (arg === "--break-snapshot") opts.breakSnapshot = true;
+    else if (arg === "--events") opts.events = true;
+    else if (arg === "--break-list") opts.breakList = true;
+    else if (arg === "--break-player") opts.breakPlayer = true;
+    else if (arg === "--break-save") opts.breakSave = true;
     else if (arg === "--help") opts.help = true;
     else if (arg === "--root") opts.root = resolve(argv[++i]);
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
@@ -103,6 +119,8 @@ function parseArgs(argv) {
   if (opts.breakSignin && !opts.fake) throw new Error("--break-signin needs --fake");
   if (opts.camera && !opts.fake) throw new Error("--camera needs --fake");
   if ((opts.breakControl || opts.breakConfirm || opts.breakSnapshot) && !opts.camera) throw new Error("--break-control, --break-confirm and --break-snapshot need --camera");
+  if (opts.events && (!opts.fake || opts.camera)) throw new Error("--events needs --fake, and runs without --camera");
+  if ((opts.breakList || opts.breakPlayer || opts.breakSave) && !opts.events) throw new Error("--break-list, --break-player and --break-save need --events");
   return opts;
 }
 
@@ -480,8 +498,9 @@ const pageCommand = (session, id, params = {}) => evaluate(session, `window.cam.
  * The --fake checks between start and quit. Fills `result` and returns the
  * problems found; frames are checked by the caller as in demo mode.
  */
-async function fakeChecks(session, { userData, account, timeout, result, streamdLog, camera }) {
+async function fakeChecks(session, { userData, account, timeout, result, streamdLog, camera, events }) {
   const problems = [];
+  if (events) await seenADayAgo(session);
   try {
     result.found = await signIn(session, account);
     result.signedIn = true;
@@ -504,6 +523,7 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
   result.streamdSignedIn = streamdPids(result.appPid);
   result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
   if (camera) problems.push(...(await cameraChecks(session, { ...camera, result })));
+  if (events) problems.push(...(await eventsChecks(session, { ...events, result })));
 
   try {
     await signOut(session);
@@ -719,6 +739,173 @@ async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, bre
 }
 
 // ---------------------------------------------------------------------------
+// Events on the fake (--events)
+
+/** The last-seen view state (src/renderer/src/lib/events.ts SEEN_STORAGE_KEY). */
+const SEEN_KEY = "cam-ui:events-seen:v1";
+/** The topbar's Events button: aria-label "Events", or "Events, N unseen". */
+const EVENTS_BUTTON = `document.querySelector('header a[aria-label^="Events"]')`;
+const ROWS = `[...document.querySelectorAll('[role="listbox"][aria-label="Events"] [data-testid="event-row"]')]`;
+const PLAYER = `document.querySelector('video[data-testid="event-player"]')`;
+/** The 24 bytes the fake served before M5.11: an MP4 `ftyp` box and nothing to decode (--break-player). */
+const UNDECODABLE_MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31]);
+
+/**
+ * Before sign-in: the last visit to Events was a day ago, so the fake's
+ * events (minutes to hours old) are unseen. A first run starts last seen at
+ * now (lib/events.ts), which would show no count; this is the view state a
+ * person who opened Events yesterday has. Reloads so the topbar reads it.
+ */
+async function seenADayAgo(session) {
+  const at = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  await evaluate(session, `localStorage.setItem(${JSON.stringify(SEEN_KEY)}, ${JSON.stringify(JSON.stringify({ lastSeen: at }))}), location.reload()`);
+  await sleep(500);
+  await waitForApp(session);
+}
+
+/** Every row's event id, camera name (the aria-label's first part) and day group, with whether its time's day matches the group. */
+const ROWS_SEEN = `${ROWS}.map((r) => {
+  const group = r.closest('[role="group"]')?.getAttribute("aria-label") ?? null;
+  const time = r.querySelector("[title]")?.getAttribute("title") ?? "";
+  return { id: r.getAttribute("data-event-id"), name: r.getAttribute("aria-label")?.split(", ")[0] ?? "", group, inGroup: group !== null && time.startsWith(group + ", "), selected: r.getAttribute("aria-selected") === "true" };
+})`;
+
+/**
+ * Signed in: the topbar counts unseen events; opening Events from it shows
+ * the fake's events grouped by day and clears the count; the Camera filter
+ * narrows to one camera; selecting an event plays its clip (decoded frames);
+ * Save clip writes it into `snapshotDir`; Open camera, then a today strip
+ * thumbnail, comes back to that event on Events. Each part is checked on
+ * its own where it can be: list problems stop the rest (nothing to select).
+ */
+async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, result }) {
+  const problems = [];
+  const out = (result.events = {});
+  // A failing list retries inside the client for longer than one DevTools call waits.
+  const eventList = await pageCommand(session, "event.list", { limit: 1000 }).catch((err) => ({ ok: false, error: { message: err.message } }));
+  const cameraList = await pageCommand(session, "camera.list");
+  const events = eventList.ok ? eventList.result : [];
+  const cameras = cameraList.ok ? cameraList.result : [];
+  out.listed = events.length;
+
+  // The topbar's count, before Events opens.
+  out.unseenBefore = await waitFor(session, `(() => { const m = /^Events, (\\d+) unseen$/.exec(${EVENTS_BUTTON}?.getAttribute("aria-label") ?? ""); return m ? Number(m[1]) : 0; })()`, "", eventList.ok ? WYZE_WAIT_MS : 5_000).catch(() => 0);
+  log(`topbar: ${out.unseenBefore} unseen before Events; event.list ${eventList.ok ? `${events.length} event(s)` : `failed: ${eventList.error.message}`}`);
+  if (!(out.unseenBefore > 0)) problems.push(`unseen: the topbar's Events button counts no unseen event (${JSON.stringify(await evaluate(session, `${EVENTS_BUTTON}?.getAttribute("aria-label") ?? null`))})`);
+
+  // Open Events from the topbar: the list, grouped by day.
+  try {
+    await waitFor(session, `(() => { const b = ${EVENTS_BUTTON}; b?.click(); return !!b; })()`, "the topbar has no Events button");
+    await waitFor(session, `location.hash.startsWith("#/events")`, "the Events button did not open Events");
+    const rows = await waitFor(
+      session,
+      `(() => { const r = ${ROWS_SEEN}; if (r.length) return r; const err = [...document.querySelectorAll("main *")].find((e) => e.children.length === 0 && e.textContent.startsWith("Couldn't load events")); if (err) throw new Error(err.textContent); return null; })()`,
+      "Events listed no event",
+      WYZE_WAIT_MS,
+    ).catch(async (err) => {
+      const shown = await evaluate(session, `[...document.querySelectorAll("main *")].find((e) => e.children.length === 0 && e.textContent.startsWith("Couldn't load events"))?.textContent ?? null`).catch(() => null);
+      throw new Error(shown ? `${err.message}; the page says "${shown}"` : err.message);
+    });
+    out.rows = rows.length;
+    out.groups = [...new Set(rows.map((r) => r.group))];
+    out.allInTheirDay = rows.every((r) => r.inGroup);
+    // Thumbnails load lazily: bring each row into view in turn, then count the decoded ones.
+    // Every cam-media request reads the event from Wyze again, within the client's budget, so they can wait.
+    const thumbs = `(() => { const imgs = ${ROWS}.map((r) => r.querySelector("img")); const next = imgs.find((i) => !i?.complete); if (next) { next.scrollIntoView({ block: "nearest" }); return null; } return imgs.filter((i) => i.naturalWidth > 0).length; })()`;
+    out.thumbnails = await waitFor(session, thumbs, "", WYZE_WAIT_MS).catch(() => evaluate(session, `${ROWS}.filter((r) => r.querySelector("img")?.naturalWidth > 0).length`));
+    log(`list: ${out.rows} row(s) of ${out.listed} in ${JSON.stringify(out.groups)}, every row under its day: ${out.allInTheirDay}, ${out.thumbnails} thumbnail(s) decoded`);
+    if (out.rows !== out.listed) problems.push(`list: Events shows ${out.rows} row(s), event.list answers ${out.listed}`);
+    if (!out.allInTheirDay) problems.push("list: a row is not under its own day");
+    if (out.thumbnails !== out.rows) problems.push(`list: ${out.thumbnails} of ${out.rows} thumbnail(s) decoded`);
+  } catch (err) {
+    problems.push(`list: ${err instanceof Error ? err.message : err}`);
+    return problems;
+  }
+
+  // Opening Events marked every event seen: the count is gone.
+  out.unseenAfter = await waitFor(session, `${EVENTS_BUTTON}?.getAttribute("aria-label") === "Events" ? "cleared" : null`, "", 10_000)
+    .then(() => 0)
+    .catch(() => evaluate(session, `Number(/(\\d+) unseen/.exec(${EVENTS_BUTTON}?.getAttribute("aria-label") ?? "")?.[1] ?? -1)`));
+  if (out.unseenAfter !== 0) problems.push(`unseen: the topbar still counts ${out.unseenAfter} unseen after opening Events (${JSON.stringify(await evaluate(session, `[...document.querySelectorAll("header a")].map((a) => a.getAttribute("aria-label"))`))})`);
+
+  // Filter to one camera: the one with the most recent event that has a clip and is today, so the strip shows it too.
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const pick = events.find((e) => e.hasClip && Date.parse(e.at) >= today.getTime()) ?? events.find((e) => e.hasClip);
+  const cam = cameras.find((c) => c.id === pick?.camera);
+  if (!pick || !cam) return [...problems, "filter: the fake has no event with a clip"];
+  const camName = cam.displayName ?? cam.name;
+  const ofCam = events.filter((e) => e.camera === cam.id);
+  try {
+    await waitFor(session, `(() => { const b = document.querySelector('button[aria-label="Camera"]'); b?.click(); return !!b; })()`, "no Camera filter");
+    await waitFor(
+      session,
+      `(() => { const o = [...document.querySelectorAll('[role="listbox"][aria-label="Camera"] [role="option"]')].find((o) => o.textContent.startsWith(${JSON.stringify(camName)})); o?.click(); return !!o; })()`,
+      `the Camera filter does not list ${camName}`,
+    );
+    await session.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await session.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    const rows = await waitFor(session, `(() => { const r = ${ROWS_SEEN}; return r.length === ${ofCam.length} && r.every((x) => x.name === ${JSON.stringify(camName)}) ? r : null; })()`, `the list did not narrow to ${camName}'s ${ofCam.length} event(s)`);
+    out.filter = { camera: camName, rows: rows.length };
+  } catch (err) {
+    out.filter = { camera: camName, rows: await evaluate(session, `${ROWS}.length`).catch(() => null) };
+    problems.push(`filter: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`filter: ${JSON.stringify(out.filter)}`);
+
+  // Select an event that is not the default selection (the oldest with a clip), and see its clip play.
+  const chosen = [...ofCam].reverse().find((e) => e.hasClip) ?? pick;
+  if (breaks.player) fx.FAKE_MEDIA.mp4 = UNDECODABLE_MP4;
+  try {
+    await waitFor(session, `(() => { const r = ${ROWS}.find((r) => r.getAttribute("data-event-id") === ${JSON.stringify(chosen.id)}); r?.click(); return r?.getAttribute("aria-selected") === "true"; })()`, "the event's row did not select");
+    out.selected = true;
+    await waitFor(session, `!!${PLAYER}`, "the player shows no clip");
+    // Decoded frames, not just a loaded element: a picture size, frames counted and time moving.
+    const seen = `(() => { const v = ${PLAYER}; return v ? { width: v.videoWidth, frames: v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: v.currentTime, error: v.error?.message ?? (v.error ? String(v.error.code) : null) } : null; })()`;
+    const played = await waitFor(session, `(() => { const s = ${seen}; return s && (s.error || (s.width > 0 && s.frames >= 5 && s.time > 0.5)) ? s : null; })()`, "", WYZE_WAIT_MS).catch(() => evaluate(session, seen));
+    out.player = played;
+    if (!(played?.width > 0 && played.frames >= 5 && played.time > 0.5)) problems.push(`player: the clip decoded no frames (${JSON.stringify(played)})`);
+  } catch (err) {
+    problems.push(`player: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`player: ${JSON.stringify(out.player ?? null)}; Wyze event list requests so far: ${fake.count(PATHS.eventList)}`);
+
+  // Save clip into the run's temp folder.
+  try {
+    await clickButton(session, "Save clip", "main");
+    const saved = await waitFor(session, `(${TOASTS}).find((t) => t.title === "Saved clip" || t.title === "Couldn't save the clip") ?? null`, "", WYZE_WAIT_MS).catch(() => null);
+    const files = existsSync(snapshotDir) && statSync(snapshotDir).isDirectory() ? readdirSync(snapshotDir).filter((f) => f.endsWith(".mp4")) : [];
+    const file = files.length === 1 ? join(snapshotDir, files[0]) : null;
+    const same = file ? Buffer.compare(readFileSync(file), Buffer.from(fx.FAKE_MEDIA.mp4)) === 0 : false;
+    const mode = file ? (statSync(file).mode & 0o777).toString(8) : null;
+    out.save = { toast: saved, files: files.length, sameBytes: same, mode, inFolder: !!file && saved?.detail === file };
+    if (saved?.title !== "Saved clip") problems.push(`save: no clip was saved${saved ? `; the page says "${saved.title}: ${saved.detail}"` : ""}`);
+    else if (!same || !out.save.inFolder) problems.push(`save: the folder holds ${files.length} MP4(s), not the clip where the toast says`);
+    else if (process.platform !== "win32" && mode !== "600") problems.push(`save: the clip is mode ${mode}, not 600`);
+  } catch (err) {
+    problems.push(`save: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`save: ${JSON.stringify(out.save ?? null)}`);
+
+  // Open camera, then a today strip thumbnail back to its event.
+  try {
+    await waitFor(session, `(() => { const a = [...document.querySelectorAll("main a")].find((a) => a.textContent.trim() === "Open camera"); a?.click(); return !!a; })()`, "no Open camera link");
+    await waitFor(session, `location.hash === ${JSON.stringify(`#/camera/${encodeURIComponent(cam.id)}`)}`, "Open camera did not open the Camera view");
+    const thumb = await waitFor(session, `(() => { const t = document.querySelector('[data-slot="today-strip"] [data-slot="today-thumb"]'); if (!t) return null; const id = t.getAttribute("data-event-id"); t.click(); return id; })()`, `the today strip shows no thumbnail for ${camName}`, WYZE_WAIT_MS);
+    await waitFor(session, `location.hash.startsWith("#/events?")`, "the thumbnail did not open Events");
+    const hash = await evaluate(session, "location.hash");
+    const back = await waitFor(session, `(() => { const r = ${ROWS_SEEN}; const s = r.find((x) => x.selected); return s?.id === ${JSON.stringify(thumb)} ? r : null; })()`, "Events did not select the thumbnail's event");
+    out.today = { event: thumb === pick.id || ofCam.some((e) => e.id === thumb), hash: new URLSearchParams(hash.split("?")[1]).get("event") === thumb, onlyCamera: back.every((r) => r.name === camName) };
+    if (!out.today.event) problems.push("today: the thumbnail's event is not one of the camera's");
+    if (!out.today.hash || !out.today.onlyCamera) problems.push(`today: Events opened at ${hash}, not filtered to ${camName} at the event`);
+  } catch (err) {
+    problems.push(`today: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`today strip: ${JSON.stringify(out.today ?? null)}`);
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -732,7 +919,7 @@ async function main() {
   log(`app: ${opts.root}`);
   log(`streamd: ${existsSync(join(opts.root, "resources/bin", STREAMD)) ? "present" : "missing"}`);
 
-  const scratch = mkdtempSync(join(tmpdir(), opts.camera ? "cam-ui-M4.11-e2e-" : opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
+  const scratch = mkdtempSync(join(tmpdir(), opts.events ? "cam-ui-M5.11-e2e-" : opts.camera ? "cam-ui-M4.11-e2e-" : opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
   const userData = join(scratch, "user-data");
   const xdg = join(scratch, "xdg-config");
   mkdirSync(userData, { recursive: true });
@@ -740,14 +927,33 @@ async function main() {
   let fake = null;
   let account = null;
   let camera = null;
+  let events = null;
   if (opts.fake) {
     // In this process, so the run can break it on purpose; never a real Wyze host.
     const { startFakeWyze } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
-    const { ACCOUNTS } = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
+    const fx = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
+    const { ACCOUNTS } = fx;
     account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
-    fake = await startFakeWyze();
+    // --events: the fake's clock stops at its start. It dates events from its clock on every list
+    // (fixtures.ts events()), and an event's id holds its time, so a running clock gives every list
+    // new ids and the clip of a listed event can no longer be found. The budget is raised to match,
+    // since a stopped clock never opens a new rate-limit window.
+    const stopped = Date.now();
+    fake = await startFakeWyze(opts.events ? { clock: () => stopped, budget: 100_000 } : {});
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
+    if (opts.events) {
+      const { PATHS } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
+      // Clips go to the run's temp dir (Save clip uses the snapshot folder). Broken: the folder is a file.
+      const snapshotDir = join(scratch, "clips");
+      if (opts.breakSave) writeFileSync(snapshotDir, "not a folder\n");
+      writeFileSync(join(userData, "settings.json"), JSON.stringify({ snapshotDir }));
+      // Broken list: every event list request answers 500. Broken player: the clip is not decodable (set once the list shows).
+      if (opts.breakList) fake.failNext({ kind: "500", path: PATHS.eventList, times: 100_000 });
+      events = { fake, PATHS, fx, snapshotDir, breaks: { player: !!opts.breakPlayer } };
+      const broken = Object.entries({ list: opts.breakList, player: opts.breakPlayer, save: opts.breakSave }).filter(([, v]) => v).map(([k]) => k);
+      log(`events checks; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
+    }
     if (opts.camera) {
       const { PATHS, FAKE_CODES } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
       // Snapshots go to the run's temp dir. Broken: the folder is a file, so no snapshot can be saved.
@@ -772,7 +978,7 @@ async function main() {
     await waitForApp(session);
     result.appPid = app.child.pid;
     if (opts.fake) {
-      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog, camera })));
+      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog, camera, events })));
       result.streamd = result.streamdSignedIn ?? streamdPids(app.child.pid);
     } else {
       // The wall is the start route; make sure of it.

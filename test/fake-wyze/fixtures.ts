@@ -11,6 +11,8 @@
  * backend has to ask `get_device_Info`), and two devices that are not cameras.
  */
 
+import { readFileSync } from "node:fs";
+
 export type FakeSecondFactor = "none" | "totp" | "sms";
 
 export type FakeAccount = {
@@ -344,11 +346,16 @@ export function events(d: FakeDevice, now: number): FakeEvent[] {
   return [one(1, 10 + n, 103, [1, 2, 3], 12), one(2, 60 + n, 102, [1], 10), one(3, 120 + n, 101, [1, 2], 30)];
 }
 
-/** Invented media the fake serves: a JPEG header and an MP4 `ftyp` box. Never a camera's picture. */
-export const FAKE_MEDIA = {
-  jpg: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x68, 0x02, 0x80, 0x03, 0x01, 0x22, 0x00, 0xff, 0xd9]),
-  mp4: new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31]),
-} as const;
+/**
+ * The media the fake serves, real files so the Events player decodes frames
+ * (M5.11's e2e): the demo's Front door event clip and event-thumbnail.jpg, a
+ * 320x180 frame of it (`ffmpeg -ss 1 -i front-door.mp4 -frames:v 1 -vf
+ * scale=320:180 -q:v 8 -map_metadata -1`). The invented `porch` scene; never a camera's picture.
+ */
+export const FAKE_MEDIA: { readonly jpg: Uint8Array; readonly mp4: Uint8Array } = {
+  jpg: new Uint8Array(readFileSync(new URL("./event-thumbnail.jpg", import.meta.url))),
+  mp4: new Uint8Array(readFileSync(new URL("../fixtures/demo/events/front-door.mp4", import.meta.url))),
+};
 
 const ALL = DEVICES.map((d) => d.mac);
 

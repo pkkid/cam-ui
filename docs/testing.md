@@ -133,12 +133,14 @@ signing in as above, and before signing out, it:
    restarted while it was open, confirms, and waits for the fake to record
    the `restart` action; then checks Den's wall tile plays and decodes new
    frames;
-5. opens Nursery (Cam Pan v3, the fake's camera with `ptz`), presses **Pan
-   right** and checks the stream server's answer. The fake plays every
-   camera as a demo clip without `ptz=true`, so the stream server answers
-   501 and the toast says "This camera's stream does not support that.":
-   the step crossed IPC, the engine and the stream server's API for that
-   camera. A real pan needs a real Pan v3 (a Manual check).
+5. opens Nursery (Cam Pan v3, the fake's camera with `ptz`), presses and
+   holds **Pan right**, checks the arrow lights while held and no failure
+   toast shows, then sends `camera.ptz.goto` and checks it answers ok. The
+   fake plays every camera as a demo clip and keeps `ptz=true` for the Pan
+   camera (`fakeSource` in src/main/streamd.ts), so the stream server moves
+   its demo position: the step crossed IPC, the engine and the stream
+   server's API for that camera. A real pan needs a real Pan v3 (a Manual
+   check).
 
 Sign-in and the first camera list spend most of the Wyze client's budget
 (about 30 requests a minute), so the first writes can wait up to a minute;
@@ -148,6 +150,44 @@ It must fail once more with `--break-control` (the fake refuses every
 `set_property`), `--break-confirm` (the confirm is answered Cancel) and
 `--break-snapshot` (the snapshot folder is a file), each failing only its
 own check.
+
+### Events on the fake
+
+`test/e2e/events-fake.test.ts` runs the script with `--fake --events`. The
+fake serves real media for its events: the demo's Front door clip
+(test/fixtures/demo/events/front-door.mp4) and a JPEG frame of it
+(test/fake-wyze/event-thumbnail.jpg), so the player has frames to decode.
+Before signing in, the run sets Events' last seen to a day ago (the
+`cam-ui:events-seen:v1` view state, then a reload), as for a person who
+last opened Events yesterday; a first run starts it at now and would count
+nothing. The fake's clock is stopped at its start for this run: the fake
+dates its events from its clock on every list, and an event's id holds its
+time, so a running clock would give each list new ids. Then it:
+
+1. checks the topbar's Events button counts unseen events
+   ("Events, N unseen");
+2. opens Events from that button and checks every event `event.list`
+   answers is a row (`data-testid="event-row"`) under its own day header,
+   with its thumbnail decoded, and that the count is gone;
+3. picks the camera with today's newest clip in the **Camera** filter and
+   checks the list narrows to that camera's three events;
+4. selects that camera's oldest event with a clip and checks the player
+   (`data-testid="event-player"`) decodes it: `videoWidth` above 0, at least
+   5 frames and `currentTime` past half a second;
+5. presses **Save clip** and checks one MP4 landed in the run's temp folder
+   (`snapshotDir` in the temp `settings.json`), where the toast says, with
+   the fake's bytes and mode 600 (not checked on Windows);
+6. presses **Open camera**, follows the first today strip thumbnail, and
+   checks Events opens at that event, filtered to the camera.
+
+Every `cam-media://` request reads the event from Wyze again, within the
+client's budget, so thumbnails and the clip can wait; the run allows 75
+seconds for each. About 75 seconds a run.
+
+It must fail twice more: with `--break-player` (the fake's clip is a bare
+`ftyp` box) and `--break-save` (the clip folder is a file) together, each
+failing only its own check; and with `--break-list` (the fake answers 500
+to every event list), which fails the list and the unseen count.
 
 ## Screenshots
 
