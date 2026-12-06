@@ -32,13 +32,47 @@ export type TileLook = {
   picture: "live" | "dim" | "none";
   /** The word over a dimmed picture ("Connecting…", "Reconnecting…"). */
   overlay: string | null;
-  /** The centred watermark for states without a picture. */
-  watermark: { icon: WatermarkIcon; title: string; detail: string | null } | null;
+  /**
+   * The centred watermark for states without a picture. `reason`: why an
+   * offline camera failed, in fixed words (`offlineReason`), smaller under
+   * the detail; never brand text, an address or a key.
+   */
+  watermark: { icon: WatermarkIcon; title: string; detail: string | null; reason?: string | null } | null;
   /** The one button under a watermark: Retry (offline) or Turn on (off). */
   action: "retry" | "turn_on" | null;
   /** The tile's accessible name: "Front door, live". */
   label: string;
 };
+
+/** Fixed words for each `lastError` (docs/ux/overview.md#camera-states); the engine's message is never shown. */
+export const OFFLINE_REASONS = {
+  timeout: "The camera did not answer on your network.",
+  auth: "The camera did not accept its connection keys.",
+  stale_ip: "No answer at its last known address. A DHCP reservation in your router keeps it fixed.",
+  gave_up: "The stream server stopped after repeated crashes.",
+  camera_offline: "The camera stopped answering.",
+  stream_error: "The stream could not start.",
+} as const;
+
+/** Why an offline camera failed, from its stream's `lastError` code and cause; null with no error. */
+export function offlineReason(error: StreamStatus["lastError"] | undefined): string | null {
+  if (!error) return null;
+  if (error.cause === "stale_ip" || error.cause === "gave_up") return OFFLINE_REASONS[error.cause];
+  switch (error.code) {
+    case "timeout":
+    case "auth":
+    case "camera_offline":
+      return OFFLINE_REASONS[error.code];
+    default:
+      return OFFLINE_REASONS.stream_error;
+  }
+}
+
+/** While Retry runs, an offline camera shows Connecting at once, before the stream server says so. */
+export function retryingLook(look: TileLook, name: string): TileLook {
+  if (look.action !== "retry") return look;
+  return { ...look, state: "connecting", look: "connecting", picture: "dim", overlay: "Connecting…", watermark: null, action: null, label: `${name}, connecting` };
+}
 
 /** The camera's state: the stream server's when it reports the camera, else the camera list's. */
 export const stateOf = (camera: CameraView, stream: StreamStatus | undefined): CameraState => stream?.state ?? camera.state;
@@ -95,7 +129,7 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
         ...base,
         look: "offline",
         picture: "none",
-        watermark: { icon: "offline", title: "Offline", detail: seen ? `Last seen ${seen}` : null },
+        watermark: { icon: "offline", title: "Offline", detail: seen ? `Last seen ${seen}` : null, reason: offlineReason(stream?.lastError) },
         action: "retry",
         label: `${name}, offline`,
       };

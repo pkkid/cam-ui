@@ -53,7 +53,7 @@ export type Endpoint = { port: number; token: string };
 
 type State = "idle" | "starting" | "running" | "restarting" | "failed" | "closed";
 
-const FAILED_MESSAGE = "The stream server stopped after repeated crashes.";
+export const FAILED_MESSAGE = "The stream server stopped after repeated crashes.";
 const START_MESSAGE = "The stream server did not start.";
 
 export class StreamdProcess {
@@ -66,6 +66,8 @@ export class StreamdProcess {
   private pending: Promise<Endpoint> | null = null;
   private cameras: StreamCamera[] = [];
   private restarts: number[] = [];
+  /** When it last gave up after repeated crashes (epoch ms), or null. */
+  private gaveUpAt: number | null = null;
   private restartTimer: NodeJS.Timeout | null = null;
   private readonly log: string[] = [];
   /** Waiters for the next ready (or failure) while restarting. */
@@ -89,6 +91,11 @@ export class StreamdProcess {
 
   get status(): State {
     return this.state;
+  }
+
+  /** When it gave up after repeated crashes (epoch ms), while it stays given up; null otherwise. */
+  get failedAt(): number | null {
+    return this.state === "failed" ? this.gaveUpAt : null;
   }
 
   /** The port and token of a running server, starting it if needed. */
@@ -288,6 +295,7 @@ export class StreamdProcess {
     this.restarts = this.restarts.filter((t) => now - t < RESTART_WINDOW_MS);
     if (this.restarts.length >= MAX_RESTARTS) {
       this.state = "failed";
+      this.gaveUpAt = now;
       this.note("error", "stream server gave up after repeated crashes", { restarts: this.restarts.length, why });
       this.flushWaiters(new BackendError("stream_error", FAILED_MESSAGE));
       return;

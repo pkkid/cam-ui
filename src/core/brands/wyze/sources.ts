@@ -80,7 +80,8 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
       ...c,
       p2pId: str(p.p2p_id) ?? c.p2pId,
       enr: str(p.enr) ?? c.enr,
-      ip: c.ip ?? str(p.ip),
+      // Asked fresh (a Retry or an auth failure): the address the per-camera answer gives wins over the list's.
+      ip: fresh.has(id) ? (str(p.ip) ?? c.ip) : (c.ip ?? str(p.ip)),
       dtls: p.dtls === undefined ? c.dtls : p.dtls === 1 || p.dtls === "1",
       iotcAt: now,
     };
@@ -88,7 +89,9 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
   // Merge into what is stored now: a camera list read meanwhile wins for every camera but these.
   const latest = await storedConnections(ctx);
   const next = { ...latest };
-  for (const [id, c] of Object.entries(filled)) if (latest[id]?.mac === c.mac) next[id] = { ...latest[id], ...c, ip: latest[id]?.ip ?? c.ip };
+  for (const [id, c] of Object.entries(filled)) {
+    if (latest[id]?.mac === c.mac) next[id] = { ...latest[id], ...c, ip: fresh.has(id) ? (c.ip ?? latest[id]?.ip) : (latest[id]?.ip ?? c.ip) };
+  }
   await ctx.save({ cameras: next });
   return next;
 }
@@ -96,8 +99,8 @@ async function fillFromIotc(ctx: WyzeContext, connections: Record<M.CameraId, Wy
 /**
  * Sources for every supported camera with complete details. Reads the
  * camera list first when nothing is stored yet or the stored ids are M3's. `fresh`: cameras whose keys
- * the stream server just refused (`auth`); their details are asked again
- * whatever their age.
+ * the stream server just refused (`auth`) or that a Retry reads again; their details are asked again
+ * whatever their age, and the address that answer gives wins over the list's.
  */
 export async function listSources(ctx: WyzeContext, fresh: readonly M.CameraId[] = []): Promise<M.StreamSource[]> {
   // Nothing stored yet, or details stored by M3 under "wyze:<MAC>" ids: read the list (which also moves their settings).

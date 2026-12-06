@@ -158,6 +158,31 @@ describe("createStreamClient", () => {
     for (const c of CAMERAS) expect(logs).not.toContain(c.source);
   });
 
+  it("reports every camera offline with the gave_up cause once the server has given up, and revive starts it again", async () => {
+    const client = make("crash");
+    await client.setCameras(CAMERAS);
+    const { token } = await client.process.ready();
+    await vi.waitFor(() => expect(client.process.status).toBe("failed"), { timeout: 10_000, interval: 50 });
+    const all = await client.status();
+    expect(all.map((s) => [s.camera, s.state, s.lastError?.code, s.lastError?.cause])).toEqual([
+      ["cam-1", "offline", "stream_error", "gave_up"],
+      ["cam-2", "offline", "stream_error", "gave_up"],
+    ]);
+    expect(JSON.stringify(all)).not.toContain(token);
+    expect(JSON.stringify(all)).not.toContain("s3cr3t");
+    expect(await client.status("cam-2")).toHaveLength(1);
+
+    const starts = () => client.process.logs().filter((l) => l.includes("stream server ready")).length;
+    const before = starts();
+    await client.revive();
+    // A new server ran (this fake crashes again at once, so it may already be restarting).
+    expect(starts()).toBe(before + 1);
+    // Revive never starts a server that has not given up.
+    const ok = make();
+    await ok.revive();
+    expect(ok.process.status).toBe("idle");
+  });
+
   it("answers stream_error after close", async () => {
     const client = make();
     await client.status();

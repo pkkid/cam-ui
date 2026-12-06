@@ -67,6 +67,10 @@ it gets the whole window: no hero, no sections, no 1000px column.
   own connection adds Connecting (first connection coming up) and
   Reconnecting (it dropped; retried after 1s, 2s, 4s ... 15s).
 - Reconnect runs `stream.restart` and starts the tile's connection afresh.
+  The Offline tile's **Retry** does the same (the engine looks the camera up
+  again first) and shows Connecting at once; the tile says why it is
+  offline in `text-2xs` under "Last seen" (the reasons are in
+  [../overview.md#camera-states](../overview.md#camera-states)).
 - Settings, Wall applies here: Default layout (until a layout is picked for
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.

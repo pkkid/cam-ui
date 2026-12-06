@@ -5,7 +5,7 @@ import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../../../../core
 import { LIVE_EVENT_MS } from "../../../../core/demo/backend";
 import { CAMERA_STATES, type CameraState, type CameraView, type EventView, type StreamStatus } from "../../../../core/model";
 import { EVENT_LIST_PARAMS } from "~/lib/events";
-import { inMotion, lookWithEvents, MOTION_MS, motionTimes, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
+import { inMotion, lookWithEvents, MOTION_MS, motionTimes, OFFLINE_REASONS, offlineReason, retryingLook, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
 
 const NOW = Date.parse("2026-12-04T16:42:07Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -79,9 +79,32 @@ describe("tile look per state", () => {
 
   it("shows Offline with when it was last seen and Retry", () => {
     const look = tileLook(camera({ state: "offline" }), stream({ state: "offline", since: iso(NOW - 2 * 3_600_000) }), NOW);
-    expect(look.watermark).toEqual({ icon: "offline", title: "Offline", detail: "Last seen 2h ago" });
+    expect(look.watermark).toEqual({ icon: "offline", title: "Offline", detail: "Last seen 2h ago", reason: null });
     expect(look.action).toBe("retry");
     expect(tileLook(camera({ state: "offline" }), undefined, NOW).watermark?.detail).toBeNull();
+  });
+
+  it("says why an offline camera failed, in fixed words per code and cause", () => {
+    const at = iso(NOW);
+    const reasonOf = (lastError: StreamStatus["lastError"]) => tileLook(camera({ state: "offline" }), stream({ state: "offline", lastError }), NOW).watermark?.reason;
+    expect(reasonOf({ code: "timeout", message: "The stream failed.", at })).toBe("The camera did not answer on your network.");
+    expect(reasonOf({ code: "auth", message: "The stream failed.", at })).toBe("The camera did not accept its connection keys.");
+    expect(reasonOf({ code: "stream_error", message: "x", at, cause: "stale_ip" })).toBe("No answer at its last known address. A DHCP reservation in your router keeps it fixed.");
+    expect(reasonOf({ code: "stream_error", message: "x", at, cause: "gave_up" })).toBe("The stream server stopped after repeated crashes.");
+    expect(reasonOf({ code: "stream_error", message: "x", at })).toBe("The stream could not start.");
+    expect(reasonOf({ code: "camera_offline", message: "Garage stopped answering.", at })).toBe("The camera stopped answering.");
+    // Anything else gets the plain words; the message (which could carry brand text) never shows.
+    expect(reasonOf({ code: "brand_thing", message: "wyze://192.0.2.10 enr=s3cr3t", at })).toBe(OFFLINE_REASONS.stream_error);
+    expect(reasonOf(null)).toBeNull();
+    expect(offlineReason(undefined)).toBeNull();
+    for (const words of Object.values(OFFLINE_REASONS)) expect(words).not.toMatch(/\d+\.\d+\.\d+|wyze|\u2014/i);
+  });
+
+  it("shows Connecting at once while Retry runs, and leaves other states alone", () => {
+    const offline = tileLook(camera({ state: "offline" }), stream({ state: "offline" }), NOW);
+    expect(retryingLook(offline, "Front door")).toMatchObject({ state: "connecting", look: "connecting", picture: "dim", overlay: "Connecting…", watermark: null, action: null, label: "Front door, connecting" });
+    const off = tileLook(camera({ state: "off" }), stream({ state: "off" }), NOW);
+    expect(retryingLook(off, "Front door")).toBe(off);
   });
 
   it("shows Camera off with since when and Turn on", () => {

@@ -85,6 +85,7 @@ function fakeServer() {
     ),
     connect: async (camera) => (calls.push(`connect ${camera}`), "v=0"),
     restart: async (camera) => void calls.push(`restart ${camera}`),
+    revive: async () => void calls.push("revive"),
     setQuality: async (camera, q) => void calls.push(`quality ${camera} ${q}`),
     ptz: async (camera, action) => void calls.push(`ptz ${camera} ${action.kind}`),
   };
@@ -285,7 +286,7 @@ describe("createLiveStreams", () => {
     await live.setQuality("wyze:A", "sd");
     await expect(live.ptz?.("wyze:WEBRTC", { kind: "ptz_home" })).rejects.toMatchObject({ code: "not_supported" });
     await live.ptz?.("wyze:A", { kind: "ptz_move", direction: "up", steps: 1 });
-    expect(calls).toEqual(["connect wyze:A", "restart wyze:A", "quality wyze:A sd", "ptz wyze:A ptz_move"]);
+    expect(calls).toEqual(["connect wyze:A", "revive", "restart wyze:A", "quality wyze:A sd", "ptz wyze:A ptz_move"]);
   });
 
   it("rewrites sources for dev:fake and never logs one", async () => {
@@ -370,10 +371,95 @@ describe("createLiveStreams", () => {
       await live.idle();
       expect(a.state.camerasCalls).toBe(1);
       expect(lists).toHaveLength(1);
-      expect((await live.status("wyze:A"))[0]?.lastError).toEqual({ code: "stream_error", message: DHCP_HINT, at: "2026-12-05T10:00:00Z" });
+      expect((await live.status("wyze:A"))[0]?.lastError).toEqual({ code: "stream_error", message: DHCP_HINT, at: "2026-12-05T10:00:00Z", cause: "stale_ip" });
       // Live again: the hint goes.
       errors.delete("wyze:A");
       expect((await live.status("wyze:A"))[0]?.lastError).toBeNull();
+    });
+  });
+
+  describe("Retry (restart)", () => {
+    it("after the once-only refresh gave the DHCP hint, reads the camera afresh and always redials at the same address", async () => {
+      const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+      const { server, lists, errors, calls } = fakeServer();
+      const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+      await live.status();
+      errors.set("wyze:A", { code: "timeout", at: "2026-12-05T10:00:00Z" });
+      await live.status();
+      await live.idle();
+      expect((await live.status("wyze:A"))[0]?.lastError).toMatchObject({ code: "stream_error", cause: "stale_ip" });
+      // The engine acted once on that failure: polling again never asks the brand or redials.
+      await live.status();
+      await live.idle();
+      expect(a.state.camerasCalls).toBe(1);
+      expect(calls).toEqual([]);
+
+      await live.restart("wyze:A");
+      // A fresh lookup: the camera list and that camera's own details, then a redial though nothing changed.
+      expect(a.state.camerasCalls).toBe(2);
+      expect(a.state.fresh.at(-1)).toEqual(["wyze:A"]);
+      expect(lists).toHaveLength(1);
+      expect(calls).toEqual(["revive", "restart wyze:A"]);
+      // The hint is not shown for the old failure once Retry ran.
+      expect((await live.status("wyze:A"))[0]?.lastError).toMatchObject({ code: "timeout" });
+    });
+
+    it("sends a changed address and lets that redial, without a second one", async () => {
+      const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+      const { server, lists, calls } = fakeServer();
+      const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+      await live.status();
+      a.state.next = [src("wyze:A", "192.0.2.77")];
+      await live.restart("wyze:A");
+      expect(lists.at(-1)?.[0]?.source).toContain("192.0.2.77");
+      // The stream server redials a camera whose source changed by itself.
+      expect(calls).toEqual(["revive"]);
+    });
+
+    it("still redials with what it has when the brand cannot be read", async () => {
+      const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+      const { server, calls } = fakeServer();
+      const log = vi.fn();
+      const live = createLiveStreams({ backends: [a.backend], server, log, listWaitMs: 50 });
+      await live.status();
+      a.backend.cameras = async () => Promise.reject(new Error("rate limited"));
+      await live.restart("wyze:A");
+      expect(calls).toEqual(["revive", "restart wyze:A"]);
+      expect(log).toHaveBeenCalledWith("[cam-ui] a camera refresh failed");
+    });
+
+    it("against the fake Wyze: a new list read and get_device_Info for that camera, then a redial", async () => {
+      const now = Date.UTC(2026, 11, 5, 12, 0, 0);
+      const wyze = await startFakeWyze({ clock: () => now });
+      try {
+        const secrets = memory();
+        const c = new WyzeClient({ hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] });
+        const r = await c.auth<{ access_token: string; refresh_token: string }>({
+          path: PATHS.login,
+          body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
+          apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
+        });
+        secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token }, idKey: "00".repeat(32) };
+        const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock: () => now, retryBackoffMs: [0, 0] });
+        const nursery = cameraId("02AA00000007", "00".repeat(32));
+        const { server, errors, calls } = fakeServer();
+        const live = createLiveStreams({ backends: [backend], server, clock: () => now, listWaitMs: 50 });
+        await live.status();
+        errors.set(nursery, { code: "timeout", at: "t1" });
+        await live.status();
+        await live.idle();
+        const list = wyze.count(PATHS.objectList);
+        const info = wyze.count(PATHS.iotcInfo) + wyze.count(PATHS.deviceInfo);
+
+        await live.restart(nursery);
+        expect(wyze.count(PATHS.objectList)).toBe(list + 1);
+        const asked = wyze.requests.filter((x) => x.path === PATHS.iotcInfo || x.path === PATHS.deviceInfo);
+        expect(asked.slice(info).every((x) => x.body.device_mac === "02AA00000007")).toBe(true);
+        expect(asked.slice(info).length).toBeGreaterThan(0);
+        expect(calls).toEqual(["revive", `restart ${nursery}`]);
+      } finally {
+        await wyze.close();
+      }
     });
   });
 

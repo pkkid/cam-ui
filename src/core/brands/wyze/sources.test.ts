@@ -150,6 +150,21 @@ describe("Wyze sources", () => {
     expect(wyze.count(PATHS.iotcInfo)).toBe(3);
   });
 
+  it("takes the address get_device_Info reports for a camera asked fresh, and the stored one otherwise", async () => {
+    const { ctx } = await signedIn();
+    const nursery = idOf("02AA00000007");
+    await listSources(ctx);
+    const stored = (await ctx.load()).cameras ?? {};
+    // A stale address inside the hour (the camera moved; a list read meanwhile would say the same).
+    await ctx.save({ cameras: { ...stored, [nursery]: { ...(stored[nursery] as WyzeConnection), ip: "192.0.2.250", iotcAt: now } } });
+    const hostOf = (list: { camera: string; url: string }[]) => new URL(list.find((s) => s.camera === nursery)?.url ?? "").hostname;
+    expect(hostOf(await listSources(ctx))).toBe("192.0.2.250");
+    const info = wyze.count(PATHS.deviceInfo);
+    const fresh = await listSources(ctx, [nursery]);
+    expect(wyze.count(PATHS.deviceInfo)).toBe(info + 1);
+    expect(hostOf(fresh)).toBe(DEVICES.find((d) => d.mac === "02AA00000007")?.device_params.ip);
+  });
+
   it("keeps every other source when Wyze refuses one camera's details, and does not ask again within the hour", async () => {
     const { ctx, secrets } = await signedIn();
     // get_iotc_info answers the gateway error, and get_device_Info has no P2P keys for a device the fake does not type as a camera.
