@@ -30,7 +30,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
-| M5 | Events: event list, clips, the today strip, Events view | |
+| M5 | Events: event list, clips, the today strip, Events view | planned |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
@@ -659,3 +659,156 @@ Carried from M4 (to M5 unless the review says otherwise):
 - `CAPABILITY_METHODS.ptz` in `src/core/backend.ts` says `runAction` though pan goes through the stream server.
 - e2e: sign-out once did not finish in time after the camera checks (1 in about 20 runs); the restart check cannot catch a UI that confirms and also restarts without waiting.
 - Still open from M3: second-factor route, Wyze error codes and `get_iotc_info` unconfirmed live; `streamd` confirms lists by ids only; audit redaction by field name only. From M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.
+
+## M5: Events
+
+Goal: see what every camera recorded: the Events view lists the account's
+motion, sound and person events with thumbnails and plays each clip, the
+Camera view shows today's events on a strip, wall tiles flag motion from
+real events, and `event.list`, `event.get` and `event.clip.save` work from
+the window, the CLI and MCP alike. Real Wyze cameras also gain the
+controls M4 hid (night vision, status light, flip, spotlight) where the
+maintainer's capture shows their property.
+In: `event.list`, `event.get`, `event.clip.save`; the demo's events with
+playable clips; a `cam-media://` host protocol that serves thumbnails and
+clips from core (memory only, never to disk); the read-only capture of
+`get_event_list` and every camera's `property_list`; Wyze signed requests
+to the app-core host, `get_event_list` and media fetch; the Wyze control
+map from the capture diff; the Events view (mockup 03) with its header
+chart and filter bar ported from Mesh UI; the today strip; the wall's
+Motion chip and an unseen count from events; an e2e run on the fake; the
+M4 carry-overs.
+Out: `event.delete` and any write to the cloud's recordings, SD card
+playback, notifications or push, a timeline scrubber, Talk, the WebRTC
+(KVS) path.
+
+Preflight: the maintainer confirms M3's and M4's manual checks ran (the M4
+review chose to run them before merging; neither list is ticked on
+`main`). Mid-run: as soon as M5.1 merges, the lead asks the maintainer to
+run `pnpm wyze:capture` twice, toggling night vision, status light, flip
+and spotlight in the Wyze app between the runs, and to commit the
+reviewed shapes on `capture/wyze-events` into `milestone/M5`. M5.9 and
+M5.10 wait on that commit; the rest of the milestone does not. Agents
+never fetch a real thumbnail or clip (AGENTS.md): Wyze media is built and
+tested against the fake only.
+
+Done when:
+- `pnpm check` passes; every new command has tests through
+  `engine.execute` on demo, including `bad_params`, `not_supported` and
+  the images gate on the CLI and MCP; the Wyze client's events and signed
+  requests are tested against `test/fake-wyze/`.
+- `pnpm dev:demo` and `pnpm dev:fake` open Events (topbar, palette, the
+  today strip) with the header chart, filters, day groups, keyboard
+  selection and a clip that plays; Save clip writes an MP4 to the
+  snapshots folder (`ui:shot` light and dark).
+- No thumbnail or clip touches disk except an explicit Save clip, and no
+  Wyze media URL reaches the renderer, IPC, MCP, logs or errors (test).
+- The capture shapes for `get_event_list` and `property_list` are
+  committed, the fake matches them (shapes test), and every Wyze control
+  mapped in M5 cites the capture.
+- The e2e test opens Events on the fake, filters to one camera, plays a
+  clip and saves it to a temp folder.
+- Manual checks list the real Events view, a real clip, the today strip
+  and each newly mapped control.
+
+Parallelism: 3 waves (6, 5, 1, R); critical path M5.2 > M5.6 > M5.11 >
+M5.R, with the maintainer's capture gating M5.9 and M5.10. Hotspots:
+`src/core/model.ts`, `src/core/demo/backend.ts`,
+`src/core/commands/index.ts` and `src/cli/format.ts` (M5.2 owns; others
+small edits), `test/fake-wyze/server.ts` and `fixtures.ts` (M5.5, then
+M5.9; M5.10 small edits), `src/core/brands/wyze/backend.ts` (M5.5, then
+M5.9; M5.10 small edits), `src/main/index.ts` (M5.3; others small
+edits), `src/renderer/src/lib/events.ts` (M5.2 owns; M5.6, M5.7 and M5.8
+read it), `src/renderer/src/features/camera/CameraView.tsx` (M5.12, then
+M5.7), `src/renderer/src/features/wall/CameraTile.tsx` (M5.12, then M5.8),
+`test/ui-shots/shots.ts`, `docs/architecture/commands.md`, `package.json`
+(small edits by anyone). A story that adds a method to an interface lists
+every wrapper and test double of it (M4 review lesson).
+
+### M5.1 Event and property capture ☐
+- after: M4.R
+- docs: wyze-api/captures.md, wyze-api/endpoints.md (Events), open-questions.md (10), architecture/security.md
+- files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, docs/wyze-api/captures.md, docs/open-questions.md
+- scope: Extend the read-only capture: `get_event_list` on the app-core host (a signed request, written fresh from public clients' behaviour; no AGPL code) for each camera model over the last 24 hours with a small count, keeping the event type and tag enums, the `file_list` entry types and media kind (image or video, file extension or MIME), and the field set; and `get_device_Info`'s `property_list` for every camera, ids and small enum values only, so two runs can be diffed. A `--diff <a> <b>` mode prints which property ids changed value per model. URLs, ids, names and times never reach the output; the existing `checkShape` refuses anything else.
+- done when: tests run the capture against a stub server inside the test (the fake gains events only in M5.5 and M5.9) with planted URLs, MACs, names and timestamps: none in the output; `--diff` names the changed ids for a planted change; the script still refuses without a TTY or under CI. The lead then asks the maintainer for the two runs.
+
+### M5.2 Event commands and the demo ☐
+- after: M4.R
+- docs: architecture/commands.md (event), architecture/data-model.md, architecture/backends.md (demo), architecture/cli-and-mcp.md, architecture/security.md (images), ux/pages/events.md
+- files: src/core/commands/event.ts, src/core/commands/event.test.ts, src/core/commands/index.ts, src/core/model.ts, src/core/demo/backend.ts, src/core/demo/backend.test.ts, src/core/demo/fixtures.ts, scripts/demo-clips.mjs, test/fixtures/demo/events/ (short MP4 clips, committed), src/cli/format.ts, src/cli/format.test.ts, src/renderer/src/lib/events.ts, src/renderer/src/lib/events.test.ts, docs/architecture/commands.md, docs/architecture/data-model.md
+- scope: `event.list` (query, needs `events`; `cameras?`, `types?`, `since?`, `limit?`, newest first, local display names), `event.get` (query; the event plus `thumbnail` and `clip` as `cam-media://` refs the host serves, and on the CLI and MCP the thumbnail image only with Allow camera images on) and `event.clip.save` (write, `sensitive: "image"`, needs `event_clips`; saves an MP4 to the snapshots folder or `path`, never overwrites, mode 600). The demo plays real clips: `demo-clips.mjs` also renders a short MP4 per scene, committed, and the demo's `eventMedia("clip")` returns it. `lib/events.ts` is the renderer's one events hook (poll 30 s on Events, 60 s elsewhere) plus the per-computer "last seen" view state.
+- done when: tests through `engine.execute` on demo cover each command's success, `bad_params`, `not_supported` (Shed), `camera_offline` where it applies, and the images gate on CLI and MCP (`access_denied`, audit without bytes); `cam-ui --demo run event.list` and `event.clip.save --out` work with the format tested; the hook's poll and seen state are tested.
+
+### M5.3 Media from core to the window ☐
+- after: M4.R
+- docs: architecture/security.md (window lockdown, images), architecture/wyze-client.md (Events), architecture/overview.md
+- files: src/main/media.ts, src/main/media.test.ts, src/main/index.ts, src/core/media.ts, src/core/media.test.ts, docs/architecture/security.md
+- scope: A privileged `cam-media://` scheme handled in main: `cam-media://event/<id>/thumbnail|clip` resolves through the engine (`engine.execute` stays the only way a camera's media is fetched: an internal, window-only media read beside `event.get`), never by calling the backend from main, and answers with the right type and byte ranges so `<video>` can seek. Core keeps a small in-memory LRU of media by event id with a byte cap; nothing goes to disk. Only the app's own window may load the scheme; the lockdown still blocks every other origin. Refs are opaque (no brand URL, no camera key), and an unknown or expired ref answers 404.
+- done when: tests serve a demo thumbnail and a clip with ranges, enforce the cap, answer 404 for an unknown ref, refuse another origin, and scan main's log, errors and IPC for any media URL; nothing is written under the user data dir or temp.
+
+### M5.4 Header chart and filter bar from Mesh UI ☐
+- after: M4.R
+- docs: design/design-system.md, ux/pages/events.md (Header, Filter bar), Mesh UI `components/charts/BarChart.tsx`, `components/ui/filter-bar.tsx`, `features/activity/ActivityHero.tsx`
+- files: src/renderer/src/components/charts/BarChart.tsx, src/renderer/src/components/charts/scale.ts, src/renderer/src/components/charts/charts.test.ts, src/renderer/src/components/ui/filter-bar.tsx, src/renderer/src/components/ui/filter-bar.test.ts, src/renderer/src/components/cam/PageHero.tsx, src/renderer/src/features/gallery/ (one entry each)
+- scope: Port Mesh UI's bar chart (stacked series per hour, no gridlines, tooltip), its filter bar (search, multi-select dropdowns, removable chips) and the flat hero (title, status line, chart slot) as they are, with Cam UI's semantic tokens and series colours. No Events logic here.
+- done when: ported tests pass; the gallery shows each piece; `ui:shot` of the gallery entries light and dark.
+
+### M5.5 Wyze signed requests ☐
+- after: M4.R
+- docs: architecture/wyze-client.md, wyze-api/endpoints.md (hosts), open-questions.md (9)
+- files: src/core/brands/wyze/client.ts, src/core/brands/wyze/client.test.ts, src/core/brands/wyze/signing.ts, src/core/brands/wyze/signing.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/README.md
+- scope: The client gains the app-core host: requests signed as public clients describe (a signature header over the sorted body with the app's public constants), sharing the limiter, refresh-once replay and error mapping. The fake checks the signature and refuses a bad one. Written fresh; read wyze-sdk and go2rtc for behaviour only.
+- done when: tests against the fake cover a signed query, a bad signature refused, refresh and replay on the new host, rate limits shared with the old host, and no token or signature in logs or errors.
+
+### M5.6 Events view ☐
+- after: M5.2, M5.3, M5.4
+- docs: ux/pages/events.md, mockups/03-events.html, ux/overview.md (routes), design/design-system.md
+- files: src/renderer/src/features/events/EventsView.tsx, src/renderer/src/features/events/EventsHero.tsx, src/renderer/src/features/events/EventFilters.tsx, src/renderer/src/features/events/EventList.tsx, src/renderer/src/features/events/EventPlayer.tsx, src/renderer/src/features/events/events.test.ts, src/renderer/src/app/router.tsx, src/renderer/src/app/routes.ts, test/ui-shots/shots.ts
+- scope: Route `#/events` in place of Coming soon, in the 1000px column: the hero ("38 events today, most on Driveway" and events per hour for 24 hours by type), the filter bar (search, Camera, Type with unreported types hidden, Range), the list grouped by day with thumbnails from `cam-media://`, the unseen dot, the player pane (plays on select, muted; camera, type, time, length; Save clip; Open camera), `Up` and `Down`, `?camera=` and `?event=` in the route (the today strip links here), and the plan footnote. Opening Events marks events seen.
+- done when: component tests on demo cover filters, grouping, keyboard selection, the unseen dot and marking seen, the route params, Save clip and an empty state; `ui:shot` light and dark, and of a filtered list.
+
+### M5.7 Today strip ☐
+- after: M5.2, M5.3, M5.12
+- docs: ux/pages/camera.md (Today strip), mockups/02-camera.html
+- files: src/renderer/src/features/camera/TodayStrip.tsx, src/renderer/src/features/camera/todayStrip.test.ts, src/renderer/src/features/camera/CameraView.tsx, test/ui-shots/shots.ts
+- scope: Under the control bar, today's events for the camera as small thumbnails on a 24 hour track (local midnight to now), coloured by type; hover shows type and time; a click opens `#/events?camera=<id>&event=<id>`. Hidden for a camera without `events`.
+- done when: component tests on demo cover placement on the track, overlap at a busy hour, the click target, and the hidden case; `ui:shot` light and dark.
+
+### M5.8 Motion on the wall and the unseen count ☐
+- after: M5.2, M5.12
+- docs: ux/pages/wall.md (Tile), ux/pages/events.md (unseen), ux/overview.md (topbar)
+- files: src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/shell/TopBar.tsx, src/renderer/src/features/shell/topbar.test.ts, docs/ux/pages/wall.md
+- scope: The tile's "Motion" label and warning dot follow the camera's latest motion or person event from `lib/events.ts` (30 s) instead of `thumbnailAt`; the topbar's Events button shows the count of unseen events and clears when Events opens.
+- done when: tests on demo show Motion for 30 s after a new event and not for an old one, the count rising with demo events and clearing on opening Events; `ui:shot` of a tile with Motion and the topbar count.
+
+### M5.9 Wyze events ☐
+- after: M5.1 (and the maintainer's capture commit), M5.5
+- docs: wyze-api/endpoints.md (Events), wyze-api/captures.md, architecture/wyze-client.md (Events), architecture/brands.md, open-questions.md (10)
+- files: src/core/brands/wyze/events.ts, src/core/brands/wyze/events.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/backend.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/shapes.test.ts, docs/wyze-api/endpoints.md, docs/open-questions.md
+- scope: The Wyze backend's `events()` from `get_event_list` (cameras in batches inside the limiter, `since` as `begin_time`, types mapped from the captured tags, `hasClip` from `file_list`) and `eventMedia()` (the signed URL looked up per call, https only, size cap, never stored or logged). `events` and `event_clips` are granted only to models the capture shows them for. The fake answers the captured shape and serves invented media.
+- done when: tests against the fake cover the mapping for each captured tag, paging and `since`, a clip and a thumbnail through `eventMedia`, a refused or expired URL, the shapes test passing, and no URL in any result, log or error; endpoints.md marks `get_event_list` checked with the capture date; open question 10 answered as far as the capture shows.
+
+### M5.10 Wyze controls from the capture ☐
+- after: M5.1 (and the maintainer's capture commit)
+- docs: wyze-api/captures.md, wyze-api/endpoints.md (property ids), reviews/M4.md (question 1)
+- files: src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, docs/wyze-api/endpoints.md
+- scope: From the capture diff, map night vision, status light, flip and spotlight for each model where the diff shows the property id and its values, citing the capture in a comment; anything the diff does not show stays unmapped. The fake gains the new properties (small edits to `test/fake-wyze/fixtures.ts`).
+- done when: tests against the fake write and read back each newly mapped property per model; no control is granted without a capture entry; endpoints.md lists each id with the capture date.
+
+### M5.11 Events end to end on the fake ☐
+- after: M5.6, M5.9
+- docs: testing.md (main and streamd together)
+- files: test/e2e/events-fake.test.ts, scripts/e2e-smoke.mjs, docs/testing.md
+- scope: Extend the `--fake` e2e: sign in, open Events from the topbar, see the fake's events grouped by day, filter to one camera, select an event and see its clip play (decoded frames in the `<video>`), Save clip into a temp folder, then follow a today strip thumbnail from the Camera view to its event. Runs in `pnpm test:e2e`.
+- done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when the list, the player or Save clip breaks (shown by breaking each on purpose).
+
+### M5.12 M4 carry-overs ☐
+- after: M4.R
+- docs: reviews/M4.md (open items), ux/pages/wall.md, ux/pages/camera.md
+- files: src/main/streamd.ts, src/main/streamd.test.ts, src/core/backend.ts, src/renderer/src/features/camera/CameraView.tsx, src/renderer/src/features/wall/TileMenu.tsx, src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/tileMenu.test.ts, src/renderer/src/components/ui/status.tsx, src/renderer/src/features/shell/Crumbs.tsx, src/renderer/src/features/shell/TopBar.tsx
+- scope: `fakeSource` keeps `ptz=true` so the fake pans; floodlight cameras get the light tool on wall tiles; the status chip says "Missing connection details" where the tile does; drop the dead "later milestone" fallbacks in `CameraView.tsx`; `CAPABILITY_METHODS.ptz` tells the truth about the stream server; crumbs keep their room below 1100px; a control change waiting on the Wyze request budget shows "Waiting for Wyze…" rather than nothing.
+- done when: tests for the fake pan reaching the demo position, the floodlight tool and its hidden case, the chip wording, the capability table, and the waiting hint; `ui:shot` of the topbar at 1000px and the floodlight tile.
+
+### M5.R Review ☐
+- owner: maintainer
+- after: M5.1, M5.2, M5.3, M5.4, M5.5, M5.6, M5.7, M5.8, M5.9, M5.10, M5.11, M5.12
