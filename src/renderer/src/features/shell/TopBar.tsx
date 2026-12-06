@@ -36,7 +36,6 @@ import { isMac, runShortcut, useBinding, useShortcut, useShortcutText, withKeys 
 import { toggleAppearance, useResolvedAppearance } from "~/lib/themes";
 import { cn } from "~/lib/utils";
 import { formatRelative } from "../../../../core/format";
-import type { EventView, Iso } from "../../../../core/model";
 import { POLL } from "../../../../core/poll";
 import { Crumbs } from "./Crumbs";
 import { WindowControls } from "./WindowControls";
@@ -137,14 +136,11 @@ export function eventsBadge(count: number, keys: string): { text: string | null;
   };
 }
 
-/** How many of `events` are unseen since `seen`; none until the list has loaded. */
-export const unseenOf = (events: readonly EventView[] | undefined, seen: Iso): number => (events ? unseenCount(events, seen) : 0);
-
 /** Events: the bell with the count of events newer than the last visit (the one shared `event.list` poll). */
 function EventsButton() {
   const { data } = useEvents("elsewhere");
   const { seen } = useLastSeen();
-  const badge = eventsBadge(unseenOf(data, seen), isMac() ? "⌘E" : "Ctrl+E");
+  const badge = eventsBadge(unseenCount(data ?? [], seen), isMac() ? "⌘E" : "Ctrl+E");
   return (
     <Link to={pathFor("events")} title={badge.title} aria-label={badge.label} className={iconButton}>
       <Bell />

@@ -9,8 +9,8 @@ import { demoEngine } from "../../../../core/commands/testkit";
 import { createDemoBackend } from "../../../../core/demo";
 import { LIVE_EVENT_MS } from "../../../../core/demo/backend";
 import type { EventView } from "../../../../core/model";
-import { EVENT_LIST_PARAMS, lastSeen, markSeen, resetSeenMemory } from "~/lib/events";
-import { eventsBadge, unseenOf } from "./TopBar";
+import { EVENT_LIST_PARAMS, lastSeen, markSeen, resetSeenMemory, unseenCount } from "~/lib/events";
+import { eventsBadge } from "./TopBar";
 
 // TopBar.tsx reads the hash router and the system theme at import: a minimal window for node.
 vi.hoisted(() => {
@@ -30,7 +30,6 @@ describe("Events button", () => {
     expect(eventsBadge(0, "Ctrl+E")).toEqual({ text: null, label: "Events", title: "Events (Ctrl+E)" });
     expect(eventsBadge(3, "Ctrl+E")).toEqual({ text: "3", label: "Events, 3 unseen", title: "Events (Ctrl+E)\n3 unseen" });
     expect(eventsBadge(100, "Ctrl+E").text).toBe("99+");
-    expect(unseenOf(undefined, new Date(0).toISOString())).toBe(0);
   });
 
   describe("on demo", () => {
@@ -49,7 +48,7 @@ describe("Events button", () => {
       const count = async () => {
         const res = await engine.execute<EventView[]>("event.list", EVENT_LIST_PARAMS, { fresh: true });
         if (!res.ok) throw new Error(res.error.message);
-        return unseenOf(res.result, lastSeen(now));
+        return unseenCount(res.result, lastSeen(now));
       };
 
       // A new computer: the invented history is not unseen.
