@@ -29,7 +29,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
-| M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | planned |
+| M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
@@ -642,7 +642,20 @@ each add one section), `src/cli/format.ts`,
 - scope: Extend the e2e harness's `--fake` run: sign in, open a camera from the wall, change night vision and see the fake's property change, pan a Pan camera, restart with the confirm and see the tile come back, take a snapshot into a temp folder. Runs in `pnpm test:e2e`.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when a control, the confirm or the snapshot breaks.
 
-### M4.R Review ☐
+### M4.R Review ✅
 - issue: [#96](https://github.com/pkkid/cam-ui/issues/96)
 - owner: maintainer
 - after: M4.1, M4.2, M4.3, M4.4, M4.5, M4.6, M4.7, M4.8, M4.9, M4.10, M4.11
+
+Carried from M4 (to M5 unless the review says otherwise):
+- Wyze night vision, status light, flip and spotlight have no mapped property (review question 1): map them from a `pnpm wyze:capture` diff after toggling each in the Wyze app.
+- Pan and tilt on real hardware is unverified (K11000 units and signs, K11018 scale, K11004 argument); Pan v1, v2 and Pro have no `ptz` until a public client or contributor shows them panning. Drop the go2rtc fork (`streamd/PATCHES.md`) when upstream ships PTZ.
+- `fakeSource` in `src/main/streamd.ts` drops `ptz=true`, so the fake cannot pan and the e2e only proves the step reaches `streamd`.
+- Floodlight cameras have no light tool on wall tiles (M4.9 built Spotlight only).
+- On a camera missing connection details the status chip says "Not supported" while the tile says "Missing connection details" (`components/ui/status.tsx`).
+- `CameraView.tsx` keeps dead "comes in a later milestone" fallbacks for Turn on and Snapshot, now that both commands exist.
+- The first write or Camera view open in the minute after sign-in can wait on Wyze's ~30 requests a minute budget, with no sign of why.
+- The topbar clips the crumbs below about 1100px (the wall too).
+- `CAPABILITY_METHODS.ptz` in `src/core/backend.ts` says `runAction` though pan goes through the stream server.
+- e2e: sign-out once did not finish in time after the camera checks (1 in about 20 runs); the restart check cannot catch a UI that confirms and also restarts without waiting.
+- Still open from M3: second-factor route, Wyze error codes and `get_iotc_info` unconfirmed live; `streamd` confirms lists by ids only; audit redaction by field name only. From M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.
