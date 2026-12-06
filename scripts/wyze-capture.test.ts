@@ -480,6 +480,13 @@ describe("wyze-capture properties", () => {
     expect(() => cap.checkProperties(props)).not.toThrow();
   });
 
+  it("labels a model that is also a returned name as unknown", () => {
+    const info = { data: { property_list: [{ pid: "P3", value: "1" }] } };
+    const snap = cap.propertySnapshot([{ model: "GARAGE", mac: "a", info }, { model: "HL_CAM4", mac: "b", info }], ["garage"]);
+    expect(Object.keys(snap)).toEqual(["unknown#1", "HL_CAM4#1"]);
+    expect(() => cap.checkProperties({ cameras: { "HL_CAM4#1000": {} } })).not.toThrow();
+  });
+
   it("leaves out a camera whose read failed, keeping the others' labels", async () => {
     const { files } = await run("none", undefined, { failInfo: true });
     const props = JSON.parse(files.find((f) => f.name === "properties.json")!.text);

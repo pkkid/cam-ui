@@ -292,7 +292,7 @@ export function assertNoSecrets(text, secrets) {
 
 /** A camera's label in properties.json: its model (or `unknown`) and its place among that model's cameras. */
 const isCameraLabel = (label) => {
-  const m = /^(.+)#\d{1,3}$/.exec(label);
+  const m = /^(.+)#\d{1,5}$/.exec(label);
   return m !== null && (m[1] === "unknown" || isModel(m[1]));
 };
 
@@ -302,15 +302,18 @@ const isCameraLabel = (label) => {
  * `cameras` is `[{ model, mac, info }]`; cameras of one model are numbered in
  * MAC order, so the same camera has the same label in every run. The MAC is
  * used only for that order and never written. A camera whose answer has no
- * `property_list` (a failed read) is left out, not written as empty.
+ * `property_list` (a failed read) is left out, not written as empty. A model
+ * that is also a value Wyze returned elsewhere (`blocked`: a camera named
+ * like its model) is written as `unknown`.
  */
-export function propertySnapshot(cameras) {
+export function propertySnapshot(cameras, blocked = []) {
+  const blockedSet = new Set(blocked);
   const order = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
   const sorted = [...cameras].sort((a, b) => order(String(a.model), String(b.model)) || order(a.mac, b.mac));
   const count = new Map();
   const out = {};
   for (const c of sorted) {
-    const model = isModel(c.model) ? c.model : "unknown";
+    const model = isModel(c.model) && !blockedSet.has(c.model.toLowerCase()) ? c.model : "unknown";
     const n = (count.get(model) ?? 0) + 1;
     count.set(model, n);
     const list = c.info?.data?.property_list;
@@ -562,7 +565,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
     leaves(info, blocked);
     infos.set(d, info);
   }
-  const properties = propertySnapshot(cameras.filter((d) => infos.has(d)).map((d) => ({ model: d.product_model, mac: String(d.mac), info: infos.get(d) })));
+  const properties = propertySnapshot(cameras.filter((d) => infos.has(d)).map((d) => ({ model: d.product_model, mac: String(d.mac), info: infos.get(d) })), [...blocked]);
 
   return finish(files, secrets, [...blocked], properties);
 }
