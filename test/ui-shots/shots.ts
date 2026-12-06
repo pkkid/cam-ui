@@ -282,6 +282,15 @@ export const SHOTS: Record<string, Shot[]> = {
     // Enter runs camera.list and shows its result in the preview.
     palette("dark", "list cameras", "run", true),
   ],
+  /** M5.8: Front door's tile with Motion from its event 4s ago (demo states), and the topbar's unseen count (last seen an hour ago), light and dark. */
+  "wall-motion": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const seenHourAgo = `localStorage.setItem("cam-ui:events-seen:v1", JSON.stringify({ lastSeen: new Date(Date.now() - 3_600_000).toISOString() }));
+    setTimeout(() => location.reload(), 0);`;
+    return [
+      { out: `wall-tile-motion-${theme}.png`, theme, scenario: "states", wait: 7000, crop: `[data-camera="wyze:02DE00000001"]`, cropPad: 8 },
+      { out: `topbar-events-unseen-${theme}.png`, theme, scenario: "states", before: seenHourAgo, wait: 2000, crop: "header" },
+    ];
+  }),
 };
 
 /** Right-clicks a tile (by camera name), opening its tile menu at the tile's centre. */

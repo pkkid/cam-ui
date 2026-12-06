@@ -774,7 +774,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: Under the control bar, today's events for the camera as small thumbnails on a 24 hour track (local midnight to now), coloured by type; hover shows type and time; a click opens `#/events?camera=<id>&event=<id>`. Hidden for a camera without `events`.
 - done when: component tests on demo cover placement on the track, overlap at a busy hour, the click target, and the hidden case; `ui:shot` light and dark.
 
-### M5.8 Motion on the wall and the unseen count ☐
+### M5.8 Motion on the wall and the unseen count ✅ (#134)
 - after: M5.2, M5.12
 - docs: ux/pages/wall.md (Tile), ux/pages/events.md (unseen), ux/overview.md (topbar)
 - files: src/renderer/src/features/wall/CameraTile.tsx, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/shell/TopBar.tsx, src/renderer/src/features/shell/topbar.test.ts, docs/ux/pages/wall.md

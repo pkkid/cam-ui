@@ -4,7 +4,8 @@
  * place (TileState), with chips on the one `videoChip` surface:
  *
  * - bottom left, the name chip: status dot then the name, plus "Motion" in
- *   the warning colour for 30s after an event;
+ *   the warning colour for 30s after the camera's latest motion or person
+ *   event (`useEvents`, polled every 60s off Events, 30s on it);
  * - top left on hover, the stream badge ("HD · LAN"), unless Settings hides it;
  * - top right on hover and focus, the tools: Mute or unmute, Snapshot and
  *   the light, Spotlight or else Floodlight (each only when the camera can,
@@ -22,17 +23,18 @@
  * never changes the border; focus and a drop target show the ring outside it.
  */
 import { Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
-import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { StatusDot, cameraStatus, trackWrite, withMissingDetails } from "~/components/ui/status";
 import { toast } from "~/components/ui/toast";
 import { VideoChip, VideoChipButton } from "~/components/ui/video-chip";
+import { useEvents } from "~/lib/events";
 import { cn } from "~/lib/utils";
-import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
+import type { CameraView, Iso, Quality, StreamStatus } from "../../../../core/model";
 import { lightWrite, type TileActions } from "./TileMenu";
 import { CameraVideo } from "./CameraVideo";
-import { streamBadge, type TileLook } from "./cameraState";
+import { MOTION_MS, motionTimes, streamBadge, type TileLook, withMotion } from "./cameraState";
 import { TileState } from "./TileState";
 import { playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
 import type { WallSettings } from "./useWallPrefs";
@@ -93,8 +95,9 @@ export function CameraTile(props: Props) {
   const playable = props.look.picture === "live";
   const keepFrame = useRef<(() => void) | null>(null);
   const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame);
+  const motion = useMotion(camera.id);
   // "Missing connection details" on its state as on its watermark.
-  const look = withMissingDetails(withConnection(props.look, rtc.state, camera.displayName));
+  const look = withMissingDetails(withConnection(withMotion(props.look, camera.displayName, motion.at, motion.now), rtc.state, camera.displayName));
   const status = cameraStatus(look.look);
   const badge = wall.showBadge ? streamBadge(stream) : null;
   useTileQuality(camera, stream, width, savedQuality, wall.smallQuality, rtc.state === "live");
@@ -200,6 +203,27 @@ export function CameraTile(props: Props) {
       )}
     </div>
   );
+}
+
+/**
+ * The camera's latest motion or person event (the one shared `event.list`
+ * query) and a clock that ticks once more when its 30 seconds end, so
+ * Motion clears on time between polls.
+ */
+function useMotion(id: string): { at: Iso | null; now: number } {
+  const { data } = useEvents("elsewhere");
+  const times = useMemo(() => motionTimes(data ?? []), [data]);
+  const at = times.get(id) ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (!at) return;
+    const left = Date.parse(at) + MOTION_MS - Date.now();
+    if (!(left > 0)) return;
+    const t = setTimeout(() => setNow(Date.now()), left + 50);
+    return () => clearTimeout(t);
+  }, [at]);
+  return { at, now };
 }
 
 /**
