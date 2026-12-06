@@ -33,7 +33,7 @@ cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 | `POST /app/v2/device/set_property` | `device_mac`, `device_model`, `pid`, `pvalue` (a string of digits). Sets the device's property, which `get_device_Info` then answers. An id the device lacks, `P3`, `P5`, or a value that is not digits: code 1001; unknown device: 3001 |
 | `POST /app/v2/auto/run_action` | `provider_key` (model), `instance_id` (MAC), `action_key`. `power_on` / `power_off` set `power_switch` (1, 2) and `P3`; `siren_on` / `siren_off` set `P1049` (1, 2) on devices that have it; `restart` is only recorded. Each key a device took is in `actions`. Any other key: 1001; unknown device: 3001 |
 | `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
-| `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` or `device_id_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). Answers as captured (2026-12-06): `data.event_list` from `events()` in `fixtures.ts`, three per camera that is online and on (tags 103, 102 and 101, `event_value` "13"; the first with `file_list` types 1, 2 and 3, the second a thumbnail only, the third types 1 and 2), and `data.next_page` when more match than `count`. `device_id` is the MAC. Media URLs point at the fake's own `/media/` with a signature. A bad `count` or time: 1001 |
+| `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` or `device_id_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). Answers as captured (2026-12-06): `data.event_list` from `events()` in `fixtures.ts`, dated once from the fake's start time (`fake.eventsAt`) so ids stay the same for its life, three per camera that is online and on (tags 103, 102 and 101, `event_value` "13"; the first with `file_list` types 1, 2 and 3, the second a thumbnail only, the third types 1 and 2), and `data.next_page` when more match than `count`. `device_id` is the MAC. Media URLs point at the fake's own `/media/` with a signature. A bad `count` or time: 1001 |
 | `GET /media/<file>?sig=...` | An event's invented thumbnail (`FAKE_MEDIA.jpg`) or clip (`FAKE_MEDIA.mp4`), as Wyze's CDN would serve it. Each request is in `mediaServed`. `expireMedia()` makes every URL handed out so far answer 403 (expired); `expireMedia({ status, times })` refuses the next requests with that status |
 
 App-core requests (`SIGNED_PATHS`) are checked first: `appid` must be the
@@ -84,6 +84,7 @@ and a lock). Properties follow the capture's ids: `P1`, `P3`, `P5`,
 | `refreshDelayMs` | Holds refresh answers, to line up concurrent requests |
 | `devicesOf(email)` | The account's devices, mutable |
 | `requests`, `count(path)`, `smsSent`, `issued`, `actions` | What the client sent, and every token issued (for secret scans) |
+| `eventsAt` | Epoch ms the events are dated from: the clock at start, fixed for the fake's life |
 
 Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`, and
 `clock` (pass the client's, so reset times line up).
