@@ -115,15 +115,20 @@ checked against the live API by us yet.
 - `events()` asks for the query's cameras in batches of 10 MACs, each
   request through the shared limiter, newest first in pages of 20,
   following `next_page` with `end_time` set just before the oldest event
-  seen, until the limit (default 1000, `event.list`'s maximum, so
-  `event.get` finds any listed event) or `since` (sent as `begin_time`;
+  seen, until the limit (default 1000, `event.list`'s maximum) or `since` (sent as `begin_time`;
   default 14 days back; a `since` after now lists nothing). Types come from the captured tags and value only (table in
   [endpoints.md](../wyze-api/endpoints.md#events)); `hasClip` from a
   `file_list` entry of type 2 or 3; the length from `event_resources`.
 - Cam UI's event id is `<camera id>~<event_ts>~<Wyze event id>`: no MAC,
   and enough to ask for that one event again.
-- `eventMedia()` reads the event again on every call (a second either side
-  of its time), takes the thumbnail (type 1) or the first clip (type 2,
+- `event()` looks one event up by id: one `get_event_list` for only the
+  camera the id names, from a second before its time to a second after.
+  `event.get` and `event.clip.save` use it, never a search of every
+  camera's list. Lookups for the same id that overlap (a thumbnail and
+  its clip asked together) share one request; the answer, URLs included,
+  is dropped as soon as it arrives.
+- `eventMedia()` reads the event again on every call (that same lookup),
+  takes the thumbnail (type 1) or the first clip (type 2,
   else 3), and fetches it: https only (plain http only from a loopback
   fake that is the configured app-core host), no redirects, 30 s timeout,
   8 MB for a thumbnail and 64 MB for a clip, then checks the bytes are a
@@ -132,6 +137,10 @@ checked against the live API by us yet.
   answers `bad_params` (the window's 404); a refused or expired link, a
   link that is not https, or bytes of the wrong kind answer `brand_error`
   (502).
+- Budget: core's media cache ([security.md](security.md#event-media))
+  keeps the bytes, not the URL, so playing a clip, with every `<video>`
+  range request and seek, costs one lookup and one media fetch while it is
+  cached; a thumbnail the same. Requests that arrive together share one.
 
 ## Requests
 

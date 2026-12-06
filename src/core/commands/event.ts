@@ -57,11 +57,24 @@ async function eventSources(ctx: CommandContext, only: Camera[] | null): Promise
 /** Newest first, then by id so equal times keep one order. */
 const newestFirst = (a: CameraEvent, b: CameraEvent) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id);
 
+/**
+ * An optional Backend method: one event by id, or null when the backend has
+ * no such event. A brand that can read one event cheaply (Wyze: one camera,
+ * a narrow window) declares it, so `event.get` and `event.clip.save` never
+ * search a whole list. Declared here until it joins Backend in backend.ts.
+ */
+declare module "../backend" {
+  interface Backend {
+    event?(id: EventId): Promise<CameraEvent | null>;
+  }
+}
+
 /** One event by id from any backend, with its camera and the backend that has it. Unknown: bad_params. */
 async function findEvent(ctx: CommandContext, id: EventId): Promise<{ event: CameraEvent; camera: Camera; backend: Backend }> {
   const cameras = await ctx.cameras();
   for (const { backend, cameras: list } of await eventSources(ctx, null)) {
-    const found = (await backend.events?.({ cameras: list.map((c) => c.id) }))?.find((e) => e.id === id);
+    const found =
+      typeof backend.event === "function" ? await backend.event(id) : (await backend.events?.({ cameras: list.map((c) => c.id), limit: MAX_EVENT_LIMIT }))?.find((e) => e.id === id);
     if (!found) continue;
     const camera = cameras.find((c) => c.id === found.camera);
     if (camera) return { event: found, camera, backend };

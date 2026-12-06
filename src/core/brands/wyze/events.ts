@@ -8,10 +8,14 @@
  * Cameras go in batches, each request through the client's shared limiter;
  * pages follow `next_page`, newest first.
  *
+ * `event()` and `eventMedia()` look one event up by id: one request for
+ * only the camera the id names, in a two-second window around its time.
+ *
  * Media URLs in `file_list` are signed and short-lived. They are never
  * stored, logged or returned: `eventMedia` reads the event again on every
  * call, takes the URL, fetches it (https only, a size cap, no redirects)
- * and hands back the bytes. No URL reaches a result or an error.
+ * and hands back the bytes. No URL reaches a result or an error. Core's
+ * media cache keeps the bytes, so a clip costs one lookup and one fetch.
  * See docs/architecture/wyze-client.md#events.
  */
 
@@ -29,11 +33,7 @@ export const EVENT_LIST_PATH = "/app/v4/device/get_event_list";
 export const EVENT_BATCH = 10;
 /** Events per request. The capture asked for 10; Wyze's own maximum is not known. */
 export const EVENT_PAGE = 20;
-/**
- * Events `events()` answers when the query gives no limit: `event.list`'s
- * maximum, so `event.get` and `event.clip.save` (which look an event up in
- * an unlimited list) find every event the window listed.
- */
+/** Events `events()` answers when the query gives no limit: `event.list`'s maximum. */
 export const DEFAULT_LIMIT = 1000;
 /** How far back `events()` reads when the query gives no `since`: Wyze keeps 14 days of free event clips. */
 export const DEFAULT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
@@ -273,23 +273,63 @@ function isMp4(b: Uint8Array): boolean {
   return b.length >= 12 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70;
 }
 
+/** How far either side of an id's time a lookup asks, in case Wyze's range is exclusive. */
+export const LOOKUP_WINDOW_MS = 1000;
+
+/**
+ * Lookups running now, by event id: callers that ask for the same event
+ * while one runs (a thumbnail and its clip) share it. An entry holds the
+ * listed event, signed URLs included, only until its request answers; it is
+ * dropped then, so no URL outlives the fetch that reads it.
+ */
+const lookups = new WeakMap<WyzeContext, Map<M.EventId, Promise<{ raw: WyzeEvent; camera: M.CameraId } | null>>>();
+
+/**
+ * One event by Cam UI's id: one get_event_list for only the camera the id
+ * names, within `LOOKUP_WINDOW_MS` of its time. Null when the id is not a
+ * Wyze event id or Wyze no longer has the event.
+ */
+function lookup(ctx: WyzeContext, id: M.EventId): Promise<{ raw: WyzeEvent; camera: M.CameraId } | null> {
+  let running = lookups.get(ctx);
+  if (!running) lookups.set(ctx, (running = new Map()));
+  const shared = running.get(id);
+  if (shared) return shared;
+  const p = (async () => {
+    const parsed = parseEventId(id);
+    if (!parsed) return null;
+    const conn = (await connections(ctx, [parsed.camera]))[parsed.camera];
+    if (!conn?.mac) return null;
+    const mac = normalMac(conn.mac);
+    const { list } = await page(ctx, [conn.mac], parsed.ts - LOOKUP_WINDOW_MS, parsed.ts + LOOKUP_WINDOW_MS, EVENT_PAGE);
+    const raw = list.find((e) => e.event_id === parsed.wyzeId && e.event_ts === parsed.ts && typeof e.device_id === "string" && normalMac(e.device_id) === mac);
+    return raw ? { raw, camera: parsed.camera } : null;
+  })();
+  running.set(id, p);
+  const done = () => {
+    if (running.get(id) === p) running.delete(id);
+  };
+  p.then(done, done);
+  return p;
+}
+
+/** `event()`: one event by id from a narrow lookup (see `lookup`), never a search of every camera's list. */
+export async function wyzeEvent(ctx: WyzeContext, id: M.EventId): Promise<M.CameraEvent | null> {
+  const found = await lookup(ctx, id);
+  return found ? toEvent(found.raw, found.camera) : null;
+}
+
 /**
  * `eventMedia()`: reads the event again (its URLs expire, so none is kept),
  * fetches its thumbnail or first clip and checks the bytes are a picture or
  * an MP4. `bad_params` when the event is gone or has no such media;
  * `brand_error` when the link is refused or expired, or not https. No URL
- * in any message.
+ * in any message. Core's media cache (src/core/media.ts) keeps the bytes,
+ * so a clip's range requests call this once.
  */
 export async function wyzeEventMedia(ctx: WyzeContext, id: M.EventId, kind: M.EventMediaKind): Promise<EventMedia> {
-  const parsed = parseEventId(id);
-  const gone = () => new BackendError("bad_params", "Wyze no longer has that event.");
-  if (!parsed) throw gone();
-  const conn = (await connections(ctx, [parsed.camera]))[parsed.camera];
-  if (!conn?.mac) throw gone();
-  // A second either side of the event's time, in case Wyze's range is exclusive.
-  const { list } = await page(ctx, [conn.mac], parsed.ts - 1000, parsed.ts + 1000, EVENT_PAGE);
-  const event = list.find((e) => e.event_id === parsed.wyzeId && typeof e.device_id === "string" && normalMac(e.device_id) === normalMac(conn.mac));
-  if (!event) throw gone();
+  const found = await lookup(ctx, id);
+  if (!found) throw new BackendError("bad_params", "Wyze no longer has that event.");
+  const event = found.raw;
   const all = files(event);
   const file = kind === "thumbnail" ? all.find((f) => f.type === THUMBNAIL_TYPE) : CLIP_TYPES.map((t) => all.find((f) => f.type === t)).find(Boolean);
   if (!file || typeof file.url !== "string") throw new BackendError("bad_params", kind === "clip" ? "That event has no clip." : "That event has no thumbnail.");
