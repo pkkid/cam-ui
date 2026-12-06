@@ -16,6 +16,7 @@
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { version as packageVersion } from "../../package.json";
+import type { Grant } from "../core/access";
 import type { Backend } from "../core/backend";
 import { createDemoBackend, createDemoStreams, type DemoBackend, isDemoBackend } from "../core/demo";
 import { createEngine, type Engine, memorySettings } from "../core/engine";
@@ -42,13 +43,24 @@ export type EngineRequest = {
   userDataDir: string | null;
 };
 
+/**
+ * An engine with the access grant it enforces. A live CLI or MCP engine
+ * carries `accessControl(settings, surface).grant`, so MCP lists tools by the
+ * level and switches set in the window; no `grant` (demo) is never limited.
+ */
+export type HostEngine = { engine: Engine; grant?: () => Promise<Grant> };
+
+export const isHostEngine = (v: Engine | HostEngine): v is HostEngine =>
+  "engine" in v && typeof (v as HostEngine).engine?.execute === "function";
+
 /** What differs per runtime. Tokens and keys never leave the engine the host builds. */
 export interface CliHost {
   version: string;
   /** stdout is a terminal (table output by default). */
   isTTY: boolean;
   env: Record<string, string | undefined>;
-  createEngine(req: EngineRequest): Engine | Promise<Engine>;
+  /** A bare engine, or one with its grant (a live CLI or MCP run). */
+  createEngine(req: EngineRequest): Engine | HostEngine | Promise<Engine | HostEngine>;
   readStdin(): Promise<string>;
   /** stdin is a terminal: `login` asks only there, so a password is never piped in. */
   inputIsTTY: boolean;
@@ -68,6 +80,8 @@ export type CliContext = {
   style: Style;
   /** The engine for this run, built once. */
   engine(surface?: Surface): Promise<Engine>;
+  /** The same engine with its grant, for `mcp`'s tool list. */
+  hostEngine(surface?: Surface): Promise<HostEngine>;
 };
 
 /** A subcommand gets the full argv (global flags included) and returns an exit code. */
@@ -120,7 +134,7 @@ const subcommands: Record<string, Subcommand> = {
   help: runHelp,
   login: runLogin,
   logout: runLogout,
-  mcp: (argv, io, ctx) => import("./mcp").then((m) => m.runMcp(argv, io, () => ctx.engine("mcp"))),
+  mcp: (argv, io, ctx) => import("./mcp").then((m) => m.runMcp(argv, io, () => ctx.hostEngine("mcp"))),
   run: runRun,
   status: runStatus,
 };
@@ -175,13 +189,18 @@ export async function runCli(argv: string[], io: CliIo = defaultIo, host: CliHos
 
   const mode = modeFor(flags, host.env);
   const userDataDir = flags.userDataDir ?? host.env.CAM_UI_USER_DATA_DIR ?? null;
-  let engine: Promise<Engine> | null = null;
+  let built: Promise<HostEngine> | null = null;
+  const hostEngine = (surface: Surface = "cli") =>
+    (built ??= Promise.resolve()
+      .then(() => host.createEngine({ mode, surface, userDataDir }))
+      .then((made) => (isHostEngine(made) ? made : { engine: made })));
   const ctx: CliContext = {
     args,
     host,
     format: flags.format ?? (host.isTTY ? "table" : "json"),
     style: { color: host.isTTY && !flags.noColor && !isTruthy(host.env.NO_COLOR) },
-    engine: (surface = "cli") => (engine ??= Promise.resolve().then(() => host.createEngine({ mode, surface, userDataDir }))),
+    engine: (surface) => hostEngine(surface).then((made) => made.engine),
+    hostEngine,
   };
   try {
     return await run(argv, io, ctx);
@@ -281,7 +300,10 @@ export function ttyLineReader(stdin: NodeJS.ReadStream = process.stdin, out: Nod
     });
 }
 
-export function nodeHost(opts: NodeHostOptions = {}): CliHost {
+/** The Node host always builds a bare (demo) engine. */
+export type NodeHost = Omit<CliHost, "createEngine"> & { createEngine(req: EngineRequest): Engine };
+
+export function nodeHost(opts: NodeHostOptions = {}): NodeHost {
   let lines: AsyncIterator<string> | null = null;
   let tty: ReturnType<typeof ttyLineReader> | null = null;
   const inputIsTTY = process.stdin.isTTY === true;
