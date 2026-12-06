@@ -6,9 +6,9 @@
  * camera cannot do are hidden; items it cannot do right now show disabled
  * with why, as the hover tools do.
  *
- * `tileActions` is the pure part: which of Snapshot, Spotlight, Restart and
- * Turn on a tile shows, and why each is blocked. The tile, the menu and the
- * tests share it.
+ * `tileActions` is the pure part: which of Snapshot, the light (Spotlight,
+ * else Floodlight), Restart and Turn on a tile shows, and why each is
+ * blocked. The tile, the menu and the tests share it.
  *
  * The menu is base-ui's context menu on the shared popover surface, with the
  * shared menu items (components/ui/menu.tsx), so it looks like every menu.
@@ -26,10 +26,18 @@ import type { CameraView } from "../../../../core/model";
 /** One tile action: hidden when the camera cannot do it, else blocked with why, or null when it can run. */
 export type TileAction = { shown: boolean; blocked: string | null };
 
+/** The light a tile can switch: the spotlight, else the floodlight. */
+export type TileLight = TileAction & {
+  kind: "spotlight" | "floodlight";
+  /** "Spotlight", "Floodlight". */
+  label: string;
+  /** The light's last reported state. */
+  on: boolean;
+};
+
 export type TileActions = {
   snapshot: TileAction;
-  /** `on` is the spotlight's last reported state. */
-  spotlight: TileAction & { on: boolean };
+  light: TileLight;
   restart: TileAction;
   turnOn: TileAction;
 };
@@ -37,7 +45,8 @@ export type TileActions = {
 /**
  * What a tile offers for its camera. `has` says whether a command is in the
  * registry. Snapshot works on an offline camera (the cloud thumbnail);
- * Spotlight and Restart need the camera online and on.
+ * the light and Restart need the camera online and on. A camera with both
+ * lights shows the spotlight.
  */
 export function tileActions(camera: CameraView, has: (id: string) => boolean): TileActions {
   const can = (c: CameraView["capabilities"][number]) => camera.capabilities.includes(c);
@@ -51,10 +60,25 @@ export function tileActions(camera: CameraView, has: (id: string) => boolean): T
   const turnOn = action("power", "camera.on", "Turn on", false);
   return {
     snapshot: action("snapshot", "camera.snapshot", "Snapshot", false),
-    spotlight: { ...action("spotlight", "camera.spotlight.set", "Spotlight", true), on: camera.settings.spotlight === true },
+    light: tileLight(camera, action),
     restart: action("restart", "camera.restart", "Restart", true),
     // A Camera off tile always shows Turn on; without power it says why it cannot.
     turnOn: turnOn.shown ? turnOn : { shown: false, blocked: `${name} cannot be turned on from Cam UI` },
+  };
+}
+
+function tileLight(camera: CameraView, action: (capability: "spotlight" | "floodlight", id: string, label: string, needsCamera: boolean) => TileAction): TileLight {
+  const kind = !camera.capabilities.includes("spotlight") && camera.capabilities.includes("floodlight") ? "floodlight" : "spotlight";
+  const label = kind === "spotlight" ? "Spotlight" : "Floodlight";
+  return { ...action(kind, `camera.${kind}.set`, label, true), kind, label, on: camera.settings[kind] === true };
+}
+
+/** The write the light tool runs: switch the tile's light to the other state. */
+export function lightWrite(camera: CameraView, light: TileLight): { id: string; params: { camera: string; on: boolean }; failure: string } {
+  return {
+    id: `camera.${light.kind}.set`,
+    params: { camera: camera.id, on: !light.on },
+    failure: `Could not change the ${light.label.toLowerCase()} on ${camera.displayName}`,
   };
 }
 

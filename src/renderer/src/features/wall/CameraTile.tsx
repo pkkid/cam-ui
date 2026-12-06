@@ -7,9 +7,9 @@
  *   the warning colour for 30s after an event;
  * - top left on hover, the stream badge ("HD · LAN"), unless Settings hides it;
  * - top right on hover and focus, the tools: Mute or unmute, Snapshot and
- *   Spotlight (each only when the camera can, from `tileActions`; Spotlight
- *   shows on or off and is disabled with why while the camera is offline or
- *   off), then Open.
+ *   the light, Spotlight or else Floodlight (each only when the camera can,
+ *   from `tileActions`; the light shows on or off and is disabled with why
+ *   while the camera is offline or off), then Open.
  *
  * The tile streams while its camera is live, it is in view and the window
  * has not been hidden for 30s (`streamWanted`); a stopped tile keeps its
@@ -24,12 +24,13 @@
 import { Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { execute } from "~/app/useCommand";
-import { StatusDot, cameraStatus } from "~/components/ui/status";
+import { affectedBy, execute, invalidate } from "~/app/useCommand";
+import { StatusDot, cameraStatus, trackWrite, withMissingDetails } from "~/components/ui/status";
+import { toast } from "~/components/ui/toast";
 import { VideoChip, VideoChipButton } from "~/components/ui/video-chip";
 import { cn } from "~/lib/utils";
 import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
-import type { TileActions } from "./TileMenu";
+import { lightWrite, type TileActions } from "./TileMenu";
 import { CameraVideo } from "./CameraVideo";
 import { streamBadge, type TileLook } from "./cameraState";
 import { TileState } from "./TileState";
@@ -67,8 +68,17 @@ type Props = {
   /** From `tileActions`. */
   actions: TileActions;
   onSnapshot: () => void;
+  /** Switches the spotlight (the wall's write); a floodlight the tile switches itself (`lightWrite`). */
   onSpotlight: () => void;
 };
+
+/** Switches a floodlight, as the wall's `write` does the spotlight. */
+async function switchLight(camera: CameraView, light: TileActions["light"]): Promise<void> {
+  const w = lightWrite(camera, light);
+  const res = await trackWrite(execute(w.id, w.params));
+  invalidate(affectedBy(w.id));
+  if (!res.ok) toast.error(w.failure, { detail: res.error.message });
+}
 
 /** Waits this long after a resize before switching quality. */
 const QUALITY_SETTLE_MS = 800;
@@ -83,7 +93,8 @@ export function CameraTile(props: Props) {
   const playable = props.look.picture === "live";
   const keepFrame = useRef<(() => void) | null>(null);
   const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame);
-  const look = withConnection(props.look, rtc.state, camera.displayName);
+  // "Missing connection details" on its state as on its watermark.
+  const look = withMissingDetails(withConnection(props.look, rtc.state, camera.displayName));
   const status = cameraStatus(look.look);
   const badge = wall.showBadge ? streamBadge(stream) : null;
   useTileQuality(camera, stream, width, savedQuality, wall.smallQuality, rtc.state === "live");
@@ -164,15 +175,15 @@ export function CameraTile(props: Props) {
             <Camera />
           </VideoChipButton>
         )}
-        {actions.spotlight.shown && (
+        {actions.light.shown && (
           <VideoChipButton
-            aria-label="Spotlight"
-            aria-pressed={actions.spotlight.on}
-            title={actions.spotlight.blocked ?? (actions.spotlight.on ? "Spotlight on" : "Spotlight off")}
-            onClick={onSpotlight}
-            disabled={actions.spotlight.blocked !== null}
+            aria-label={actions.light.label}
+            aria-pressed={actions.light.on}
+            title={actions.light.blocked ?? `${actions.light.label} ${actions.light.on ? "on" : "off"}`}
+            onClick={actions.light.kind === "spotlight" ? onSpotlight : () => void switchLight(camera, actions.light)}
+            disabled={actions.light.blocked !== null}
           >
-            {actions.spotlight.on ? <Lightbulb /> : <LightbulbOff />}
+            {actions.light.on ? <Lightbulb /> : <LightbulbOff />}
           </VideoChipButton>
         )}
         <VideoChipButton aria-label="Open" title="Open (Enter)" onClick={onOpen}>
