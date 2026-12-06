@@ -37,6 +37,7 @@ type camera struct {
 	ts           uint32
 	bytesPerSec  atomic.Int64 // last second's bytes, -1 until measured
 	framesPerSec atomic.Int64 // last second's frames when the source does not say, -1 until measured
+	lastVideo    atomic.Int64 // unix nanoseconds of the player's last video frame (or of going live, before the first)
 }
 
 // Server holds the camera list and answers the HTTP API.

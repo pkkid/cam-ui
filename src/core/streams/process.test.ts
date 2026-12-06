@@ -15,6 +15,11 @@ const alive = (pid: number): boolean => {
   }
 };
 
+/** How many restarts the process has logged: only grows, so a wait on it never misses a short state. */
+const restarts = (proc: StreamdProcess): number => proc.logs().filter((l) => l.includes("stream server restarting")).length;
+/** Slow machines (Windows CI) spawn node slowly: generous, since each wait ends as soon as it holds. */
+const SLOW = { timeout: 15_000, interval: 25 };
+
 const open: StreamdProcess[] = [];
 const make = (opts: StreamdOptions): StreamdProcess => {
   const p = new StreamdProcess(opts);
@@ -62,21 +67,22 @@ describe("StreamdProcess", () => {
     const first = await proc.ready();
     const firstPid = proc.pid as number;
     await crash(first);
-    await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+    // The restart is logged when the exit is seen: wait for that, not for a state that may already have passed.
+    await vi.waitFor(() => expect(restarts(proc)).toBe(1), SLOW);
     const second = await proc.ready();
     expect(proc.status).toBe("running");
     expect(proc.pid).not.toBe(firstPid);
     expect(second.token).not.toBe(first.token);
-    expect((await seen(second)).cameras).toEqual(["cam-1", "cam-2"]);
-    expect(proc.logs().some((l) => l.includes("stream server restarting"))).toBe(true);
+    // The list goes on stdin after the new token; the server may apply it a moment after ready().
+    await vi.waitFor(async () => expect((await seen(second)).cameras).toEqual(["cam-1", "cam-2"]), SLOW);
   });
 
   it(`gives up after ${MAX_RESTARTS} restarts in a minute and answers stream_error`, async () => {
     const onLog = vi.fn();
     const proc = make(fakeOptions("crash", { onLog }));
     await proc.ready();
-    await vi.waitFor(() => expect(proc.status).toBe("failed"), { timeout: 10_000, interval: 50 });
-    expect(proc.logs().filter((l) => l.includes("stream server restarting"))).toHaveLength(MAX_RESTARTS);
+    await vi.waitFor(() => expect(proc.status).toBe("failed"), SLOW);
+    expect(restarts(proc)).toBe(MAX_RESTARTS);
     const err = await proc.ready().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(BackendError);
     expect((err as BackendError).code).toBe("stream_error");
@@ -90,7 +96,7 @@ describe("StreamdProcess", () => {
     const proc = make(fakeOptions("normal", { now: () => now }));
     for (let i = 0; i < MAX_RESTARTS + 2; i++) {
       await crash(await proc.ready());
-      await vi.waitFor(() => expect(proc.status).not.toBe("running"));
+      await vi.waitFor(() => expect(restarts(proc)).toBe(i + 1), SLOW);
       now += 61_000;
     }
     await proc.ready();

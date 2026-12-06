@@ -213,7 +213,7 @@ describe("createStreamdHost", () => {
     const pid = host.clients[0]!.process.pid as number;
     expect(alive(pid)).toBe(true);
     await host.stopAll();
-    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 25 });
     expect(host.clients[0]?.process.status).toBe("closed");
   });
 });
@@ -289,21 +289,28 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     await signIn();
     await engine.execute("stream.status");
     const ep = await host.clients[0]!.process.ready();
-    expect((await seen(ep)).cameras.length).toBe(supported.length);
+    // The list goes on stdin, which the server may apply after ready(): wait for it, not a fixed time.
+    await vi.waitFor(async () => expect((await seen(ep)).cameras.length).toBe(supported.length), { timeout: 10_000, interval: 25 });
 
     // A camera that now needs WebRTC (no source) leaves the list on the next import.
     const gone = EXPECTATIONS.find((e) => e.supported)!;
     const device = wyze.devicesOf(PLAIN.email).find((d) => d.mac === gone.mac)!;
     device.product_model = "GW_BE1";
     expect((await engine.execute("camera.import")).ok).toBe(true);
-    await vi.waitFor(async () => expect((await seen(ep)).cameras).not.toContain(cameraId(gone.mac, ID_KEY)));
-    expect((await seen(ep)).cameras.length).toBe(supported.length - 1);
+    await vi.waitFor(
+      async () => {
+        const cameras = (await seen(ep)).cameras;
+        expect(cameras).not.toContain(cameraId(gone.mac, ID_KEY));
+        expect(cameras.length).toBe(supported.length - 1);
+      },
+      { timeout: 10_000, interval: 25 },
+    );
 
     const client = host.clients[0]!;
     const pid = client.process.pid as number;
     expect(alive(pid)).toBe(true);
     expect((await engine.execute("auth.logout", { brand: "wyze" })).ok).toBe(true);
-    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 25 });
     expect(client.process.status).toBe("idle");
     // The wall polling while signed out starts nothing.
     expect(await engine.execute("stream.status")).toMatchObject({ ok: true, result: [] });
@@ -311,11 +318,11 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
 
     // Signing in again starts a new server that gets the sources on stdin.
     expect(await signIn()).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(client.process.status).toBe("running"));
+    await vi.waitFor(() => expect(client.process.status).toBe("running"), { timeout: 10_000, interval: 25 });
     const next = client.process.pid as number;
     expect(next).not.toBe(pid);
-    const s = await seen(await client.process.ready());
-    expect(s.cameras.length).toBe(supported.length - 1);
+    const nextEp = await client.process.ready();
+    await vi.waitFor(async () => expect((await seen(nextEp)).cameras.length).toBe(supported.length - 1), { timeout: 10_000, interval: 25 });
   });
 
   it("dev:fake plays the fake's cameras as demo clips with --clips", async () => {

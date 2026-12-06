@@ -289,6 +289,11 @@ export type CameraView = Camera & {
   localName: string | null;
   /** From the stream server when it reports the camera, else from the camera. */
   state: CameraState;
+  /**
+   * Set (with state `unsupported`) when the camera is supported but its brand
+   * gave no complete stream source: "Missing connection details". Absent otherwise.
+   */
+  missingDetails?: true;
   /** Left off the wall. */
   hidden: boolean;
   group: string | null;

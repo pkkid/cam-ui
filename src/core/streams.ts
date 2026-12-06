@@ -34,25 +34,34 @@ export interface StreamServer {
    * Optional: stream servers without real sources (demo, none) skip it.
    */
   setCameras?(cameras: StreamCamera[]): Promise<void>;
+  /**
+   * The cameras that have a stream source, as last read from their brands
+   * (no brand call of its own), so a supported camera without one shows
+   * "Missing connection details" instead of `connecting`. Null when not
+   * known (a brand's sources could not be read). Optional: stream servers
+   * without real sources (demo, none) skip it.
+   */
+  served?(): Promise<readonly CameraId[] | null>;
   /** Stops the stream server. Optional, as setCameras. */
   close?(): Promise<void>;
 }
 
-const NOT_YET = "The stream server comes in a later milestone.";
+const NO_SERVER = "No stream server is running.";
 
 /**
- * The stream server before M2: status lists nothing, and anything that would
- * stream answers `stream_error`.
+ * No stream server (an engine built without one, or a host whose
+ * cam-ui-streamd binary is missing): status lists nothing, and anything
+ * that would stream answers `stream_error`.
  */
 export const noStreams: StreamServer = {
   status: async () => [],
   connect: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
   restart: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
   setQuality: async () => {
-    throw new BackendError("stream_error", NOT_YET);
+    throw new BackendError("stream_error", NO_SERVER);
   },
 };

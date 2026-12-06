@@ -166,6 +166,7 @@ alone):
 | Offline | destructive | Watermark `CloudOff`, "Offline", "Last seen 2h ago", **Retry** |
 | Needs the cloud | warning | For WebRTC-path cameras while Wyze's signaling is unreachable: "Waiting for Wyze" |
 | Not supported | muted | Watermark and the model name: "Battery Cam Pro is not supported yet" |
+| Missing connection details | muted | A supported camera its brand gave no complete stream source for (state `unsupported`, preferred path set): watermark "Missing connection details", "Re-import cameras in Settings to fetch them" |
 
 Watermarks follow Mesh UI's off-watermark style (`text-foreground/7` glyph,
 `text-foreground/13` words), centred in the tile, no border or fill beyond

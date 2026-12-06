@@ -626,7 +626,7 @@ each add one section), `src/cli/format.ts`,
 - scope: Enable what M2 and M3 left disabled: Snapshot on the tile menu and tools, Turn on camera on a Camera off tile, Spotlight on tiles whose camera has one, and Restart camera… in the tile menu with its confirm. Remove the "comes in a later milestone" tooltips they replace.
 - done when: tests on demo cover each item, its confirm and its hidden or disabled state without the capability; no "later milestone" tooltip is left on the wall for a built command; `ui:shot` of the tile menu.
 
-### M4.10 M3 carry-overs ☐
+### M4.10 M3 carry-overs ✅ (#109)
 - issue: [#94](https://github.com/pkkid/cam-ui/issues/94)
 - after: M4.3, M4.8
 - docs: reviews/M3.md (open items), architecture/stream-server.md

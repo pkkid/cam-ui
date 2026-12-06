@@ -51,16 +51,23 @@ describe("createStreamClient", () => {
   it("sends the token on every call", async () => {
     const client = make();
     await client.setCameras(CAMERAS);
+    const ep = await client.process.ready();
+    const calls = async () => (await seen(ep)).requests.filter((r) => !r.path.startsWith("/__fake"));
+    // The readiness probe: one GET /status or more (a slow server can 401 or time out the first),
+    // ending in an authorized one. Counted here, not assumed, so a retried probe is no extra call.
+    const probes = await calls();
+    expect(probes.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(probes.map((r) => `${r.method} ${r.path}`))).toEqual(new Set(["GET /status"]));
+    expect(probes.at(-1)?.authorized).toBe(true);
+
     await client.status();
     expect(await client.connect("cam-1", OFFER)).toMatch(/^v=0/);
     await client.restart("cam-1");
     await client.setQuality("cam-1", "sd");
     expect((await client.status("cam-1"))[0]).toMatchObject({ width: 640, height: 360 });
 
-    const ep = await client.process.ready();
-    const requests = (await seen(ep)).requests.filter((r) => !r.path.startsWith("/__fake"));
+    const requests = (await calls()).slice(probes.length);
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
-      "GET /status", // the readiness probe
       "GET /status",
       "POST /cameras/cam-1/webrtc",
       "POST /cameras/cam-1/restart",

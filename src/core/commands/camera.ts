@@ -13,18 +13,34 @@ import type { AppSettings, BrandId, Camera, CameraAction, CameraChange, CameraId
 import { POLL } from "../poll";
 import { type AnyCommand, type CommandContext, cameraParam, defineCommand } from "../spec";
 
-/** A camera's state when the stream server does not report it: from the brand's view of the camera. */
-function cameraState(camera: Camera, stream: StreamStatus | undefined): CameraState {
+/**
+ * A camera's state when the stream server does not report it: from the brand's view of the camera.
+ * `missing`: a supported camera its brand gave no complete stream source for ("Missing connection
+ * details"); it cannot play, so `unsupported`, which the wall tells apart by its preferred path.
+ */
+function cameraState(camera: Camera, stream: StreamStatus | undefined, missing: boolean): CameraState {
   if (stream) return stream.state;
   // No stream path the app can play it on.
   if (camera.path.preferred === null) return "unsupported";
   if (!camera.online) return "offline";
   if (!camera.on) return "off";
+  if (missing) return "unsupported";
   return "connecting";
 }
 
-/** A camera with its local prefs and stream state. */
-export function cameraView(camera: Camera, settings: AppSettings, stream?: StreamStatus): CameraView {
+/**
+ * The cameras a stream server has no source for, from the sources its brands gave
+ * (`StreamServer.served`). Empty when the server does not say or does not know.
+ */
+async function withoutSource(ctx: CommandContext, cameras: readonly Camera[]): Promise<Set<CameraId>> {
+  const served = ctx.streams.served ? await ctx.streams.served().catch(() => null) : null;
+  if (!served) return new Set();
+  const have = new Set(served);
+  return new Set(cameras.filter((c) => c.path.preferred !== null && !have.has(c.id)).map((c) => c.id));
+}
+
+/** A camera with its local prefs and stream state. `missing`: no complete stream source (see cameraState). */
+export function cameraView(camera: Camera, settings: AppSettings, stream?: StreamStatus, missing = false): CameraView {
   const prefs = settings.cameras[camera.id] ?? {};
   const localName = prefs.name ?? null;
   // A group that no longer exists is no group.
@@ -34,7 +50,8 @@ export function cameraView(camera: Camera, settings: AppSettings, stream?: Strea
     path: { ...camera.path, override: prefs.path ?? camera.path.override },
     displayName: localName ?? camera.name,
     localName,
-    state: cameraState(camera, stream),
+    state: cameraState(camera, stream, missing),
+    ...(!stream && missing && camera.path.preferred !== null && camera.online && camera.on ? { missingDetails: true as const } : {}),
     hidden: prefs.hidden === true,
     group,
     order: typeof prefs.order === "number" ? prefs.order : null,
@@ -171,9 +188,10 @@ export const commands: AnyCommand[] = [
       }
       const cameras = await ctx.cameras();
       const streams = await streamsById(ctx);
+      const missing = await withoutSource(ctx, cameras);
       // Read after listing: a brand may have moved saved prefs to new camera ids meanwhile.
       const settings = await ctx.settings.get();
-      const views = cameras.map((c) => cameraView(c, settings, streams.get(c.id)));
+      const views = cameras.map((c) => cameraView(c, settings, streams.get(c.id), missing.has(c.id)));
       return views.filter((v) => group === null || v.group === group).sort(byWallOrder);
     },
   }),
@@ -190,8 +208,8 @@ export const commands: AnyCommand[] = [
     poll: POLL.cameras,
     run: async (ctx, p): Promise<CameraView> => {
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
-      const [settings, stream] = await Promise.all([ctx.settings.get(), ctx.streams.status(camera.id).catch(() => [] as StreamStatus[])]);
-      return cameraView(camera, settings, stream.find((s) => s.camera === camera.id));
+      const [settings, stream, missing] = await Promise.all([ctx.settings.get(), ctx.streams.status(camera.id).catch(() => [] as StreamStatus[]), withoutSource(ctx, [camera])]);
+      return cameraView(camera, settings, stream.find((s) => s.camera === camera.id), missing.has(camera.id));
     },
   }),
 
