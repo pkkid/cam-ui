@@ -30,7 +30,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
-| M5 | Events: event list, clips, the today strip, Events view | planned |
+| M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
@@ -809,6 +809,16 @@ every wrapper and test double of it (M4 review lesson).
 - scope: `fakeSource` keeps `ptz=true` so the fake pans; floodlight cameras get the light tool on wall tiles; the status chip says "Missing connection details" where the tile does; drop the dead "later milestone" fallbacks in `CameraView.tsx`; `CAPABILITY_METHODS.ptz` tells the truth about the stream server; crumbs keep their room below 1100px; a control change waiting on the Wyze request budget shows "Waiting for Wyze…" rather than nothing.
 - done when: tests for the fake pan reaching the demo position, the floodlight tool and its hidden case, the chip wording, the capability table, and the waiting hint; `ui:shot` of the topbar at 1000px and the floodlight tile.
 
-### M5.R Review ☐
+### M5.R Review ✅
 - owner: maintainer
 - after: M5.1, M5.2, M5.3, M5.4, M5.5, M5.6, M5.7, M5.8, M5.9, M5.10, M5.11, M5.12
+
+Carried from M5 (to M6 unless the review says otherwise):
+- Wyze night vision, status light, flip and the logo are not in `property_list` on `HL_CAM4` (capture 2026-12-06, #138); they likely need `streamd` to send setting commands over the P2P session, as PTZ does (review question 2). Hidden on real cameras until then.
+- Unverified on real cameras: Wyze event codes beyond 101, 102, 103 and 13; requests naming several cameras; `begin_time` units; what `file_list` type 3 is; the response to a bad signature (code 1005 is a placeholder).
+- Demo events claim lengths up to 46 s while the demo clips are 4 s, so Length and the clip disagree in demo mode.
+- Dev scripts should refuse a `--fake` flow without `CAM_UI_FAKE_ORIGIN` (a worker's ad hoc CLI call nearly reached real Wyze with the fake's credentials; the harness blocked it).
+- No mounted renderer test for marking events seen (the e2e covers it); the e2e cannot read the pan position, so the press-to-`camera.ptz.move` line is uncovered (#135).
+- `pnpm ui:shot` cannot shoot the dev-only gallery (`#/dev/ui`) without a manual DEV build; add a `--dev` flag to `scripts/ui-shot.mjs`.
+- The capture still names Wyze product models in file names and progress lines (pre-existing; Sol S3 on #128).
+- Still open from M4: Pan and tilt on real hardware unverified (K-command units and signs); drop the go2rtc fork when upstream ships PTZ; e2e sign-out once slow after the camera checks. From M3: second-factor route, Wyze error codes and `get_iotc_info` unconfirmed live; `streamd` confirms lists by ids only; audit redaction by field name only. From M2 and M1: only Backyard has a night clip; default theme Classic vs Gruvbox Hard.
