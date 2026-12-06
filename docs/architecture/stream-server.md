@@ -223,8 +223,7 @@ Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `unauthorized` for a missing or wrong token (checked before routing), 404
 `not_found` for an unknown route or camera id, 501 `not_supported` for a
 camera whose source was refused (`unsupported`) and for a camera that
-cannot pan on `ptz`. (`GET /cameras/{id}/snapshot` is a leftover 501 stub
-to delete; nothing calls it.)
+cannot pan on `ptz`.
 
 `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
 application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the

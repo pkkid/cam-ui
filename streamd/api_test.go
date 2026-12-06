@@ -24,7 +24,7 @@ func TestStatusNeedsToken(t *testing.T) {
 		}
 	}
 	// Other routes are guarded too, before routing.
-	for _, p := range []string{"/cameras/a/snapshot", "/nope"} {
+	for _, p := range []string{"/cameras/a/restart", "/nope"} {
 		if res := h.get(p, ""); res.StatusCode != http.StatusUnauthorized {
 			t.Errorf("%s without token: %d", p, res.StatusCode)
 		}
@@ -109,15 +109,13 @@ func TestStatusFromCameraList(t *testing.T) {
 	})
 }
 
-func TestCameraRoutesNotYet(t *testing.T) {
+// There is no snapshot route: camera.snapshot never asks the stream server (stream-server.md).
+func TestNoSnapshotRoute(t *testing.T) {
 	h := start(t)
 	h.hello()
 	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "front", Source: "demo:front"}}})
 	h.eventually(func() bool { s, _ := h.status(); return len(s.Cameras) == 1 })
-	if res := h.get("/cameras/front/snapshot", testToken); res.StatusCode != http.StatusNotImplemented {
-		t.Errorf("known camera: %d", res.StatusCode)
-	}
-	if res := h.get("/cameras/nope/snapshot", testToken); res.StatusCode != http.StatusNotFound {
-		t.Errorf("unknown camera: %d", res.StatusCode)
+	if res := h.get("/cameras/front/snapshot", testToken); res.StatusCode != http.StatusNotFound {
+		t.Errorf("snapshot route: %d", res.StatusCode)
 	}
 }
