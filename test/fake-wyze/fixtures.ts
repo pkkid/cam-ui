@@ -3,7 +3,7 @@
  * real: MACs are locally administered (`02...`), addresses come from the
  * documentation range 192.0.2.0/24, and p2p ids, `enr` values and keys are
  * made up. Keys and types follow the read-only capture in
- * test/fixtures/wyze/ (checked 2026-12-05, `wyze-shapes.test.ts`).
+ * test/fixtures/wyze/ (checked 2026-12-05 and 2026-12-06, `shapes.test.ts`).
  *
  * The cameras cover every model Cam UI plays in M3 (TUTK on the LAN), one
  * camera Wyze only streams over WebRTC (unsupported in M3), an offline one,
@@ -232,23 +232,51 @@ export function iotcInfo(d: FakeDevice): { p2p_id: string; enr: string; ip: stri
   };
 }
 
-/** Models with a siren (`P1049`), as the capture shows it on `HL_CAM4` and `WYZE_CAKP2JFUS`. */
-const SIREN_MODELS = new Set(["HL_CAM4", "WYZE_CAKP2JFUS"]);
-/** Models with the accessory property (`P1056`): the captured two and the floodlight camera. */
-const ACCESSORY_MODELS = new Set(["HL_CAM4", "WYZE_CAKP2JFUS", "HL_CFL2"]);
+/**
+ * Every property id the capture (2026-12-06, test/fixtures/wyze/properties.json)
+ * shows for a model, with the first camera's small values. Where the capture
+ * kept only a type, the value here is invented in that form: "" for
+ * `string:empty`, digits for `string:digits`, a word for `string`. The
+ * shapes test checks the ids and forms match the capture for every camera.
+ */
+const CAPTURED_PROPERTIES: Readonly<Record<string, FakeProperties>> = {
+  HL_CAM4: {
+    P1: "1", P2: "0", P3: "1", P4: "1", P5: "1", P18: "1", P20: "2", P21: "0", P30: "1",
+    P1001: "1", P1002: "0", P1003: "0", P1004: "0", P1005: "1", P1006: "0", P1007: "0", P1008: "0", P1010: "1",
+    P1013: "49", P1014: "0", P1015: "0", P1017: "0", P1018: "1", P1019: "0", P1020: "0", P1021: "1", P1022: "0",
+    P1033: "0", P1035: "0", P1047: "1", P1048: "1", P1049: "2", P1050: "20261101", P1056: "2", P1060: "1",
+    P1061: "0", P1063: "2", P1067: "255", P1068: "3", P1069: "1", P1070: "30", P1071: "1", P1072: "7",
+    P1074: "", P1075: "0", P1076: "0", P1077: "1", P1078: "fake", P1079: "0", P1080: "", P1081: "",
+    P1622: "fake", P1623: "fake", P3000: "0",
+  },
+  WYZE_CAKP2JFUS: {
+    P1: "1", P2: "0", P3: "1", P4: "1", P5: "1", P18: "1", P19: "0", P20: "2", P30: "0",
+    P1001: "1", P1002: "0", P1003: "0", P1004: "0", P1005: "1", P1006: "0", P1007: "0", P1008: "0", P1010: "1",
+    P1014: "0", P1015: "0", P1017: "0", P1018: "1", P1019: "1", P1020: "1", P1021: "1", P1022: "0",
+    P1033: "0", P1035: "0", P1047: "1", P1048: "1", P1049: "2", P1050: "20261101", P1056: "2", P1073: "fake",
+    P1074: "", P1301: "0", P1306: "1", P1307: "1", P1308: "1", P1309: "0", P1310: "300", P1311: "0",
+    P1312: "0", P1901: "0", P3000: "0",
+  },
+};
+
+/** The accessory property (`P1056`) beyond the captured two models: the floodlight camera. */
+const ACCESSORY_MODELS = new Set(["HL_CFL2"]);
 
 /**
- * Properties for `get_device_Info`, ids as the capture shows them (see
- * src/core/brands/wyze/properties.ts): `P1` notifications, `P3` power (kept
- * in step with `power_switch`), `P5` online, `P1001` and `P1047` motion
- * detection, `P1048` sound, `P1049` siren (1 on, 2 off), `P1056` the
- * accessory or floodlight (1 on, 2 off). The fake applies `set_property`
- * and `run_action` to its own copy.
+ * Properties for `get_device_Info`. The captured models (`HL_CAM4`,
+ * `WYZE_CAKP2JFUS`) carry every id the capture shows; the rest carry only
+ * what Cam UI maps (src/core/brands/wyze/properties.ts). On top, per
+ * device: `P1` notifications, `P3` power (kept in step with
+ * `power_switch`), `P5` online, `P1001` and `P1047` motion detection,
+ * `P1048` sound, `P1049` siren (1 on, 2 off), `P1056` the accessory or
+ * floodlight (1 on, 2 off). The fake applies `set_property` and
+ * `run_action` to its own copy.
  */
 export function properties(d: FakeDevice): FakeProperties {
   const n = Number.parseInt(d.mac.slice(-2), 16);
   const motion = n % 4 ? "1" : "0";
   const props: FakeProperties = {
+    ...CAPTURED_PROPERTIES[d.product_model],
     P1: n % 2 ? "1" : "0",
     P3: d.device_params.power_switch === 2 ? "0" : "1",
     P5: d.conn_state === 1 ? "1" : "0",
@@ -256,47 +284,70 @@ export function properties(d: FakeDevice): FakeProperties {
     P1047: motion,
     P1048: "1",
   };
-  if (SIREN_MODELS.has(d.product_model)) props.P1049 = "2";
   if (ACCESSORY_MODELS.has(d.product_model)) props.P1056 = "2";
   return props;
 }
 
 /**
- * One event as the fake's `get_event_list` answers it. Field names follow
- * public clients until the capture (M5.1) shows Wyze's; M5.9 matches them.
- * Media URLs point at a host that does not exist.
+ * One event as the fake's `get_event_list` answers it, keys as the capture
+ * shows them (test/fixtures/wyze/get_event_list.*.json, 2026-12-06).
+ * `device_id` is the MAC. `file_list` holds paths on the fake's own origin
+ * (`/media/...`); the server adds its origin and a signature, so each URL
+ * looks signed and short-lived like Wyze's.
  */
 export type FakeEvent = {
+  thumbnail_only: boolean;
   event_id: string;
-  device_mac: string;
+  device_id: string;
   device_model: string;
+  event_value: string;
   /** Epoch ms. */
   event_ts: number;
-  event_category: number;
-  event_value: string;
-  tag_list: number[];
   file_list: { type: number; url: string }[];
+  event_resources: { resource_type: string; resource_version: number; begin_time: number; end_time: number };
+  event_params: Record<string, never>;
+  tag_list: number[];
+  read_state: number;
 };
 
 /**
- * Events for one camera: two in the last few hours (motion, then a person)
- * for every camera that is online and on, none for the rest. Times are
- * relative to the fake's clock so tests are stable.
+ * Events for one camera: one per captured tag (103, 102, 101), all with the
+ * captured `event_value` "13", for every camera that is online and on, none
+ * for the rest. The first has a thumbnail and two clips (`type` 1, 2 and 3,
+ * as `HL_CAM4` showed), the second a thumbnail only (as `WYZE_CAKP2JFUS`
+ * showed), the third a thumbnail and one clip. Times are relative to the
+ * fake's clock so tests are stable; `begin_time` and `end_time` are epoch ms
+ * 10 to 30 seconds apart (the capture kept only their type).
  */
 export function events(d: FakeDevice, now: number): FakeEvent[] {
   if (d.product_type !== "Camera" || d.conn_state !== 1 || d.device_params.power_switch === 2) return [];
   const n = Number.parseInt(d.mac.slice(-2), 16);
-  const at = (minutesAgo: number) => now - minutesAgo * 60_000;
-  const media = (id: string) => [
-    { type: 1, url: `https://fake-wyze.invalid/media/${id}.jpg` },
-    { type: 2, url: `https://fake-wyze.invalid/media/${id}.mp4` },
-  ];
-  const id = (k: number) => `fake-ev-${d.mac.slice(-4)}-${k}`;
-  return [
-    { event_id: id(1), device_mac: d.mac, device_model: d.product_model, event_ts: at(10 + n), event_category: 1, event_value: "1", tag_list: [], file_list: media(id(1)) },
-    { event_id: id(2), device_mac: d.mac, device_model: d.product_model, event_ts: at(120 + n), event_category: 1, event_value: "1", tag_list: [101], file_list: media(id(2)) },
-  ];
+  const id = (k: number) => `fe${d.mac.slice(-4).toLowerCase()}${String(k).padStart(4, "0")}`;
+  const one = (k: number, minutesAgo: number, tag: number, files: number[], lengthSec: number): FakeEvent => {
+    const ts = now - minutesAgo * 60_000;
+    const ext = (type: number) => (type === 1 ? "jpg" : "mp4");
+    return {
+      thumbnail_only: !files.some((t) => t !== 1),
+      event_id: id(k),
+      device_id: d.mac,
+      device_model: d.product_model,
+      event_value: "13",
+      event_ts: ts,
+      file_list: files.map((type) => ({ type, url: `/media/${id(k)}-${type}.${ext(type)}` })),
+      event_resources: { resource_type: "fake", resource_version: 1, begin_time: ts, end_time: ts + lengthSec * 1000 },
+      event_params: {},
+      tag_list: [tag],
+      read_state: 0,
+    };
+  };
+  return [one(1, 10 + n, 103, [1, 2, 3], 12), one(2, 60 + n, 102, [1], 10), one(3, 120 + n, 101, [1, 2], 30)];
 }
+
+/** Invented media the fake serves: a JPEG header and an MP4 `ftyp` box. Never a camera's picture. */
+export const FAKE_MEDIA = {
+  jpg: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x68, 0x02, 0x80, 0x03, 0x01, 0x22, 0x00, 0xff, 0xd9]),
+  mp4: new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x6d, 0x70, 0x34, 0x31]),
+} as const;
 
 const ALL = DEVICES.map((d) => d.mac);
 

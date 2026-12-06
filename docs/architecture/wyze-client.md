@@ -107,10 +107,30 @@ checked against the live API by us yet.
 
 ## Events
 
-- `get_event_list` (app-core host, signed request) returns events with
-  thumbnail and clip URLs. URLs are signed and short-lived: core fetches the
-  bytes and hands the renderer a local `cam-media://` URL, so Wyze URLs never
-  reach the renderer.
+- `get_event_list` (app-core host, signed request; checked 2026-12-06)
+  returns events with thumbnail and clip URLs. URLs are signed and
+  short-lived: core fetches the bytes and hands the renderer a local
+  `cam-media://` URL, so Wyze URLs never reach the renderer
+  (`src/core/brands/wyze/events.ts`).
+- `events()` asks for the query's cameras in batches of 10 MACs, each
+  request through the shared limiter, newest first in pages of 20,
+  following `next_page` with `end_time` set just before the oldest event
+  seen, until the limit or `since` (sent as `begin_time`; default 14 days
+  back). Types come from the captured tags and value only (table in
+  [endpoints.md](../wyze-api/endpoints.md#events)); `hasClip` from a
+  `file_list` entry of type 2 or 3; the length from `event_resources`.
+- Cam UI's event id is `<camera id>~<event_ts>~<Wyze event id>`: no MAC,
+  and enough to ask for that one event again.
+- `eventMedia()` reads the event again on every call (a second either side
+  of its time), takes the thumbnail (type 1) or the first clip (type 2,
+  else 3), and fetches it: https only (plain http only from a loopback
+  fake that is the configured app-core host), no redirects, 30 s timeout,
+  8 MB for a thumbnail and 64 MB for a clip, then checks the bytes are a
+  JPEG or PNG, or an MP4. The URL is never stored, logged or put in a
+  result or an error. An event Wyze no longer lists, or media it lacks,
+  answers `bad_params` (the window's 404); a refused or expired link, a
+  link that is not https, or bytes of the wrong kind answer `brand_error`
+  (502).
 
 ## Requests
 

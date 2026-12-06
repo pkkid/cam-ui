@@ -6,7 +6,8 @@
  * clock) and the stored-section shape live here; sign-in, status and the
  * account are in auth.ts and account.ts (M3.6).
  * Cameras and sources (M3.7) are in cameras.ts and sources.ts; controls
- * and settings (M4.2) in controls.ts and properties.ts.
+ * and settings (M4.2) in controls.ts and properties.ts; events (M5.9) in
+ * events.ts.
  *
  * Hotspot: small edits by the Wyze stories.
  */
@@ -22,6 +23,7 @@ import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } fro
 import { listCameras } from "./cameras";
 import { createWyzeControls } from "./controls";
 import { BRAND } from "./errors";
+import { listEvents, wyzeEventMedia } from "./events";
 import type { RateLimiter } from "./limiter";
 import { listSources } from "./sources";
 import { wyzeThumbnail } from "./thumbnails";
@@ -57,6 +59,9 @@ export const WYZE_CAPABILITIES: readonly M.Capability[] = [
   "floodlight",
   // Cam Pan v3 only (models.ts); the stream server pans it, not the Wyze API.
   "ptz",
+  // Models the capture (2026-12-06) shows events for (models.ts `events`): get_event_list and its media.
+  "events",
+  "event_clips",
 ];
 
 /**
@@ -189,5 +194,8 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     // set_property and run_action as the property map says; writes are never retried.
     setProperty: (id, prop, value) => controls.setProperty(id, prop, value),
     runAction: (id, action) => controls.runAction(id, action),
+    // get_event_list on app-core, signed; media URLs read again per call, never kept (events.ts).
+    events: (query) => listEvents(ctx, query),
+    eventMedia: (id, kind) => wyzeEventMedia(ctx, id, kind),
   };
 }

@@ -3,7 +3,10 @@
  * test/fixtures/wyze/ (written by `pnpm wyze:capture`, read only here) and
  * the fake's answer to the same request have the same keys and the same
  * value types, all the way down. Arrays compare as the set of their entries'
- * shapes, as the capture keeps one entry per shape.
+ * shapes, as the capture keeps one entry per shape. `properties.json` and
+ * `properties.before.json` hold every camera's property ids and small
+ * values: the fake's `property_list` for a camera of each model has the same
+ * ids, each value in the captured form.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -11,12 +14,13 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { signRequest } from "../../src/core/brands/wyze/signing";
 import { DEVICES, PLAIN } from "./fixtures";
 import { type FakeWyze, PATHS, startFakeWyze, wyzeHash } from "./server";
 
 const DIR = join(import.meta.dirname, "..", "fixtures", "wyze");
 
-type Capture = { endpoint: string; captured: string; response: unknown };
+type Capture = { endpoint: string; captured: string; response?: unknown; cameras?: Record<string, Record<string, string>> };
 
 function load(file: string): Capture {
   return JSON.parse(readFileSync(join(DIR, file), "utf8")) as Capture;
@@ -28,6 +32,8 @@ type Shape = string | { [k: string]: Shape } | { array: string[] };
 function capturedShape(v: unknown): Shape {
   if (Array.isArray(v)) return { array: [...new Set(v.map((x) => JSON.stringify(capturedShape(x))))].sort() };
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, capturedShape(x)]));
+  // Event enums kept as numbers (a file `type`, a tag, `read_state`).
+  if (typeof v === "number") return "number";
   if (typeof v !== "string") throw new Error(`unexpected capture value ${JSON.stringify(v)}`);
   if (v === "integer" || v === "number") return "number";
   if (v === "boolean" || v === "null") return v;
@@ -53,6 +59,22 @@ async function post(path: string, body: Record<string, unknown>, headers: Record
 
 function login(): Promise<Record<string, unknown>> {
   return post(PATHS.login, { email: PLAIN.email, password: wyzeHash(PLAIN.password) }, { keyid: PLAIN.keyId, apikey: PLAIN.apiKey });
+}
+
+/** A signed app-core request, as the client sends it (signing.ts). */
+async function postSigned(path: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const signed = signRequest({ body: fields, accessToken: token, nonce: Date.now(), appVersion: "2.50.6.9", phoneId: "fake-phone" });
+  const res = await fetch(`${wyze.origin}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...signed.headers }, body: signed.body });
+  return (await res.json()) as Record<string, unknown>;
+}
+
+/** True when a fake property value has the form the capture kept: a small number as digits, or the hinted string. */
+function sameForm(captured: string, fake: string): boolean {
+  if (/^\d{1,6}$/.test(captured)) return /^\d{1,6}$/.test(fake);
+  if (captured === "string:empty") return fake === "";
+  if (captured === "string:digits") return /^\d+$/.test(fake);
+  if (captured === "string") return fake !== "" && !/^\d+$/.test(fake);
+  throw new Error(`unexpected captured property value ${captured}`);
 }
 
 /** The fields every app host request carries (the fake checks only the token). */
@@ -103,6 +125,36 @@ describe("fake Wyze shapes match the capture", () => {
       expect(cap.endpoint).toBe(`POST ${PATHS.iotcInfo}`);
       const d = deviceOf(model);
       fake = await post(PATHS.iotcInfo, app({ device_mac: d.mac, device_model: d.product_model }));
+    } else if (name === "get_event_list" && model) {
+      expect(cap.endpoint).toBe(`POST app-core ${PATHS.eventList} (signed)`);
+      const d = deviceOf(model);
+      // The capture's request: the MAC as both lists, the last 24 hours, 10 newest first.
+      const now = Date.now();
+      fake = await postSigned(PATHS.eventList, {
+        begin_time: now - 86_400_000,
+        count: 10,
+        device_id_list: [d.mac],
+        device_mac_list: [d.mac],
+        end_time: now,
+        event_tag_list: [],
+        event_type: "",
+        event_value_list: [],
+        order_by: 2,
+      });
+      expect(fake.code).toBe("1");
+    } else if (name === "properties" && (!model || model === "before")) {
+      expect(cap.endpoint).toMatch(/^POST \/app\/v2\/device\/get_device_Info /);
+      const cameras = Object.entries(cap.cameras ?? {});
+      expect(cameras.length).toBeGreaterThan(0);
+      for (const [label, captured] of cameras) {
+        const d = deviceOf(label.split("#")[0] as string);
+        const info = await post(PATHS.deviceInfo, app({ device_mac: d.mac, device_model: d.product_model }));
+        const list = (info.data as { property_list: { pid: string; value: string }[] }).property_list;
+        const got = Object.fromEntries(list.map((p) => [p.pid, p.value]));
+        expect(Object.keys(got).sort(), label).toEqual(Object.keys(captured).sort());
+        for (const [pid, value] of Object.entries(captured)) expect(sameForm(value, got[pid] ?? "\u0000"), `${label} ${pid}: ${value} vs ${got[pid]}`).toBe(true);
+      }
+      return;
     } else {
       throw new Error(`no fake request for ${file}: add one here`);
     }
@@ -114,5 +166,11 @@ describe("fake Wyze shapes match the capture", () => {
     expect(shapeOf({ a: 1, b: null })).not.toEqual(capturedShape({ a: "integer" }));
     expect(shapeOf([{ a: "x" }, { a: "y", b: 2 }])).not.toEqual(capturedShape([{ a: "string" }]));
     expect(shapeOf({ code: "1", n: 3, s: "" })).toEqual(capturedShape({ code: "1", n: "integer", s: "string:empty" }));
+    expect(shapeOf({ tag_list: [101], type: 2 })).toEqual(capturedShape({ tag_list: [103], type: 1 }));
+    expect(shapeOf({ tag_list: [] })).not.toEqual(capturedShape({ tag_list: [103] }));
+    expect(sameForm("13", "7")).toBe(true);
+    expect(sameForm("13", "")).toBe(false);
+    expect(sameForm("string:empty", "x")).toBe(false);
+    expect(sameForm("string:digits", "fake")).toBe(false);
   });
 });

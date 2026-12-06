@@ -30,7 +30,7 @@ describe("Wyze models", () => {
       if (info.path) {
         expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
         // The stream's capabilities, plus exactly the property map's controls: none without an entry.
-        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : [])]);
+        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : []), ...(info.events ? ["events", "event_clips"] : [])]);
       }
       else {
         expect(capabilities).toEqual(["snapshot"]);
@@ -43,6 +43,13 @@ describe("Wyze models", () => {
     const panners = Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).capabilities.includes("ptz"));
     expect(panners).toEqual(["HL_PAN3"]);
     for (const m of ["WYZECP1_JEF", "HL_PAN2", "HL_PANP", "HL_PAN4"]) expect(modelCapabilities(m).capabilities, m).not.toContain("ptz");
+  });
+
+  it("gives events and event clips only to the models the capture shows an event list for (2026-12-06)", () => {
+    const withEvents = Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).capabilities.includes("events"));
+    expect(withEvents.sort()).toEqual(["HL_CAM4", "WYZE_CAKP2JFUS"]);
+    for (const m of withEvents) expect(modelCapabilities(m).capabilities).toContain("event_clips");
+    expect(Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).capabilities.includes("event_clips")).sort()).toEqual(withEvents.sort());
   });
 
   it("names an unknown model by its id and does not support it; a known model counts as a camera whatever its type", () => {
