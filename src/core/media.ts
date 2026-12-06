@@ -2,9 +2,10 @@
  * Event media for the window: thumbnails and clips behind `cam-media://`
  * (docs/architecture/security.md#event-media).
  *
- * - `mediaUrl` and `parseMediaUrl`: the window's refs,
- *   `cam-media://event/<id>/thumbnail` and `.../clip`. A ref names only the
- *   event id and the kind: never a brand URL, a camera key or a token.
+ * - `parseMediaUrl`: the window's refs, `cam-media://event/<id>/thumbnail`
+ *   and `.../clip`, built by `eventMediaRef` (src/core/commands/event.ts). A
+ *   ref names only the event id and the kind: never a brand URL, a camera
+ *   key or a token.
  * - `event.media`: the internal, window-only read the host's `cam-media://`
  *   handler (src/main/media.ts) runs through `engine.execute`, beside
  *   `event.get`. It asks the backend that knows the event for the bytes and
@@ -19,12 +20,13 @@
 import { z } from "zod";
 import type { Backend } from "./backend";
 import { CommandError } from "./errors";
-import type { Capability, EventId } from "./model";
+import { EVENT_MEDIA_SCHEME, parseEventMediaRef } from "./commands/event";
+import type { Capability, EventId, EventMediaKind } from "./model";
 import { type AnyCommand, defineCommand } from "./spec";
 
-export const MEDIA_SCHEME = "cam-media";
-export const MEDIA_KINDS = ["thumbnail", "clip"] as const;
-export type MediaKind = (typeof MEDIA_KINDS)[number];
+export const MEDIA_SCHEME = EVENT_MEDIA_SCHEME;
+export const MEDIA_KINDS = ["thumbnail", "clip"] as const satisfies readonly EventMediaKind[];
+export type MediaKind = EventMediaKind;
 
 /** Longest event id a ref may carry. */
 export const MAX_EVENT_ID = 256;
@@ -35,30 +37,14 @@ export const MEDIA_TTL_MS = 10 * 60 * 1000;
 /** Media larger than this is served but never kept. */
 export const MEDIA_ITEM_BYTES = 16 * 1024 * 1024;
 
-/** The window's ref for one event's thumbnail or clip. */
-export function mediaUrl(event: EventId, kind: MediaKind): string {
-  return `${MEDIA_SCHEME}://event/${encodeURIComponent(event)}/${kind}`;
-}
-
-/** The event and kind a `cam-media://` URL names, or null for anything else (a 404). */
+/**
+ * The event and kind a `cam-media://` URL names (event.ts `parseEventMediaRef`,
+ * the refs `event.get` hands out), or null for anything else: a 404.
+ */
 export function parseMediaUrl(url: string): { event: EventId; kind: MediaKind } | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== `${MEDIA_SCHEME}:` || parsed.hostname !== "event" || parsed.search || parsed.username || parsed.port) return null;
-  const m = /^\/([^/]+)\/(thumbnail|clip)$/.exec(parsed.pathname);
-  if (!m?.[1] || !m[2]) return null;
-  let event: string;
-  try {
-    event = decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
-  if (!event.trim() || event.length > MAX_EVENT_ID) return null;
-  return { event, kind: m[2] as MediaKind };
+  const ref = parseEventMediaRef(url);
+  if (!ref || !ref.id.trim() || ref.id.length > MAX_EVENT_ID) return null;
+  return { event: ref.id, kind: ref.kind };
 }
 
 /** The MIME type from the bytes themselves; the kind's usual type when they say nothing. */
@@ -213,8 +199,9 @@ export const commands: AnyCommand[] = [
           const fetchMedia = backend.eventMedia.bind(backend);
           try {
             item = await cache.load(key, async () => {
-              const data = await fetchMedia(p.event, p.kind);
-              return { data, mimeType: sniffMime(data, p.kind) };
+              const media = await fetchMedia(p.event, p.kind);
+              // The backend's type; the bytes' own when it gives none.
+              return { data: media.data, mimeType: media.mimeType || sniffMime(media.data, p.kind) };
             });
           } catch (err) {
             // Not this backend's event: ask the next one.

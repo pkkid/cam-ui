@@ -12,8 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../core/backend";
 import { createDemoBackend } from "../core/demo";
 import { createEngine, type Engine } from "../core/engine";
+import { eventMediaRef } from "../core/commands/event";
 import { BackendError } from "../core/errors";
-import { MEDIA_CACHE_BYTES, mediaCacheFor, mediaUrl } from "../core/media";
+import { MEDIA_CACHE_BYTES, mediaCacheFor } from "../core/media";
 import { IPC } from "../shared/types";
 import { type IpcMainLike, registerIpc } from "./ipc";
 import { MEDIA_SCHEME_PRIVILEGES, MEDIA_URL_FILTER, mediaRequestAllowed, mediaResponse, parseRange } from "./media";
@@ -21,6 +22,8 @@ import { MEDIA_SCHEME_PRIVILEGES, MEDIA_URL_FILTER, mediaRequestAllowed, mediaRe
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
 const clock = () => NOW;
 const APP_URL = "file:///app/renderer/index.html";
+/** The committed demo clips (test/fixtures/demo). */
+const CLIPS = path.join(import.meta.dirname, "..", "..", "test", "fixtures", "demo");
 const isAppUrl = (url: string) => url.startsWith("file:///app/renderer/");
 
 /** What a brand's signed media URL looks like. It must never leave the backend. */
@@ -52,7 +55,7 @@ function demoWithClips(clipSize = 10_000): Backend {
       if (id === "careless") throw new Error(`GET ${SIGNED} failed`);
       const ev = (await demo.events?.({}))?.find((e) => e.id === id);
       if (!ev) throw new BackendError("bad_params", "No demo event with that id.");
-      return fakeMp4(clipSize);
+      return { data: fakeMp4(clipSize), mimeType: "video/mp4" };
     },
   });
 }
@@ -91,14 +94,31 @@ describe("serving cam-media://", () => {
   it("serves a demo thumbnail with its type", async () => {
     const demo = createDemoBackend({ clock });
     const event = await clipEvent(demo);
-    const res = await mediaResponse(get(mediaUrl(event, "thumbnail")), serve(engineFor(demo)));
+    const res = await mediaResponse(get(eventMediaRef(event, "thumbnail")), serve(engineFor(demo)));
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-type")).toBe("image/png");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     const body = new Uint8Array(await res.arrayBuffer());
     expect(body.byteLength).toBe(Number(res.headers.get("content-length")));
-    expect(new TextDecoder().decode(body.subarray(0, 4))).toBe("<svg");
+    expect([...body.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  it("serves the demo's own clip in byte ranges", async () => {
+    const demo = createDemoBackend({ clock, clipsDir: CLIPS });
+    const event = await clipEvent(demo);
+    const execute = serve(engineFor(demo));
+    const url = eventMediaRef(event, "clip");
+    const whole = await mediaResponse(get(url), execute);
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("content-type")).toBe("video/mp4");
+    const full = new Uint8Array(await whole.arrayBuffer());
+    expect(full.byteLength).toBeGreaterThan(1000);
+    expect(new TextDecoder().decode(full.subarray(4, 8))).toBe("ftyp");
+    const part = await mediaResponse(get(url, { Range: "bytes=500-999" }), execute);
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe(`bytes 500-999/${full.byteLength}`);
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(full.slice(500, 1000));
   });
 
   it("serves a clip whole and in byte ranges, so <video> can seek", async () => {
@@ -106,7 +126,7 @@ describe("serving cam-media://", () => {
     const event = await clipEvent(backend);
     const full = fakeMp4(10_000);
     const engine = engineFor(backend);
-    const url = mediaUrl(event, "clip");
+    const url = eventMediaRef(event, "clip");
 
     const whole = await mediaResponse(get(url), serve(engine));
     expect(whole.status).toBe(200);
@@ -143,7 +163,7 @@ describe("serving cam-media://", () => {
     const spy = vi.spyOn(backend, "eventMedia");
     const event = await clipEvent(backend);
     const execute = serve(engineFor(backend));
-    const url = mediaUrl(event, "clip");
+    const url = eventMediaRef(event, "clip");
     await Promise.all([mediaResponse(get(url), execute), mediaResponse(get(url, { Range: "bytes=0-99" }), execute), mediaResponse(get(url, { Range: "bytes=-10" }), execute)]);
     expect(spy).toHaveBeenCalledTimes(1);
   });
@@ -154,7 +174,7 @@ describe("serving cam-media://", () => {
     const execute = serve(engineFor(backend));
     const events = ((await backend.events?.({})) ?? []).filter((e) => e.hasClip).slice(0, 6);
     expect(events.length).toBe(6);
-    for (const ev of events) expect((await mediaResponse(get(mediaUrl(ev.id, "clip"), { Range: "bytes=0-0" }), execute)).status).toBe(206);
+    for (const ev of events) expect((await mediaResponse(get(eventMediaRef(ev.id, "clip"), { Range: "bytes=0-0" }), execute)).status).toBe(206);
     const cache = mediaCacheFor(backend);
     expect(cache.bytes()).toBeLessThanOrEqual(MEDIA_CACHE_BYTES);
     expect(cache.keys()).toEqual(events.slice(2).map((e) => `clip|${e.id}`));
@@ -163,24 +183,24 @@ describe("serving cam-media://", () => {
   it("answers 404 for an unknown, malformed or expired ref", async () => {
     const backend = demoWithClips();
     const execute = serve(engineFor(backend));
-    for (const url of [mediaUrl("no-such-event", "clip"), mediaUrl("no-such-event", "thumbnail"), "cam-media://event/x/still", "cam-media://camera/x/clip", "cam-media://event/x/clip?sig=1"]) {
+    for (const url of [eventMediaRef("no-such-event", "clip"), eventMediaRef("no-such-event", "thumbnail"), "cam-media://event/x/still", "cam-media://camera/x/clip", "cam-media://event/x/clip?sig=1"]) {
       const res = await mediaResponse(get(url), execute);
       expect(res.status, url).toBe(404);
       expect(await res.text()).toBe("");
     }
     // An event the brand no longer has (expired) is the 404 above; a brand that refuses the fetch is a bare 502.
-    const refused = await mediaResponse(get(mediaUrl("refused", "clip")), execute);
+    const refused = await mediaResponse(get(eventMediaRef("refused", "clip")), execute);
     expect(refused.status).toBe(502);
     expect(await refused.text()).toBe("");
   });
 
   it("answers only GET and HEAD", async () => {
-    const res = await mediaResponse(get(mediaUrl("x", "clip"), {}, "POST"), serve(engineFor(createDemoBackend({ clock }))));
+    const res = await mediaResponse(get(eventMediaRef("x", "clip"), {}, "POST"), serve(engineFor(createDemoBackend({ clock }))));
     expect(res.status).toBe(405);
   });
 
   it("answers 502, never throws, when execute itself fails", async () => {
-    const res = await mediaResponse(get(mediaUrl("x", "clip")), async () => {
+    const res = await mediaResponse(get(eventMediaRef("x", "clip")), async () => {
       throw new Error(SIGNED);
     });
     expect(res.status).toBe(502);
@@ -240,12 +260,12 @@ describe("no media URL leaves main, and nothing is written", () => {
 
     // The scheme: every outcome's status, headers and body.
     for (const [url, headers] of [
-      [mediaUrl(event, "clip"), {}],
-      [mediaUrl(event, "clip"), { Range: "bytes=10-20" }],
-      [mediaUrl(event, "thumbnail"), {}],
-      [mediaUrl("refused", "clip"), {}],
-      [mediaUrl("careless", "clip"), {}],
-      [mediaUrl("no-such-event", "clip"), {}],
+      [eventMediaRef(event, "clip"), {}],
+      [eventMediaRef(event, "clip"), { Range: "bytes=10-20" }],
+      [eventMediaRef(event, "thumbnail"), {}],
+      [eventMediaRef("refused", "clip"), {}],
+      [eventMediaRef("careless", "clip"), {}],
+      [eventMediaRef("no-such-event", "clip"), {}],
       ["cam-media://event/x/still", {}],
     ] as const) {
       const res = await mediaResponse(get(url, headers), serve(engine));

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Backend } from "./backend";
+import { eventMediaRef } from "./commands/event";
 import { createDemoBackend } from "./demo";
 import { createEngine } from "./engine";
 import { BackendError } from "./errors";
-import { createMediaCache, type EventMediaResult, MEDIA_CACHE_BYTES, mediaCacheFor, mediaUrl, parseMediaUrl, sniffMime } from "./media";
+import { createMediaCache, type EventMediaResult, MEDIA_CACHE_BYTES, mediaCacheFor, parseMediaUrl, sniffMime } from "./media";
 import type { Surface } from "./spec";
 
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0);
@@ -27,7 +28,7 @@ function demoWithClips(): Backend {
       if (kind === "thumbnail") return thumbnail(id, kind);
       const ev = (await demo.events?.({}))?.find((e) => e.id === id);
       if (!ev) throw new BackendError("bad_params", "No demo event with that id.");
-      return fakeMp4();
+      return { data: fakeMp4(), mimeType: "video/mp4" };
     },
   });
 }
@@ -42,10 +43,10 @@ async function firstEvent(backend: Backend): Promise<string> {
 }
 
 describe("cam-media refs", () => {
-  it("round-trips an event id and kind, encoding anything unusual", () => {
+  it("reads back the refs event.get hands the window, encoding anything unusual", () => {
     for (const id of ["demo-ev-1", "a/b?c#d", "ünï cødé", "%41"]) {
       for (const kind of ["thumbnail", "clip"] as const) {
-        const url = mediaUrl(id, kind);
+        const url = eventMediaRef(id, kind);
         expect(url.startsWith("cam-media://event/")).toBe(true);
         expect(parseMediaUrl(url)).toEqual({ event: id, kind });
       }
@@ -169,7 +170,7 @@ describe("event.media through engine.execute", () => {
     const event = await firstEvent(demo);
     const res = await engineFor(demo).execute<EventMediaResult>("event.media", { event, kind: "thumbnail" });
     if (!res.ok) throw new Error(res.error.message);
-    expect(res.result.mimeType).toBe("image/svg+xml");
+    expect(res.result.mimeType).toBe("image/png");
     expect(res.result.size).toBe(res.result.data.byteLength);
     expect(res.result.size).toBeGreaterThan(0);
   });
