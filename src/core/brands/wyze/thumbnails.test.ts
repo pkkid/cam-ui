@@ -4,7 +4,7 @@ import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/
 import type { BrandSecrets } from "../../backend";
 import { BackendError } from "../../errors";
 import { createWyzeBackend, createWyzeContext } from "./backend";
-import { cameraId, OBJECT_LIST_PATH } from "./cameras";
+import { cameraId, idKeyOf, OBJECT_LIST_PATH } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { imageInfo, MAX_THUMBNAIL_BYTES, wyzeThumbnail } from "./thumbnails";
 
@@ -52,17 +52,20 @@ async function signedIn(opts: { devices?: FakeDevice[]; thumb?: (url: URL) => Th
     return new Response(new Uint8Array(a.body ?? FAKE_JPEG), { status: a.status ?? 200, headers: { "Content-Type": "image/jpeg", ...a.headers } });
   }) as typeof fetch;
   const deps = { secrets, hosts: wyze.hosts, clock, retryBackoffMs: [0, 0], fetch: fetchFn };
-  return { ctx: createWyzeContext(deps), backend: createWyzeBackend(deps), fetched, wyze };
+  const ctx = createWyzeContext(deps);
+  // The install's id key, made before the backend first reads the section.
+  const idKey = await idKeyOf(ctx);
+  const id = (mac: string) => cameraId(mac, idKey);
+  return { ctx, backend: createWyzeBackend(deps), fetched, wyze, id, firstId: id(first.mac) };
 }
 
 const supported = DEVICES.filter((d) => EXPECTATIONS.find((e) => e.mac === d.mac)?.supported && PLAIN.devices.includes(d.mac));
 const first = supported[0] as FakeDevice;
-const firstId = cameraId(first.mac);
 const firstTs = (first.device_params.camera_thumbnails as { thumbnails_ts: number }).thumbnails_ts;
 
 describe("Wyze thumbnails", () => {
   it("fetches the camera's latest thumbnail from the device list, dated by thumbnails_ts", async () => {
-    const { backend, fetched, wyze: fake } = await signedIn();
+    const { backend, fetched, wyze: fake, firstId } = await signedIn();
     const before = fake.count(OBJECT_LIST_PATH);
     const pic = await backend.thumbnail?.(firstId);
     expect(pic).toEqual({ data: FAKE_JPEG, mimeType: "image/jpeg", takenAt: firstTs, width: 640, height: 360 });
@@ -72,7 +75,7 @@ describe("Wyze thumbnails", () => {
   });
 
   it("lists snapshot for supported models and the backend has thumbnail behind it", async () => {
-    const { backend } = await signedIn();
+    const { backend, firstId } = await signedIn();
     expect(backend.capabilities).toContain("snapshot");
     const cams = await backend.cameras();
     expect(cams.find((c) => c.id === firstId)?.capabilities).toContain("snapshot");
@@ -81,10 +84,10 @@ describe("Wyze thumbnails", () => {
 
   it("gives a model it cannot stream its cloud thumbnail too", async () => {
     const unsupported = DEVICES.find((d) => EXPECTATIONS.find((e) => e.mac === d.mac && e.camera && !e.supported) && PLAIN.devices.includes(d.mac)) as FakeDevice;
-    const { backend } = await signedIn();
-    const cam = (await backend.cameras()).find((c) => c.id === cameraId(unsupported.mac));
+    const { backend, id } = await signedIn();
+    const cam = (await backend.cameras()).find((c) => c.id === id(unsupported.mac));
     expect(cam?.capabilities).toEqual(["snapshot"]);
-    expect((await backend.thumbnail?.(cameraId(unsupported.mac)))?.mimeType).toBe("image/jpeg");
+    expect((await backend.thumbnail?.(id(unsupported.mac)))?.mimeType).toBe("image/jpeg");
   });
 
   it("answers null for a camera with no thumbnail, an http URL or an unknown camera, without fetching", async () => {
@@ -94,16 +97,16 @@ describe("Wyze thumbnails", () => {
     const second = supported[1] as FakeDevice;
     const b = devices.find((d) => d.mac === second.mac) as FakeDevice;
     b.device_params.camera_thumbnails = { thumbnails_ts: firstTs, thumbnails_url: `http://${THUMB_HOST}/thumb/x.jpg` };
-    const { ctx, fetched } = await signedIn({ devices });
+    const { ctx, fetched, firstId, id } = await signedIn({ devices });
     expect(await wyzeThumbnail(ctx, firstId)).toBeNull();
-    expect(await wyzeThumbnail(ctx, cameraId(second.mac))).toBeNull();
-    expect(await wyzeThumbnail(ctx, "wyze:000000000000")).toBeNull();
+    expect(await wyzeThumbnail(ctx, id(second.mac))).toBeNull();
+    expect(await wyzeThumbnail(ctx, "wyze:0000000000")).toBeNull();
     expect(fetched).toEqual([]);
   });
 
   it("refuses an answer that is not a picture, too large or an HTTP error, never naming the URL", async () => {
     for (const answer of [{ body: new TextEncoder().encode("<html>") }, { status: 403 }, { headers: { "Content-Length": String(MAX_THUMBNAIL_BYTES + 1) } }] as ThumbAnswer[]) {
-      const { ctx, wyze: fake } = await signedIn({ thumb: () => answer });
+      const { ctx, wyze: fake, firstId } = await signedIn({ thumb: () => answer });
       const err = await wyzeThumbnail(ctx, firstId).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(BackendError);
       expect((err as BackendError).code).toBe("brand_error");

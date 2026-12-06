@@ -11,7 +11,7 @@
 import type { Picture } from "../../backend";
 import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
-import { OBJECT_LIST_PATH, toCamera, type WyzeDevice } from "./cameras";
+import { idKeyOf, OBJECT_LIST_PATH, toCamera, type WyzeDevice } from "./cameras";
 import { brandError, networkError } from "./errors";
 
 /** A thumbnail is a few hundred KB; refuse anything far larger. */
@@ -85,7 +85,8 @@ export async function wyzeThumbnail(ctx: WyzeContext, id: M.CameraId): Promise<P
   const client = await ctx.client();
   const data = await client.app<{ device_list?: unknown }>({ path: OBJECT_LIST_PATH, effect: "query" });
   const devices = Array.isArray(data?.device_list) ? (data.device_list as WyzeDevice[]) : [];
-  const device = devices.find((d) => toCamera(d)?.id === id);
+  const idKey = await idKeyOf(ctx);
+  const device = devices.find((d) => toCamera(d, idKey)?.id === id);
   const thumb = device ? thumbOf(device) : null;
   if (!thumb) return null;
   const bytes = await fetchBytes(ctx, thumb.url);
