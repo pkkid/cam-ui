@@ -21,13 +21,23 @@ export type Location = {
   path: string;
 };
 
-/** Matches a path such as "/camera/abc" against the route table. */
-export function matchPath(path: string): Location | null {
+/**
+ * Matches a path such as "/camera/abc" against the route table. A query
+ * (`/events?camera=abc&event=e1`, the today strip's links) adds its values to
+ * the params; a path segment wins over a query value of the same name. The
+ * location's path keeps the query, so a new query is a new page.
+ */
+export function matchPath(full: string): Location | null {
+  const q = full.indexOf("?");
+  const path = q === -1 ? full : full.slice(0, q);
+  const query: Record<string, string> = {};
+  if (q !== -1) for (const [k, v] of new URLSearchParams(full.slice(q + 1))) if (v) query[k] = v;
+  const search = new URLSearchParams(query).toString();
   const parts = path.split("/").filter(Boolean);
   for (const route of ROUTES) {
     const pattern = route.path.split("/").filter(Boolean);
     if (pattern.length !== parts.length) continue;
-    const params: Record<string, string> = {};
+    const params: Record<string, string> = { ...query };
     const ok = pattern.every((seg, i) => {
       const part = parts[i] ?? "";
       if (seg.startsWith(":")) {
@@ -40,7 +50,7 @@ export function matchPath(path: string): Location | null {
       }
       return seg === part;
     });
-    if (ok) return { route, params, path: `/${parts.join("/")}` };
+    if (ok) return { route, params, path: `/${parts.join("/")}${search ? `?${search}` : ""}` };
   }
   return null;
 }
@@ -50,16 +60,18 @@ const paramNames = (path: string) => [...path.matchAll(/:(\w+)/g)].map((m) => m[
 /**
  * Builds a path for a route, filling `:name` segments from params. A view
  * with a section deep link has two routes under one id (`/settings` and
- * `/settings/:section`); the one whose segments match the params wins.
+ * `/settings/:section`); the one that uses the most params wins. Params no
+ * segment takes go in the query: `pathFor("events", { camera: "c1" })` is
+ * `/events?camera=c1`.
  */
 export function pathFor(id: RouteDef["id"], params: Record<string, string> = {}): string {
   const given = Object.keys(params);
-  const route =
-    ROUTES.find((r) => {
-      const names = paramNames(r.path);
-      return r.id === id && names.length === given.length && names.every((n) => n in params);
-    }) ?? routeById(id);
-  return route.path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ""));
+  const fits = ROUTES.filter((r) => r.id === id && paramNames(r.path).every((n) => given.includes(n)));
+  const route = fits.sort((a, b) => paramNames(b.path).length - paramNames(a.path).length)[0] ?? routeById(id);
+  const names = paramNames(route.path);
+  const path = route.path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ""));
+  const query = new URLSearchParams(Object.entries(params).filter(([k, v]) => !names.includes(k) && v !== "")).toString();
+  return query ? `${path}?${query}` : path;
 }
 
 const currentPath = () => window.location.hash.replace(/^#/, "") || "/";
