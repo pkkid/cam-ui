@@ -14,6 +14,12 @@ export type WyzeModel = {
   name: string;
   /** The path Cam UI plays it on, or null when no path is built for it yet. */
   path: "tutk" | null;
+  /**
+   * Pans and tilts over its stream session (streamd's K11000, K11018,
+   * K11004). Only where a public client shows the model panning, with the
+   * source next to it.
+   */
+  ptz?: true;
 };
 
 /**
@@ -30,7 +36,9 @@ export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
   HL_CAM4: { name: "Cam v4", path: "tutk" },
   WYZECP1_JEF: { name: "Cam Pan", path: "tutk" },
   HL_PAN2: { name: "Cam Pan v2", path: "tutk" },
-  HL_PAN3: { name: "Cam Pan v3", path: "tutk" },
+  // go2rtc PR #2761 (open; the K11000 move streamd sends) was checked at runtime on a "Wyze Pan V3".
+  // Pan v1, v2 and Pro: no public client shows them panning (wyze-sdk and wyzeapy have no pan code), so not yet.
+  HL_PAN3: { name: "Cam Pan v3", path: "tutk", ptz: true },
   HL_PANP: { name: "Cam Pan Pro", path: "tutk" },
   HL_WCO2: { name: "Cam Outdoor v2", path: "tutk" },
   HL_CFL2: { name: "Cam Floodlight v2", path: "tutk" },
@@ -67,12 +75,13 @@ export function isCameraDevice(productType: unknown, model: unknown): boolean {
 
 /**
  * Capabilities and paths for a model: the stream's, plus one per property
- * map entry (properties.ts). Unsupported models get only `snapshot`: the
+ * map entry (properties.ts), plus `ptz` for models marked so. Unsupported models get only `snapshot`: the
  * cloud thumbnail needs no stream.
  */
 export function modelCapabilities(model: string): { capabilities: M.Capability[]; path: M.Camera["path"] } {
   const info = modelInfo(model);
   if (!info.path) return { capabilities: ["snapshot"], path: { preferred: null, override: null, offered: [] } };
   const controls = Object.keys(modelControls(model)) as M.Capability[];
-  return { capabilities: [...STREAM_CAPABILITIES, ...controls], path: { preferred: info.path, override: null, offered: [info.path] } };
+  const ptz: M.Capability[] = info.ptz ? ["ptz"] : [];
+  return { capabilities: [...STREAM_CAPABILITIES, ...controls, ...ptz], path: { preferred: info.path, override: null, offered: [info.path] } };
 }
