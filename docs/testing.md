@@ -57,7 +57,7 @@ never change, and never look.
 | Stream server | Go tests in `streamd/`: the stdin protocol, the HTTP API and its token, loopback-only binding, demo clip looping. Protocol code is go2rtc's and tested there |
 | Stream server client | Against `test/fake-streamd/` (a Node stand-in for the same contract): start, ready line, stdin config, token on every call, restart after a crash, giving up after repeated crashes, error mapping, no token or source URL in errors or logs |
 | Host wiring | `src/main/streamd.test.ts`: binary resolution (dev and packaged), start on first need, demo cameras as `demo:` sources, stop on quit, the missing-binary fallback, and that the server dies with its parent; the real binary too when `pnpm streamd` has built it |
-| Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app; and [sign-in on the fake](#sign-in-on-the-fake) in live mode |
+| Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app; and [sign-in on the fake](#sign-in-on-the-fake) and the [Camera view on the fake](#camera-view-on-the-fake) in live mode |
 | Renderer | Component tests for the wall layout math, state mapping and the confirm flow; `pnpm ui:shot` screenshots in demo mode |
 
 ## Main and streamd together
@@ -82,7 +82,7 @@ and against two staged copies that must fail: one with no binary in
 and PPS, so cameras are live and connect but no picture is ever sent.
 
 `pnpm test:e2e` runs its files one at a time (`--no-file-parallelism`), so
-two files never build `out/` at once; together about two minutes.
+two files never build `out/` at once; together about six minutes.
 
 ### Sign-in on the fake
 
@@ -99,7 +99,9 @@ window, the way a person does it, it:
 4. checks the brand's section in `session.json`: present while signed in
    when there is a real keychain, never written when there is none;
 5. signs out (**Sign out…**, confirmed) and checks the stream server holds
-   no camera, the wall has no tile video and the section is gone;
+   no camera, the wall has no tile video and the sign-in secrets are gone
+   (the section may stay only as the camera id key, which sign-out keeps
+   so ids stay the same: a ciphertext no longer than that key alone);
 6. closes the window and checks `cam-ui-streamd` exited with the app.
 
 Sign-out sends the stream server an empty camera list; the process itself
@@ -113,6 +115,39 @@ user data dir.
 
 It must fail twice more: with `--break-signin` (the fake answers 500 to
 every sign-in) and with a staged app that has no stream server binary.
+
+### Camera view on the fake
+
+`test/e2e/camera-fake.test.ts` runs the script with `--fake --camera`. After
+signing in as above, and before signing out, it:
+
+1. opens Den from the wall by double-clicking its tile and waits for the
+   Camera view to play it;
+2. turns **Motion detection** on and waits until the fake's `P1047` and
+   `P1001` are `1` and the switch shows on (night vision has no Wyze cloud
+   route, so no fake camera shows it; motion detection is the control);
+3. presses **Snapshot** and checks one picture (PNG or JPEG) landed in the
+   run's temp folder (`snapshotDir` in the temp `settings.json`), where the
+   toast says;
+4. presses **Restart camera…**, checks the confirm names Den and nothing
+   restarted while it was open, confirms, and waits for the fake to record
+   the `restart` action; then checks Den's wall tile plays and decodes new
+   frames;
+5. opens Nursery (Cam Pan v3, the fake's camera with `ptz`), presses **Pan
+   right** and checks the stream server's answer. The fake plays every
+   camera as a demo clip without `ptz=true`, so the stream server answers
+   501 and the toast says "This camera's stream does not support that.":
+   the step crossed IPC, the engine and the stream server's API for that
+   camera. A real pan needs a real Pan v3 (a Manual check).
+
+Sign-in and the first camera list spend most of the Wyze client's budget
+(about 30 requests a minute), so the first writes can wait up to a minute;
+the run allows 75 seconds for each. About 80 seconds a run.
+
+It must fail once more with `--break-control` (the fake refuses every
+`set_property`), `--break-confirm` (the confirm is answered Cancel) and
+`--break-snapshot` (the snapshot folder is a file), each failing only its
+own check.
 
 ## Screenshots
 
