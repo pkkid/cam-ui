@@ -4,7 +4,8 @@ What Cam UI expects to call. Compiled from public open source clients
 (go2rtc's `pkg/wyze`, `wyze-sdk`, and reading `docker-wyze-bridge` for
 behaviour only, since it is AGPL), then checked against the maintainer's
 read-only capture of 2026-12-05 ([captures.md](captures.md), shapes in
-`test/fixtures/wyze/`). Rows the capture covered say "checked 2026-12-05";
+`test/fixtures/wyze/`) and the events and properties capture of
+2026-12-06. Rows a capture covered say "checked" with its date;
 the others say why they were not captured and still follow public
 clients. `test/fake-wyze/shapes.test.ts` holds the fake to the captured
 shapes.
@@ -39,6 +40,10 @@ shapes.
   `P18` to `P21`, `P30`, `P1001` to `P1081`, `P1301` to `P1312`, `P1622`,
   `P1623`, `P1901`, `P3000`. `P6`, `P7`, `P13` and `P50` (older tables)
   were not among them, so nothing uses them.
+- **`get_event_list`** (second capture, 2026-12-06). The signed app-core
+  call answered the envelope with `code` "1": `data.event_list` and
+  `data.next_page`. The fields and the codes Cam UI maps are under
+  [Events](#events).
 
 ## Hosts
 
@@ -46,7 +51,7 @@ shapes.
 | --- | --- |
 | `https://auth-prod.api.wyze.com` | Sign-in, token refresh |
 | `https://api.wyzecam.com/app` | Device list, properties, actions, P2P info |
-| `https://app-core.cloud.wyze.com/app` | Newer endpoints (events), signed requests (`signature2` header, see architecture/wyze-client.md). **Not captured** |
+| `https://app-core.cloud.wyze.com/app` | Newer endpoints (events), signed requests (`signature2` header, see architecture/wyze-client.md). **Checked 2026-12-06** with `get_event_list` |
 | `https://wyze-mars-service.wyzecam.com` | WebRTC (KVS) signaling credentials, used for WebRTC-path cameras |
 
 ## Sign-in
@@ -98,7 +103,22 @@ them as notifications and power, and the capture's values fit that.
 
 | Endpoint | Effect | Notes |
 | --- | --- | --- |
-| `POST /v4/device/get_event_list` (app-core host) | query | **Not captured:** not used in M3. Signed request (a signature header over the sorted body). `device_id_list`, `begin_time`, `end_time`, `count`, `order_by`. Returns events with `file_list` (thumbnail and clip URLs, signed and short-lived) |
+| `POST /app/v4/device/get_event_list` (app-core host) | query | **Checked 2026-12-06** (`HL_CAM4`, `WYZE_CAKP2JFUS`): signed as Cam UI signs it (`signature2`, `requestid`, sorted body with a `nonce`), Wyze answered `code` "1"; the unsigned v2 fallback was not needed. Body as the capture sent it: the MAC in both `device_id_list` and `device_mac_list`, `begin_time`, `end_time` (epoch ms), `count`, `order_by` 2 (newest first), `event_type` "", empty `event_value_list` and `event_tag_list`. `data`: `event_list` and `next_page` (boolean). Each event: `event_id`, `device_id` (the MAC), `device_model`, `event_ts` (epoch ms), `event_value` ("13" on every captured event), `tag_list` (101, 102, 103 seen), `read_state` (0 seen), `thumbnail_only`, `event_params` ({}), `event_resources` (`resource_type`, `resource_version`, `begin_time`, `end_time`), and `file_list` of `{ type, url }`: `type` 1 a jpg, 2 and 3 an mp4 (`HL_CAM4` listed 1, 2 and 3; `WYZE_CAKP2JFUS` only 1). URLs are signed and short-lived: Cam UI reads them per call and never keeps one (architecture/wyze-client.md#events). Several MACs in one request, and paging by `next_page`, follow public clients and are not captured |
+
+Event codes Cam UI maps, only those the capture showed, named as wyze-sdk
+(Unlicense) names them (`AiEventType`, `EventAlarmType`), in
+`src/core/brands/wyze/events.ts`:
+
+| Field | Code | Cam UI type |
+| --- | --- | --- |
+| `tag_list` | 101 | `person` |
+| `tag_list` | 102 | `vehicle` |
+| `tag_list` | 103 | `pet` |
+| `event_value` | "13" | `motion` (used when no known tag) |
+
+Any other code maps to `other`; wyze-sdk's other codes (for example
+`event_value` 2, sound, or tag 104, package) wait for a capture that shows
+them.
 
 ## Streaming
 

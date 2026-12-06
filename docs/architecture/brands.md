@@ -77,7 +77,7 @@ A pull request that adds a brand includes:
 
 | Brand | Backend | Setup | Video | Extras | Owner |
 | --- | --- | --- | --- | --- | --- |
-| Wyze | `wyze` | Account sign-in (email, password, Key ID, API Key, second factor) | `wyze://` (TUTK, LAN) | Settings, actions, pan and tilt, firmware, events | Maintainer |
+| Wyze | `wyze` | Account sign-in (email, password, Key ID, API Key, second factor) | `wyze://` (TUTK, LAN) | Settings, actions, pan and tilt, firmware, events (models the capture shows them for) | Maintainer |
 | Demo | `demo` | None | Bundled clips | Everything, in memory | Maintainer |
 
 Candidates once someone owns them: RTSP and ONVIF (add a camera by

@@ -180,7 +180,12 @@ setting toggled between the runs:
    `capture/wyze-events` off `origin/milestone/M5` and open a PR into
    `milestone/M5`, with the setting changes from step 2 in its description.
 
-M5.9 maps events and M5.10 maps the controls from that commit.
+M5.9 maps events and M5.10 maps the controls from that commit. The
+maintainer's run of 2026-12-06 (PR #138, landed with M5.9) answered the
+signed event call with a list for both models; what it showed is in
+[endpoints.md](endpoints.md#events) and open question 10. The fake answers
+the same shapes, and `shapes.test.ts` also checks its `property_list` ids
+and value forms per model against `properties.json`.
 
 ## Unverified
 
@@ -190,5 +195,5 @@ capture's account had no second factor. If a later login shape shows a kind
 the script does not know, it saves that shape and stops, and the next
 change adds it. The script records bodies only, so HTTP statuses and
 rate-limit headers are not captured either. The signed app-core event call
-(path, body field names, signature) follows public client descriptions and
-is unverified until the first M5 run.
+(path, body field names, signature) followed public client descriptions;
+the run of 2026-12-06 showed Wyze accepts it.

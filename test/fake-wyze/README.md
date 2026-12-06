@@ -16,7 +16,8 @@ Tests and `pnpm dev:fake` use it; nothing in it is real.
 Keys and value types follow the read-only capture in
 [test/fixtures/wyze/](../fixtures/wyze/README.md) (2026-12-05):
 `shapes.test.ts` asks the fake each captured request and compares the
-answer's keys and types with the capture. Endpoints the capture did not
+answer's keys and types with the capture, and checks each captured
+model's property ids and value forms against `properties.json`. Endpoints the capture did not
 cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 
 ## Endpoints
@@ -28,11 +29,12 @@ cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 | `POST /app/user/refresh_token` | Body `refresh_token`. A new pair in `data`; the old refresh token stops working. Refused: code 2002 |
 | `POST /app/user/get_user_info` | `data`: `user_id`, `email`, `nickname`, and `cam_plus` (a placeholder for wherever Wyze reports the plan) |
 | `POST /app/v2/home_page/get_object_list` | `data.device_list`: every device in the account (`enr` at the top; `p2p_id`, `ip`, `dtls` in `device_params`), one group of the cameras in `device_group_list`, and `device_sort_list` |
-| `POST /app/v2/device/get_device_Info` | `device_mac`, `device_model`. The device's details with `p2p_id`, `enr`, `ip`, `dtls` at the top (also for cameras the list lacks them for; devices that are not cameras get the list's empty ones) and `property_list` (`pid`, `value`, `ts`). Unknown device: code 3001; no `device_mac`: 1001 |
+| `POST /app/v2/device/get_device_Info` | `device_mac`, `device_model`. The device's details with `p2p_id`, `enr`, `ip`, `dtls` at the top (also for cameras the list lacks them for; devices that are not cameras get the list's empty ones) and `property_list` (`pid`, `value`, `ts`): for `HL_CAM4` and `WYZE_CAKP2JFUS` every id the capture's `properties.json` shows, values in the captured form. Unknown device: code 3001; no `device_mac`: 1001 |
 | `POST /app/v2/device/set_property` | `device_mac`, `device_model`, `pid`, `pvalue` (a string of digits). Sets the device's property, which `get_device_Info` then answers. An id the device lacks, `P3`, `P5`, or a value that is not digits: code 1001; unknown device: 3001 |
 | `POST /app/v2/auto/run_action` | `provider_key` (model), `instance_id` (MAC), `action_key`. `power_on` / `power_off` set `power_switch` (1, 2) and `P3`; `siren_on` / `siren_off` set `P1049` (1, 2) on devices that have it; `restart` is only recorded. Each key a device took is in `actions`. Any other key: 1001; unknown device: 3001 |
 | `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
-| `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). `data.event_list`: from `events()` in `fixtures.ts`, two per camera that is online and on, with `file_list` URLs on a host that does not exist. Field names follow public clients until the capture; M5.9 matches them. A bad `count` or time: 1001 |
+| `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` or `device_id_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). Answers as captured (2026-12-06): `data.event_list` from `events()` in `fixtures.ts`, three per camera that is online and on (tags 103, 102 and 101, `event_value` "13"; the first with `file_list` types 1, 2 and 3, the second a thumbnail only, the third types 1 and 2), and `data.next_page` when more match than `count`. `device_id` is the MAC. Media URLs point at the fake's own `/media/` with a signature. A bad `count` or time: 1001 |
+| `GET /media/<file>?sig=...` | An event's invented thumbnail (`FAKE_MEDIA.jpg`) or clip (`FAKE_MEDIA.mp4`), as Wyze's CDN would serve it. Each request is in `mediaServed`. `expireMedia()` makes every URL handed out so far answer 403 (expired); `expireMedia({ status, times })` refuses the next requests with that status |
 
 App-core requests (`SIGNED_PATHS`) are checked first: `appid` must be the
 app's public id, `requestid` the MD5 of the MD5 of the body's `nonce`, and

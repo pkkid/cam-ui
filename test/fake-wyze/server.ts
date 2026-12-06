@@ -12,7 +12,8 @@
  *   POST /app/v2/device/get_iotc_info       the gateway error Wyze answered in the capture
  *   POST /app/v2/device/set_property        sets one property (`pid`, `pvalue`) of a device
  *   POST /app/v2/auto/run_action            power, restart and siren actions
- *   POST /app/v4/device/get_event_list      app-core: events, signed (signature2 checked)
+ *   POST /app/v4/device/get_event_list      app-core: events, signed (signature2 checked), paged
+ *   GET  /media/<file>?sig=...              an event's invented thumbnail or clip (the URL the list gives)
  *
  * Keys and types follow the read-only capture in test/fixtures/wyze/
  * (`wyze-shapes.test.ts` compares them); see README.md for the controls
@@ -40,6 +41,7 @@ type Fixtures = {
   iotcInfo: (d: FakeDevice) => { p2p_id: string; enr: string; ip: string | null; dtls: number };
   properties: (d: FakeDevice) => FakeProperties;
   events: (d: FakeDevice, now: number) => FakeEvent[];
+  FAKE_MEDIA: { jpg: Uint8Array; mp4: Uint8Array };
 };
 const loadFixtures = (): Promise<Fixtures> => import(new URL("./fixtures.ts", import.meta.url).href) as Promise<Fixtures>;
 
@@ -55,6 +57,8 @@ export const PATHS = {
   runAction: "/app/v2/auto/run_action",
   /** On the app-core host: a signed request. */
   eventList: "/app/v4/device/get_event_list",
+  /** The fake's own media host: event thumbnails and clips (Wyze's are a CDN). */
+  media: "/media/",
 } as const;
 
 /** Paths on the app-core host: the token comes in a header and every request must carry a good signature. */
@@ -149,6 +153,14 @@ export type FakeWyze = {
   propertiesOf(mac: string): Record<string, string>;
   /** `run_action` keys each device took, by MAC, in order. */
   actions: Record<string, string[]>;
+  /**
+   * Every media URL handed out so far answers 403 from now on, as an expired
+   * Wyze link does; with `status`, the next `times` media requests answer it
+   * instead (a refused link), whatever their URL.
+   */
+  expireMedia(refuse?: { status: number; times?: number }): void;
+  /** Media requests so far (paths only). */
+  mediaServed: string[];
   /** Delays refresh answers, so tests can line up concurrent requests. */
   refreshDelayMs: number;
   /** The device list of an account, mutable (rename, go offline). */
@@ -181,6 +193,9 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     }
     return p;
   };
+  // Media URLs carry this; expireMedia() replaces it so earlier URLs are refused.
+  let mediaSig = randomBytes(12).toString("hex");
+  const mediaRefusals: { status: number; left: number }[] = [];
   let windowStart = clock();
   let used = 0;
 
@@ -208,6 +223,11 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       return d ? { ...propsOf(d) } : {};
     },
     actions: {},
+    expireMedia: (refuse) => {
+      if (refuse) mediaRefusals.push({ status: refuse.status, left: refuse.times ?? 1 });
+      else mediaSig = randomBytes(12).toString("hex");
+    },
+    mediaServed: [],
     refreshDelayMs: 0,
     devicesOf: (email) => {
       const a = accounts.find((x) => x.email === email);
@@ -278,6 +298,22 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       h["X-RateLimit-Remaining"] = "0";
       if (limit.kind === "http") return send(res, 429, { code: "429", msg: "Too Many Requests" }, h);
       return send(res, 200, { code: FAKE_CODES.rateLimit, msg: "RateLimitError", data: {} }, h);
+    }
+
+    // ---- media (Wyze's CDN in real life): GET with the list's signature ----
+    if (path.startsWith(PATHS.media)) {
+      if (req.method !== "GET") return send(res, 405, { msg: "method" });
+      fake.mediaServed.push(path);
+      const refusal = mediaRefusals[0];
+      if (refusal && --refusal.left <= 0) mediaRefusals.shift();
+      if (refusal) return send(res, refusal.status, { msg: "Request has expired" });
+      if (url.searchParams.get("sig") !== mediaSig) return send(res, 403, { msg: "Request has expired" });
+      const ext = path.endsWith(".jpg") ? "jpg" : path.endsWith(".mp4") ? "mp4" : null;
+      if (!ext) return send(res, 404, { msg: "not found" });
+      const bytes = fx.FAKE_MEDIA[ext];
+      res.writeHead(200, { "Content-Type": ext === "jpg" ? "image/jpeg" : "video/mp4", "Content-Length": String(bytes.byteLength) });
+      res.end(Buffer.from(bytes));
+      return;
     }
 
     if (req.method !== "POST") return send(res, 405, { msg: "method" });
@@ -446,7 +482,9 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       return ok({ session_id: randomBytes(8).toString("hex") });
     }
     if (path === PATHS.eventList) {
-      const macs = Array.isArray(body.device_mac_list) ? body.device_mac_list.map(String) : [];
+      // The capture sent the MAC as both lists; either one filters.
+      const listed = Array.isArray(body.device_mac_list) ? body.device_mac_list : Array.isArray(body.device_id_list) ? body.device_id_list : [];
+      const macs = listed.map(String);
       const begin = Number(body.begin_time ?? 0);
       const end = Number(body.end_time ?? now);
       const count = Number(body.count ?? 20);
@@ -454,12 +492,13 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
         return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       }
       const cams = devicesOf(account).filter((d) => d.product_type === "Camera" && (!macs.length || macs.includes(d.mac)));
-      const list = cams
+      const all = cams
         .flatMap((d) => fx.events(d, now))
         .filter((e) => e.event_ts >= begin && e.event_ts <= end)
-        .sort((a, b) => (body.order_by === 1 ? a.event_ts - b.event_ts : b.event_ts - a.event_ts))
-        .slice(0, count);
-      return ok({ event_list: list });
+        .sort((a, b) => (body.order_by === 1 ? a.event_ts - b.event_ts : b.event_ts - a.event_ts));
+      const signedUrl = (u: string) => `${fake.origin}${u}?sig=${mediaSig}`;
+      const list = all.slice(0, count).map((e) => ({ ...e, file_list: e.file_list.map((f) => ({ type: f.type, url: signedUrl(f.url) })) }));
+      return ok({ event_list: list, next_page: all.length > count });
     }
     return send(res, 404, { code: "404", msg: "not found" });
   };
