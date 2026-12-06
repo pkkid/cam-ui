@@ -11,6 +11,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../core/backend";
 import { createDemoBackend } from "../core/demo";
+import { createWyzeBackend } from "../core/brands/wyze/backend";
+import { cameraId } from "../core/brands/wyze/cameras";
+import { hashPassword, WyzeClient } from "../core/brands/wyze/client";
+import type { CameraEvent } from "../core/model";
+import { PLAIN } from "../../test/fake-wyze/fixtures";
+import { type FakeWyze, PATHS, startFakeWyze } from "../../test/fake-wyze/server";
 import { createEngine, type Engine } from "../core/engine";
 import { eventMediaRef } from "../core/commands/event";
 import { BackendError } from "../core/errors";
@@ -158,13 +164,15 @@ describe("serving cam-media://", () => {
     expect((await head.arrayBuffer()).byteLength).toBe(0);
   });
 
-  it("fetches a clip from the brand once while <video> asks for ranges", async () => {
-    const backend = demoWithClips();
+  it("fetches a clip from the brand once while <video> asks for ranges, even one over the old 16 MB item cap", async () => {
+    const backend = demoWithClips(17 * 1024 * 1024);
     const spy = vi.spyOn(backend, "eventMedia");
     const event = await clipEvent(backend);
     const execute = serve(engineFor(backend));
     const url = eventMediaRef(event, "clip");
     await Promise.all([mediaResponse(get(url), execute), mediaResponse(get(url, { Range: "bytes=0-99" }), execute), mediaResponse(get(url, { Range: "bytes=-10" }), execute)]);
+    // One after another, as <video> seeks: the cache, not the shared fetch, answers.
+    for (const range of ["bytes=100-199", "bytes=5000000-"]) expect((await mediaResponse(get(url, { Range: range }), execute)).status).toBe(206);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
@@ -205,6 +213,88 @@ describe("serving cam-media://", () => {
     });
     expect(res.status).toBe(502);
     expect(await res.text()).toBe("");
+  });
+});
+
+/** A signed-in Wyze backend on the fake, its engine and one Hallway event with a clip. */
+async function wyzeOnFake(): Promise<{ fake: FakeWyze; engine: Engine; event: CameraEvent }> {
+  const fake = await startFakeWyze({ clock });
+  const c = new WyzeClient({ hosts: fake.hosts, clock, retryBackoffMs: [0, 0] });
+  const r = await c.auth<{ access_token: string; refresh_token: string }>({
+    path: PATHS.login,
+    body: { email: PLAIN.email, password: hashPassword(PLAIN.password) },
+    apiKey: { keyId: PLAIN.keyId, apiKey: PLAIN.apiKey },
+  });
+  const idKey = "e".repeat(64);
+  let data: Record<string, unknown> | null = { idKey, tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  const backend = createWyzeBackend({
+    secrets: { load: async () => data, save: async (d) => ((data = structuredClone(d)), "keychain"), clear: async () => void (data = null), storage: async () => "keychain" },
+    hosts: fake.hosts,
+    clock,
+    retryBackoffMs: [0, 0],
+  });
+  const engine = engineFor(backend);
+  const listed = await engine.execute<CameraEvent[]>("event.list", { cameras: [cameraId("02AA00000003", idKey)] });
+  const event = listed.ok ? listed.result.find((e) => e.hasClip) : undefined;
+  if (!event) throw new Error("no Wyze event with a clip on the fake");
+  return { fake, engine, event };
+}
+
+describe("cam-media:// within the Wyze request budget", () => {
+  let fake: FakeWyze | null = null;
+  afterEach(async () => {
+    await fake?.close();
+    fake = null;
+  });
+  const counts = (f: FakeWyze) => ({ lists: f.count(PATHS.eventList), media: f.mediaServed.length });
+
+  it("plays a clip, its range requests and a seek with one event lookup and one media fetch", async () => {
+    const w = await wyzeOnFake();
+    fake = w.fake;
+    const before = counts(w.fake);
+    const url = eventMediaRef(w.event.id, "clip");
+    // As <video> asks: the head, the moov at the end, a seek, the rest.
+    for (const range of [null, "bytes=0-", "bytes=-8", "bytes=4-15", "bytes=16-"]) {
+      const res = await mediaResponse(get(url, range ? { Range: range } : {}), serve(w.engine));
+      expect(res.status).toBe(range ? 206 : 200);
+    }
+    const after = counts(w.fake);
+    expect(after.lists - before.lists).toBe(1);
+    expect(after.media - before.media).toBe(1);
+  });
+
+  it("serves a thumbnail and its clip with at most two media fetches", async () => {
+    const w = await wyzeOnFake();
+    fake = w.fake;
+    const before = counts(w.fake);
+    for (let i = 0; i < 3; i++) {
+      expect((await mediaResponse(get(eventMediaRef(w.event.id, "thumbnail")), serve(w.engine))).status).toBe(200);
+      expect((await mediaResponse(get(eventMediaRef(w.event.id, "clip"), { Range: `bytes=${i}-` }), serve(w.engine))).status).toBe(206);
+    }
+    const after = counts(w.fake);
+    expect(after.media - before.media).toBe(2);
+    expect(after.lists - before.lists).toBeLessThanOrEqual(2);
+  });
+
+  it("shares one lookup and one fetch between requests that arrive together", async () => {
+    const w = await wyzeOnFake();
+    fake = w.fake;
+    const before = counts(w.fake);
+    const url = eventMediaRef(w.event.id, "clip");
+    const all = await Promise.all(["bytes=0-", "bytes=-8", "bytes=4-15", null].map((range) => mediaResponse(get(url, range ? { Range: range } : {}), serve(w.engine))));
+    expect(all.map((r) => r.status)).toEqual([206, 206, 206, 200]);
+    const after = counts(w.fake);
+    expect(after.lists - before.lists).toBe(1);
+    expect(after.media - before.media).toBe(1);
+    // A thumbnail and its clip asked together share the event lookup too.
+    const thumbFirst = counts(w.fake);
+    const other = (await w.engine.execute<CameraEvent[]>("event.list", {})) as { ok: true; result: CameraEvent[] };
+    const next = other.result.find((e) => e.hasClip && e.id !== w.event.id);
+    if (!next) throw new Error("no second event with a clip");
+    const listed = counts(w.fake);
+    await Promise.all([mediaResponse(get(eventMediaRef(next.id, "thumbnail")), serve(w.engine)), mediaResponse(get(eventMediaRef(next.id, "clip")), serve(w.engine))]);
+    expect(counts(w.fake).lists - listed.lists).toBe(1);
+    expect(counts(w.fake).media - thumbFirst.media).toBe(2);
   });
 });
 

@@ -23,7 +23,7 @@ import { type RequestLogEntry, WyzeClient, type WyzeHosts, type WyzeTokens } fro
 import { listCameras } from "./cameras";
 import { createWyzeControls } from "./controls";
 import { BRAND } from "./errors";
-import { listEvents, wyzeEventMedia } from "./events";
+import { listEvents, wyzeEvent, wyzeEventMedia } from "./events";
 import type { RateLimiter } from "./limiter";
 import { listSources } from "./sources";
 import { wyzeThumbnail } from "./thumbnails";
@@ -196,8 +196,10 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     // set_property and run_action as the property map says; writes are never retried.
     setProperty: (id, prop, value) => controls.setProperty(id, prop, value),
     runAction: (id, action) => controls.runAction(id, action),
-    // get_event_list on app-core, signed; media URLs read again per call, never kept (events.ts).
+    // get_event_list on app-core, signed; media URLs read again per fetch, never kept (events.ts).
     events: (query) => listEvents(ctx, query),
+    // One event by id: one camera, a narrow window around its time (events.ts `lookup`).
+    event: (id) => wyzeEvent(ctx, id),
     eventMedia: (id, kind) => wyzeEventMedia(ctx, id, kind),
   };
 }
