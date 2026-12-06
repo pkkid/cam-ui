@@ -7,6 +7,7 @@
  *   node scripts/demo-clips.mjs                 # every clip into test/fixtures/demo/
  *   node scripts/demo-clips.mjs --only driveway # one camera (HD and SD)
  *   node scripts/demo-clips.mjs --out <dir>     # somewhere else, to compare
+ *   node scripts/demo-clips.mjs --events        # only the event clips, from the SD clips already there
  *
  * Each camera's scene comes from src/core/demo/scenes.ts (invented, flat
  * shaded SVG). ffmpeg rasterizes it once at 2x, then builds a 10 s loop from
@@ -14,6 +15,11 @@
  * (Driveway) or a swaying tree (Backyard), and light temporal sensor noise.
  * Every motion has a 10 s period or is out of sight at both ends, so the last
  * frame runs into the first without a jump. Output is raw H.264 Annex B.
+ *
+ * Event clips (`events/<name>.mp4`, one per scene, no night variant): the
+ * first EVENT_SECONDS of the SD clip remuxed into MP4 without re-encoding,
+ * so the demo's `eventMedia("clip")` and the Events player have a real file
+ * that `<video>` plays and seeks.
  */
 
 import { execFileSync } from "node:child_process";
@@ -36,6 +42,9 @@ const H = 900 * S;
 /** The crop window is 90% of the scene; the pan sweeps the spare 10% and back once per loop. */
 const CW = 1440 * S;
 const CH = 810 * S;
+
+/** Event clip length, in whole seconds (an IDR every second, so the cut lands on a keyframe). */
+const EVENT_SECONDS = 4;
 
 const VARIANTS = [
   { suffix: "", width: 1280, height: 720, kbps: 1000, level: "3.1" },
@@ -80,6 +89,7 @@ const { values: args } = parseArgs({
     out: { type: "string", default: join(ROOT, "test/fixtures/demo") },
     only: { type: "string" },
     keep: { type: "boolean", default: false },
+    events: { type: "boolean", default: false },
   },
 });
 
@@ -154,8 +164,27 @@ function buildGraph(clip, inputs) {
   return parts;
 }
 
+/** Remuxes the start of each scene's SD clip into `events/<name>.mp4`: MP4, faststart, no metadata, bit-exact. */
+function eventClips() {
+  const dir = join(outDir, "events");
+  mkdirSync(dir, { recursive: true });
+  for (const clip of clips.filter((c) => !c.night)) {
+    const file = join(dir, `${clip.name}.mp4`);
+    ffmpeg([
+      "-f", "h264", "-framerate", String(FPS), "-i", join(outDir, `${clip.name}-sd.h264`),
+      "-t", String(EVENT_SECONDS),
+      "-c:v", "copy",
+      "-movflags", "+faststart",
+      "-map_metadata", "-1",
+      "-fflags", "+bitexact", "-flags:v", "+bitexact",
+      file,
+    ]);
+    console.log(file);
+  }
+}
+
 try {
-  for (const clip of clips) {
+  for (const clip of args.events ? [] : clips) {
     const dir = join(work, clip.name);
     mkdirSync(dir);
     let svg = sceneWithoutGrain(clip.scene, clip.night === true);
@@ -205,6 +234,7 @@ try {
       console.log(file);
     }
   }
+  eventClips();
 } finally {
   if (args.keep) console.log(`Intermediate files kept in ${work}`);
   else rmSync(work, { recursive: true, force: true });

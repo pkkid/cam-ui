@@ -71,6 +71,17 @@ export type Picture = {
   height: number | null;
 };
 
+/**
+ * One event's thumbnail or clip, fetched by core for the window
+ * (`cam-media://`, src/core/media.ts) and for `event.get` and
+ * `event.clip.save`. Held in memory only; never a brand's URL.
+ */
+export type EventMedia = {
+  data: Uint8Array;
+  /** Thumbnails "image/jpeg" or "image/png"; clips "video/mp4". */
+  mimeType: string;
+};
+
 // ---------------------------------------------------------------------------
 // Backend
 
@@ -104,7 +115,12 @@ export interface Backend {
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
-  eventMedia?(id: M.EventId, kind: "thumbnail" | "clip"): Promise<Uint8Array>;
+  /**
+   * An event's thumbnail or clip bytes. `bad_params` for an unknown event
+   * (or one with no clip when asked for it). Wrappers and doubles: the demo
+   * backend (src/core/demo/backend.ts); Wyze gains it in M5.9.
+   */
+  eventMedia?(id: M.EventId, kind: M.EventMediaKind): Promise<EventMedia>;
   deleteEvents?(ids: M.EventId[]): Promise<void>;
   /**
    * The brand's latest cloud thumbnail of a camera (Wyze: `camera_thumbnails`

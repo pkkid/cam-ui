@@ -85,6 +85,17 @@ type CameraEvent = {
   hasClip: boolean;
 };
 
+// event.list: the event plus its camera's display name.
+type EventView = CameraEvent & { name: string };
+
+// event.get: opaque refs the host serves ("cam-media://event/<id>/thumbnail"),
+// never a brand URL; data and mimeType only on the CLI and MCP with Allow
+// camera images on.
+type EventDetail = EventView & { thumbnail: string; clip: string | null; data?: string; mimeType?: string };
+
+// event.clip.save: the MP4 written.
+type SavedClip = EventView & { path: string; bytes: number; mimeType: string };
+
 // Secret. Only session.ts and the stream server client use it. The URL
 // carries the credentials (for Wyze: IP, p2pId, enr, MAC, model).
 type StreamSource = {
@@ -95,11 +106,12 @@ type StreamSource = {
 ```
 
 `model.ts` also holds the types around these: `BrandStatus` and
-`LoginResult` (sign-in), `CameraProperty`, `CameraAction` and `EventQuery`
-(the optional backend methods), `AppSettings` and `CameraPrefs`
+`LoginResult` (sign-in), `CameraProperty`, `CameraAction`, `EventQuery` and
+`EventMediaKind` (the optional backend methods; `Backend.eventMedia` answers
+`EventMedia`, `{ data, mimeType }`, from backend.ts), `AppSettings` and `CameraPrefs`
 (`settings.json`: groups, per-camera hidden, group, order, local name and
 path override, snapshot folder, access levels, Reveal secrets and Allow
-camera images) and `HostEvent`. `CAPABILITIES` and `CAMERA_STATES` list the
+camera images) and `HostEvent`. `CAPABILITIES`, `CAMERA_STATES` and `EVENT_TYPES` list the
 unions' values for tests.
 
 Command results that join the model with local settings:
