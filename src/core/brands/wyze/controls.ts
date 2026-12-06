@@ -160,6 +160,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
           motionDetection: readBool(props, controls.motion_detection?.read),
           notifications: readBool(props, controls.notifications?.read),
           ...(controls.floodlight ? { floodlight: readBool(props, controls.floodlight.read) } : {}),
+          ...(controls.spotlight ? { spotlight: readBool(props, controls.spotlight.read) } : {}),
         },
       });
     }

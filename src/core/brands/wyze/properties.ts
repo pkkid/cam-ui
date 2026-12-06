@@ -18,14 +18,17 @@
  *   `2` off); `run_action` `power_on`/`power_off`, `siren_on`/`siren_off`.
  *   Its "legacy" path (every model Cam UI plays) uses these for all models
  *   except the outdoor cam's motion (`P1029`, not mapped).
+ * - the settings capture of 2026-12-06 (#138): on `HL_CAM4` the maintainer
+ *   toggled spotlight only, and only `P1063` moved (1 off, 2 on).
  *
  * Power, notifications and motion detection go to every played model:
  * wyzeapy sends them for any camera on its legacy path. Restart goes only
- * to wyze-sdk's camera models. Hardware controls (siren, floodlight) go
- * only to models the capture or a client names. Night
- * vision, status light, flip and spotlight have no cloud route in either
- * client for these models, so no model gets them here (M4 may add local
- * K-commands). See docs/wyze-api/endpoints.md#property-ids.
+ * to wyze-sdk's camera models. Hardware controls (siren, floodlight,
+ * spotlight) go only to models the capture or a client names. Night
+ * vision, status light, flip and the logo are not in `property_list` on
+ * `HL_CAM4` (the same capture changed them and nothing moved), and no
+ * client names a cloud route for them, so no model gets them here: they
+ * need the P2P session. See docs/wyze-api/endpoints.md#property-ids.
  */
 
 import type * as M from "../../model";
@@ -81,6 +84,16 @@ const FLOODLIGHT: ControlSpec = {
   source: "wyzeapy (floodlight cameras on its legacy path)",
 };
 
+/** P1063 captured 2026-12-06 on HL_CAM4, maintainer toggled spotlight only (#138): 1 off, 2 on. */
+const SPOTLIGHT: ControlSpec = {
+  via: "property",
+  pids: ["P1063"],
+  on: "2",
+  off: "1",
+  read: { pid: "P1063", on: "2", off: "1" },
+  source: "P1063 captured 2026-12-06 on HL_CAM4, maintainer toggled spotlight only (#138)",
+};
+
 const CAMERA: ModelControls = { power: POWER, notifications: NOTIFICATIONS, motion_detection: MOTION };
 /** wyze-sdk's camera models also restart. */
 const SDK_CAMERA: ModelControls = { ...CAMERA, restart: RESTART };
@@ -92,7 +105,7 @@ export const WYZE_PROPERTY_MAP: Readonly<Record<string, ModelControls>> = {
   "WYZEC1-JZ": SDK_CAMERA,
   WYZE_CAKP2JFUS: { ...SDK_CAMERA, siren: SIREN },
   HL_CAM3P: CAMERA,
-  HL_CAM4: { ...SDK_CAMERA, siren: SIREN },
+  HL_CAM4: { ...SDK_CAMERA, siren: SIREN, spotlight: SPOTLIGHT },
   WYZECP1_JEF: SDK_CAMERA,
   HL_PAN2: CAMERA,
   HL_PAN3: CAMERA,
