@@ -162,18 +162,23 @@ Before signing in, the run sets Events' last seen to a day ago (the
 last opened Events yesterday; a first run starts it at now and would count
 nothing. The fake's clock is stopped at its start for this run: the fake
 dates its events from its clock on every list, and an event's id holds its
-time, so a running clock would give each list new ids. Then it:
+time, so a running clock would give each list new ids. The app runs in a
+whole-hour time zone (`TZ`) whose midnight falls in the hour before the
+latest of the cameras' newest events, so whenever the run starts every
+camera has events today and yesterday. Then it:
 
 1. checks the topbar's Events button counts unseen events
    ("Events, N unseen");
 2. opens Events from that button and checks every event `event.list`
    answers is a row (`data-testid="event-row"`) under its own day header,
-   with its thumbnail decoded, and that the count is gone;
-3. picks the camera with today's newest clip in the **Camera** filter and
+   Today or Yesterday, with its thumbnail decoded, and that the count is
+   gone;
+3. picks the camera of the newest event with a clip in the **Camera** filter and
    checks the list narrows to that camera's three events;
 4. selects that camera's oldest event with a clip and checks the player
-   (`data-testid="event-player"`) decodes it: `videoWidth` above 0, at least
-   5 frames and `currentTime` past half a second;
+   (`data-testid="event-player"`) decodes that event's clip: `videoWidth`
+   above 0, at least 5 frames, `currentTime` past half a second and still
+   moving 300 ms later;
 5. presses **Save clip** and checks one MP4 landed in the run's temp folder
    (`snapshotDir` in the temp `settings.json`), where the toast says, with
    the fake's bytes and mode 600 (not checked on Windows);

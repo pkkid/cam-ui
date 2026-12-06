@@ -56,10 +56,11 @@
  *   --events           with --fake (not with --camera), before signing out: Events, on the fake's
  *                      events (it serves the demo's Front door clip and a JPEG of it). Last seen is
  *                      set a day back first (localStorage, then a reload), so the topbar counts
- *                      unseen events; opening Events from the topbar must clear the count and list
- *                      every event of event.list under its own day, with decoded thumbnails; the
+ *                      unseen events; the app runs in a time zone whose midnight falls between each
+ *                      camera's events; opening Events from the topbar must clear the count and list
+ *                      every event of event.list under its own day (Today, Yesterday), with decoded thumbnails; the
  *                      Camera filter narrows to one camera; selecting an event plays its clip
- *                      (videoWidth, decoded frames and currentTime past 0.5 s); Save clip writes the
+ *                      (its source, videoWidth, decoded frames, currentTime past 0.5 s and moving); Save clip writes the
  *                      fake's MP4, mode 600, into a temp folder (settings.json's snapshotDir); Open
  *                      camera, then a today strip thumbnail, opens Events at that event
  *   --break-list       with --events: the fake answers 500 to every event list (Events lists nothing)
@@ -778,7 +779,7 @@ const ROWS_SEEN = `${ROWS}.map((r) => {
  * thumbnail, comes back to that event on Events. Each part is checked on
  * its own where it can be: list problems stop the rest (nothing to select).
  */
-async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, result }) {
+async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, midnight, breaks, result }) {
   const problems = [];
   const out = (result.events = {});
   // A failing list retries inside the client for longer than one DevTools call waits.
@@ -808,7 +809,9 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, res
     });
     out.rows = rows.length;
     out.groups = [...new Set(rows.map((r) => r.group))];
-    out.allInTheirDay = rows.every((r) => r.inGroup);
+    // Each row under its own day (its time's day), and that day is the one event.list's time gives around the app's midnight.
+    const dayOf = new Map(events.map((e) => [e.id, Date.parse(e.at) >= midnight ? "Today" : "Yesterday"]));
+    out.allInTheirDay = rows.every((r) => r.inGroup && r.group === dayOf.get(r.id));
     // Thumbnails load lazily: bring each row into view in turn, then count the decoded ones.
     // Every cam-media request reads the event from Wyze again, within the client's budget, so they can wait.
     const thumbs = `(() => { const imgs = ${ROWS}.map((r) => r.querySelector("img")); const next = imgs.find((i) => !i?.complete); if (next) { next.scrollIntoView({ block: "nearest" }); return null; } return imgs.filter((i) => i.naturalWidth > 0).length; })()`;
@@ -816,6 +819,7 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, res
     log(`list: ${out.rows} row(s) of ${out.listed} in ${JSON.stringify(out.groups)}, every row under its day: ${out.allInTheirDay}, ${out.thumbnails} thumbnail(s) decoded`);
     if (out.rows !== out.listed) problems.push(`list: Events shows ${out.rows} row(s), event.list answers ${out.listed}`);
     if (!out.allInTheirDay) problems.push("list: a row is not under its own day");
+    if (out.groups.join() !== "Today,Yesterday") problems.push(`list: the days are ${JSON.stringify(out.groups)}, not Today and Yesterday`);
     if (out.thumbnails !== out.rows) problems.push(`list: ${out.thumbnails} of ${out.rows} thumbnail(s) decoded`);
   } catch (err) {
     problems.push(`list: ${err instanceof Error ? err.message : err}`);
@@ -829,11 +833,9 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, res
   if (out.unseenAfter !== 0) problems.push(`unseen: the topbar still counts ${out.unseenAfter} unseen after opening Events (${JSON.stringify(await evaluate(session, `[...document.querySelectorAll("header a")].map((a) => a.getAttribute("aria-label"))`))})`);
 
   // Filter to one camera: the one with the most recent event that has a clip and is today, so the strip shows it too.
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const pick = events.find((e) => e.hasClip && Date.parse(e.at) >= today.getTime()) ?? events.find((e) => e.hasClip);
+  const pick = events.find((e) => e.hasClip && Date.parse(e.at) >= midnight);
   const cam = cameras.find((c) => c.id === pick?.camera);
-  if (!pick || !cam) return [...problems, "filter: the fake has no event with a clip"];
+  if (!pick || !cam) return [...problems, "filter: the fake has no event with a clip today"];
   const camName = cam.displayName ?? cam.name;
   const ofCam = events.filter((e) => e.camera === cam.id);
   try {
@@ -861,10 +863,17 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, breaks, res
     out.selected = true;
     await waitFor(session, `!!${PLAYER}`, "the player shows no clip");
     // Decoded frames, not just a loaded element: a picture size, frames counted and time moving.
-    const seen = `(() => { const v = ${PLAYER}; return v ? { width: v.videoWidth, frames: v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: v.currentTime, error: v.error?.message ?? (v.error ? String(v.error.code) : null) } : null; })()`;
+    const seen = `(() => { const v = ${PLAYER}; return v ? { src: decodeURIComponent(v.currentSrc).includes(${JSON.stringify(chosen.id)}), width: v.videoWidth, frames: v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: v.currentTime, error: v.error?.message ?? (v.error ? String(v.error.code) : null) } : null; })()`;
     const played = await waitFor(session, `(() => { const s = ${seen}; return s && (s.error || (s.width > 0 && s.frames >= 5 && s.time > 0.5)) ? s : null; })()`, "", WYZE_WAIT_MS).catch(() => evaluate(session, seen));
+    // Still playing: time moves on between two looks.
+    if (played && !played.error) {
+      await sleep(300);
+      played.later = (await evaluate(session, seen))?.time ?? null;
+    }
     out.player = played;
     if (!(played?.width > 0 && played.frames >= 5 && played.time > 0.5)) problems.push(`player: the clip decoded no frames (${JSON.stringify(played)})`);
+    else if (!played.src) problems.push("player: the player is not playing the selected event's clip");
+    else if (!(played.later > played.time)) problems.push(`player: the clip stopped at ${played.time}s`);
   } catch (err) {
     problems.push(`player: ${err instanceof Error ? err.message : err}`);
   }
@@ -928,6 +937,7 @@ async function main() {
   let account = null;
   let camera = null;
   let events = null;
+  let timeZone = null;
   if (opts.fake) {
     // In this process, so the run can break it on purpose; never a real Wyze host.
     const { startFakeWyze } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
@@ -950,9 +960,17 @@ async function main() {
       writeFileSync(join(userData, "settings.json"), JSON.stringify({ snapshotDir }));
       // Broken list: every event list request answers 500. Broken player: the clip is not decodable (set once the list shows).
       if (opts.breakList) fake.failNext({ kind: "500", path: PATHS.eventList, times: 100_000 });
-      events = { fake, PATHS, fx, snapshotDir, breaks: { player: !!opts.breakPlayer } };
+      // The app's local midnight falls in the hour before the latest of the cameras' newest events
+      // (a whole-hour time zone, TZ for the app only), so whenever the run starts every camera has
+      // events today (the today strip) and yesterday (two day groups).
+      const newest = fake.devicesOf(FAKE_EMAIL).map((d) => fx.events(d, stopped)).filter((l) => l.length).map((l) => Math.max(...l.map((e) => e.event_ts)));
+      const midnight = Math.floor((Math.min(...newest) - 1) / 3_600_000) * 3_600_000;
+      let offset = (24 - new Date(midnight).getUTCHours()) % 24;
+      if (offset > 14) offset -= 24;
+      timeZone = offset === 0 ? "UTC" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+      events = { fake, PATHS, fx, snapshotDir, midnight, breaks: { player: !!opts.breakPlayer } };
       const broken = Object.entries({ list: opts.breakList, player: opts.breakPlayer, save: opts.breakSave }).filter(([, v]) => v).map(([k]) => k);
-      log(`events checks; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
+      log(`events checks; app time zone ${timeZone}; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
     }
     if (opts.camera) {
       const { PATHS, FAKE_CODES } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
@@ -967,7 +985,7 @@ async function main() {
   }
   const streamdLog = join(scratch, "streamd.log");
   const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
-  const app = launch(appRoot, userData, childEnv(userData, xdg, fake?.origin), !opts.fake);
+  const app = launch(appRoot, userData, { ...childEnv(userData, xdg, fake?.origin), ...(timeZone ? { TZ: timeZone } : {}) }, !opts.fake);
   const result = { ok: false, mode: opts.fake ? "fake" : "demo", frames: 0, streamd: [], streamdExited: null };
   const problems = [];
   try {

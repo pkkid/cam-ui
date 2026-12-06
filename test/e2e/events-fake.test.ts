@@ -3,7 +3,7 @@
  * runs scripts/e2e-smoke.mjs `--fake --events`, which signs in as
  * signin-fake.test.ts does (with Events last seen a day ago), then checks
  * the topbar counts the fake's events unseen, opens Events from it and sees
- * every event under its own day with decoded thumbnails and the count
+ * every event under its own day (Today and Yesterday) with decoded thumbnails and the count
  * cleared, filters to one camera, selects an event and sees its clip play
  * (decoded frames and time moving), saves the clip into a temp folder (the
  * fake's MP4, mode 600), then opens the camera and follows a today strip
@@ -38,7 +38,7 @@ type Events = {
   thumbnails?: number;
   filter?: { camera: string; rows: number | null };
   selected?: boolean;
-  player?: { width: number; frames: number; time: number; error: string | null } | null;
+  player?: { src: boolean; width: number; frames: number; time: number; later?: number | null; error: string | null } | null;
   save?: { toast: { kind: string; title: string; detail: string } | null; files: number; sameBytes: boolean; mode: string | null; inFolder: boolean };
   today?: { event: boolean; hash: boolean; onlyCamera: boolean };
 };
@@ -76,7 +76,8 @@ describe.skipIf(!enabled || process.platform !== "linux")("Events end to end on 
     expect(ev?.listed).toBeGreaterThan(0);
     expect(ev?.rows).toBe(ev?.listed);
     expect(ev?.allInTheirDay).toBe(true);
-    expect(ev?.groups?.length).toBeGreaterThan(0);
+    // The app's midnight falls between each camera's events (a time zone for the run), so both days show.
+    expect(ev?.groups).toEqual(["Today", "Yesterday"]);
     expect(ev?.thumbnails).toBe(ev?.rows);
     // One camera's three events.
     expect(ev?.filter?.rows).toBe(3);
@@ -85,6 +86,8 @@ describe.skipIf(!enabled || process.platform !== "linux")("Events end to end on 
     expect(ev?.player?.width).toBeGreaterThan(0);
     expect(ev?.player?.frames).toBeGreaterThanOrEqual(5);
     expect(ev?.player?.time).toBeGreaterThan(0.5);
+    expect(ev?.player?.src).toBe(true);
+    expect(ev?.player?.later).toBeGreaterThan(ev?.player?.time ?? Number.POSITIVE_INFINITY);
     // The fake's MP4, alone in the temp folder where the toast says, readable only by you.
     expect(ev?.save).toMatchObject({ toast: { kind: "success", title: "Saved clip" }, files: 1, sameBytes: true, mode: "600", inFolder: true });
     expect(ev?.today).toEqual({ event: true, hash: true, onlyCamera: true });
