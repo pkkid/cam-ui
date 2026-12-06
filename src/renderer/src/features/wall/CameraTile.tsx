@@ -68,11 +68,11 @@ type Props = {
   /** From `tileActions`. */
   actions: TileActions;
   onSnapshot: () => void;
-  /** Switches the spotlight (the wall's write); a floodlight the tile switches itself (`lightWrite`). */
-  onSpotlight: () => void;
+  /** Unused: the tile switches its light itself (`switchLight`), so a slow write shows "Waiting for Wyze…". WallView still passes it until it is dropped there. */
+  onSpotlight?: () => void;
 };
 
-/** Switches a floodlight, as the wall's `write` does the spotlight. */
+/** Switches the tile's light (spotlight or floodlight): refetches, a toast on failure, "Waiting for Wyze…" while slow. */
 async function switchLight(camera: CameraView, light: TileActions["light"]): Promise<void> {
   const w = lightWrite(camera, light);
   const res = await trackWrite(execute(w.id, w.params));
@@ -84,7 +84,7 @@ async function switchLight(camera: CameraView, light: TileActions["light"]): Pro
 const QUALITY_SETTLE_MS = 800;
 
 export function CameraTile(props: Props) {
-  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot, onSpotlight } = props;
+  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot } = props;
   const [dropping, setDropping] = useState(false);
 
   const tile = useRef<HTMLDivElement>(null);
@@ -180,7 +180,7 @@ export function CameraTile(props: Props) {
             aria-label={actions.light.label}
             aria-pressed={actions.light.on}
             title={actions.light.blocked ?? `${actions.light.label} ${actions.light.on ? "on" : "off"}`}
-            onClick={actions.light.kind === "spotlight" ? onSpotlight : () => void switchLight(camera, actions.light)}
+            onClick={() => void switchLight(camera, actions.light)}
             disabled={actions.light.blocked !== null}
           >
             {actions.light.on ? <Lightbulb /> : <LightbulbOff />}
