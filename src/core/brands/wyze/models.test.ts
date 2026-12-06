@@ -30,13 +30,19 @@ describe("Wyze models", () => {
       if (info.path) {
         expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
         // The stream's capabilities, plus exactly the property map's controls: none without an entry.
-        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {})]);
+        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : [])]);
       }
       else {
         expect(capabilities).toEqual(["snapshot"]);
         expect(path).toEqual({ preferred: null, override: null, offered: [] });
       }
     }
+  });
+
+  it("gives pan and tilt to Cam Pan v3 only (go2rtc PR #2761), not Pan v1, v2, Pro or v4", () => {
+    const panners = Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).capabilities.includes("ptz"));
+    expect(panners).toEqual(["HL_PAN3"]);
+    for (const m of ["WYZECP1_JEF", "HL_PAN2", "HL_PANP", "HL_PAN4"]) expect(modelCapabilities(m).capabilities, m).not.toContain("ptz");
   });
 
   it("names an unknown model by its id and does not support it; a known model counts as a camera whatever its type", () => {
