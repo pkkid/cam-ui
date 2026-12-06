@@ -207,6 +207,21 @@ export const SHOTS: Record<string, Shot[]> = {
       crop: "0,0,640,360",
     },
   ]),
+  /** M5.6: Events (hero, filters, list and player), light and dark, and filtered to Driveway's Person events with the Type list open. */
+  events: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { out: `events-${theme}.png`, route: "#/events", theme, size: "1280x1100", wait: 2500 },
+    {
+      out: `events-filtered-${theme}.png`,
+      route: `#/events?camera=${encodeURIComponent("wyze:02DE00000002")}`,
+      theme,
+      size: "1280x1100",
+      wait: 1500,
+      before: `document.querySelector('button[aria-label="Type"]').click();
+        await new Promise((r) => setTimeout(r, 300));
+        [...document.querySelectorAll('[role="listbox"][aria-label="Type"] [role="option"]')].find((o) => o.textContent.startsWith("Person")).click();
+        await new Promise((r) => setTimeout(r, 1000));`,
+    },
+  ]),
   /** M4.9: Driveway's tile menu (Snapshot, Restart camera…), its hover tools (Snapshot, Spotlight) and Restart's confirm, dark. */
   "tile-tools": [
     { out: "wall-tile-menu-dark.png", theme: "dark", before: tileMenu("Driveway"), crop: "0,0,1280,800" },

@@ -22,12 +22,15 @@ days, Last 14 days). Set filters show as removable chips.
 ## List and player
 
 - Two columns: the list (rows of a 112 x 63 thumbnail, camera name, type
-  with its series colour dot, relative time with the exact time in the
-  tooltip) and, on the right, the selected event: the clip player (plays on
+  with its series colour dot, the clock time under its day header with the
+  exact time in the tooltip) and, on the right, the selected event: the clip player (plays on
   select, muted), camera, type, time, length, then **Save clip** and **Open
   camera**. Later: **Delete…** with the "Destructive" label.
 - Rows group under day headers ("Today", "Yesterday", "Tue Dec 1").
 - `Up` and `Down` move the selection; the player follows.
+- `#/events?camera=<id>` opens with the Camera filter on that camera, and
+  `?event=<id>` selects that event (widening Range until it shows). The
+  today strip links here.
 - Unseen events (newer than the last visit) have a small dot before the
   time. Opening Events marks them seen (view state, per computer).
 

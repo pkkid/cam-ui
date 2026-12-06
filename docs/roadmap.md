@@ -760,7 +760,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: The client gains the app-core host: requests signed as public clients describe (a signature header over the sorted body with the app's public constants), sharing the limiter, refresh-once replay and error mapping. The fake checks the signature and refuses a bad one. Written fresh; read wyze-sdk and go2rtc for behaviour only.
 - done when: tests against the fake cover a signed query, a bad signature refused, refresh and replay on the new host, rate limits shared with the old host, and no token or signature in logs or errors.
 
-### M5.6 Events view ☐
+### M5.6 Events view ✅ (#136)
 - after: M5.2, M5.3, M5.4
 - docs: ux/pages/events.md, mockups/03-events.html, ux/overview.md (routes), design/design-system.md
 - files: src/renderer/src/features/events/EventsView.tsx, src/renderer/src/features/events/EventsHero.tsx, src/renderer/src/features/events/EventFilters.tsx, src/renderer/src/features/events/EventList.tsx, src/renderer/src/features/events/EventPlayer.tsx, src/renderer/src/features/events/events.test.ts, src/renderer/src/app/router.tsx, src/renderer/src/app/routes.ts, test/ui-shots/shots.ts
