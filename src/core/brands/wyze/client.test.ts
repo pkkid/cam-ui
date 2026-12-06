@@ -262,11 +262,20 @@ describe("signed requests (app-core)", () => {
   });
 
   it("refreshes once on 2001 and replays on app-core, signed again with the new token", async () => {
-    const c = await signedIn();
+    // app-core is its own origin here (localhost names the fake too), so the URLs show which host each attempt went to.
+    const urls: string[] = [];
+    const record: typeof fetch = (input, init) => {
+      urls.push(String(input));
+      return globalThis.fetch(String(input).replace("//localhost:", "//127.0.0.1:"), init);
+    };
+    const appCore = wyze.origin.replace("127.0.0.1", "localhost");
+    const c = await signedIn({ fetch: record, hosts: { ...wyze.hosts, appCore } });
     const old = c.tokenLog.at(-1)?.accessToken;
     wyze.expireAccessTokens();
     now += 5;
+    urls.length = 0;
     await events(c);
+    expect(urls).toEqual([`${appCore}${PATHS.eventList}`, `${wyze.origin}${PATHS.refresh}`, `${appCore}${PATHS.eventList}`]);
     expect(wyze.count(PATHS.refresh)).toBe(1);
     expect(wyze.count(PATHS.eventList)).toBe(2);
     const fresh = c.tokenLog.at(-1)?.accessToken ?? "";
