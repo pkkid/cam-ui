@@ -60,6 +60,17 @@ const settingsSection = (theme: "light" | "dark", section: string): Shot => ({
   cropPad: 16,
 });
 
+/** One #/dev/ui gallery section, cropped, in a window tall enough to hold the whole gallery. */
+const galleryShot = (theme: "light" | "dark", section: string): Shot => ({
+  out: `gallery-${section}-${theme}.png`,
+  route: "#/dev/ui",
+  theme,
+  size: "1280x4400",
+  crop: `#gallery-${section}`,
+  cropPad: 16,
+  wait: 500,
+});
+
 /** Sets a React-controlled input's value as typing would. */
 const TYPE_INTO = `
   const typeInto = (sel, v) => {
@@ -164,6 +175,23 @@ export const SHOTS: Record<string, Shot[]> = {
     { out: `wall-video-${theme}.png`, theme, hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
     { out: `wall-video-1x1-${theme}.png`, theme, before: wallView({ group: null, layouts: { "": "1x1" } }), wait: 7000 },
     { out: `wall-video-no-names-${theme}.png`, theme, before: wallSettings({ showNames: false, showBadge: false }), hover: `[data-camera="wyze:02DE00000002"]`, wait: 7000 },
+  ]),
+  /**
+   * M5.4: the gallery's hero (hovering the header chart for its tooltip), bar chart and filter bar (with the
+   * Type dropdown open), light and dark. #/dev/ui exists only when import.meta.env.DEV is true, so build out/ with it
+   * first, then shoot without rebuilding (and rebuild out/ normally after):
+   * `node --input-type=module -e 'await (await import("electron-vite")).build({ root: ".", define: { "import.meta.env.DEV": "true" } })'`
+   * then `pnpm ui:shot --no-build --set gallery`.
+   */
+  gallery: (["dark", "light"] as const).flatMap((theme): Shot[] => [
+    { ...galleryShot(theme, "hero"), hover: '#gallery-hero [role="img"]' },
+    galleryShot(theme, "charts"),
+    {
+      ...galleryShot(theme, "filter-bar"),
+      before: `document.querySelector('#gallery-filter-bar button[aria-label="Type"]').click();`,
+      crop: "#gallery-filter-bar",
+      cropPad: 160,
+    },
   ]),
   /** M4.5: the Camera view on demo (Nursery playing, its switcher open, Living room off, Shed not supported), and at 1000px with the panel under the video, light and dark. */
   camera: (["dark", "light"] as const).flatMap((theme): Shot[] => [

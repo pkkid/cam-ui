@@ -746,7 +746,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: A privileged `cam-media://` scheme handled in main: `cam-media://event/<id>/thumbnail|clip` resolves through the engine (`engine.execute` stays the only way a camera's media is fetched: an internal, window-only media read beside `event.get`), never by calling the backend from main, and answers with the right type and byte ranges so `<video>` can seek. Core keeps a small in-memory LRU of media by event id with a byte cap; nothing goes to disk. Only the app's own window may load the scheme; the lockdown still blocks every other origin. Refs are opaque (no brand URL, no camera key), and an unknown or expired ref answers 404.
 - done when: tests serve a demo thumbnail and a clip with ranges, enforce the cap, answer 404 for an unknown ref, refuse another origin, and scan main's log, errors and IPC for any media URL; nothing is written under the user data dir or temp.
 
-### M5.4 Header chart and filter bar from Mesh UI ☐
+### M5.4 Header chart and filter bar from Mesh UI ✅ (#129)
 - after: M4.R
 - docs: design/design-system.md, ux/pages/events.md (Header, Filter bar), Mesh UI `components/charts/BarChart.tsx`, `components/ui/filter-bar.tsx`, `features/activity/ActivityHero.tsx`
 - files: src/renderer/src/components/charts/BarChart.tsx, src/renderer/src/components/charts/scale.ts, src/renderer/src/components/charts/charts.test.ts, src/renderer/src/components/ui/filter-bar.tsx, src/renderer/src/components/ui/filter-bar.test.ts, src/renderer/src/components/cam/PageHero.tsx, src/renderer/src/features/gallery/ (one entry each)
