@@ -57,6 +57,8 @@ export const WYZE_CAPABILITIES: readonly M.Capability[] = [
   "motion_detection",
   "siren",
   "floodlight",
+  // HL_CAM4 only, from the 2026-12-06 capture (properties.ts).
+  "spotlight",
   // Cam Pan v3 only (models.ts); the stream server pans it, not the Wyze API.
   "ptz",
   // Models the capture (2026-12-06) shows events for (models.ts `events`): get_event_list and its media.

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICES, type FakeAccount, type FakeDevice, PLAIN } from "../../../../test/fake-wyze/fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { Backend, BrandSecrets } from "../../backend";
+import { createEngine } from "../../engine";
 import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import { createWyzeBackend } from "./backend";
@@ -89,10 +90,11 @@ function readBack(cam: M.Camera | undefined, capability: M.Capability): boolean 
   if (capability === "motion_detection") return cam?.settings.motionDetection;
   if (capability === "notifications") return cam?.settings.notifications;
   if (capability === "floodlight") return cam?.settings.floodlight;
+  if (capability === "spotlight") return cam?.settings.spotlight;
   return undefined;
 }
 
-const READABLE = new Set<M.Capability>(["power", "motion_detection", "notifications", "floodlight"]);
+const READABLE = new Set<M.Capability>(["power", "motion_detection", "notifications", "floodlight", "spotlight"]);
 
 /** Calls the backend method behind a capability, on or off. */
 async function apply(b: Backend, id: M.CameraId, capability: M.Capability, on: boolean): Promise<void> {
@@ -163,7 +165,8 @@ describe("Wyze controls", () => {
     const cams = await b.cameras();
     const before = writes();
     const v2 = idOf("02AA00000004"); // WYZEC1-JZ: no siren, no floodlight
-    const v4 = idOf("02AA00000003"); // HL_CAM4
+    const v4 = idOf("02AA00000003"); // HL_CAM4: spotlight only of the four lights and picture settings
+    const kitchen = idOf("02AA00000002"); // WYZE_CAKP2JFUS: none of them
     const doorbell = idOf("02AA00000001"); // WYZEDB3: no power
     const gate = idOf("02AA0000000C"); // GW_BE1: not played, no controls
     for (const [id, run] of [
@@ -172,7 +175,10 @@ describe("Wyze controls", () => {
       [v4, () => b.setProperty?.(v4, "night_vision", "auto")],
       [v4, () => b.setProperty?.(v4, "status_light", true)],
       [v4, () => b.setProperty?.(v4, "flip", true)],
-      [v4, () => b.setProperty?.(v4, "spotlight", true)],
+      [kitchen, () => b.setProperty?.(kitchen, "spotlight", true)],
+      [kitchen, () => b.setProperty?.(kitchen, "night_vision", "auto")],
+      [kitchen, () => b.setProperty?.(kitchen, "status_light", true)],
+      [kitchen, () => b.setProperty?.(kitchen, "flip", true)],
       [v4, () => b.setProperty?.(v4, "name", "x")],
       [v4, () => b.runAction?.(v4, { kind: "firmware_update" })],
       [doorbell, () => b.setProperty?.(doorbell, "power", false)],
@@ -184,9 +190,44 @@ describe("Wyze controls", () => {
     expect(writes()).toBe(before);
     // The capability lists match: none of those is granted.
     expect(cams.find((c) => c.id === v2)?.capabilities).not.toContain("siren");
-    expect(cams.find((c) => c.id === v4)?.capabilities).not.toContain("night_vision");
+    // Of night vision, status light, flip and spotlight, only HL_CAM4's spotlight is captured (#138).
+    for (const cap of ["night_vision", "status_light", "flip"] as const) {
+      expect(cams.find((c) => c.id === v4)?.capabilities).not.toContain(cap);
+      expect(cams.find((c) => c.id === kitchen)?.capabilities).not.toContain(cap);
+    }
+    expect(cams.find((c) => c.id === v4)?.capabilities).toContain("spotlight");
+    expect(cams.find((c) => c.id === kitchen)?.capabilities).not.toContain("spotlight");
     expect(cams.find((c) => c.id === doorbell)?.capabilities).not.toContain("power");
     expect(cams.find((c) => c.id === gate)?.capabilities).toEqual(["snapshot"]);
+  });
+
+  it("sets and reads back HL_CAM4's spotlight (P1063, 2 on, 1 off) through engine.execute", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const engine = createEngine({ backends: [{ ...b, status: async () => ({ ...(await b.status()), signedIn: true }) }], clock });
+    const mac = "02AA00000003"; // Hallway, HL_CAM4
+    const camera = idOf(mac);
+    // The fake starts where the capture's first run did: P1063 2, spotlight on.
+    expect(wyze.propertiesOf(mac).P1063).toBe("2");
+    const get = async () => {
+      const r = await engine.execute<M.CameraView>("camera.get", { camera });
+      expect(r.ok).toBe(true);
+      return r.ok ? r.result : null;
+    };
+    expect((await get())?.settings.spotlight).toBe(true);
+    for (const on of [false, true]) {
+      const sent = wyze.requests.length;
+      const r = await engine.execute<M.CameraChange>("camera.spotlight.set", { camera, on });
+      expect(r.ok && r.result).toMatchObject({ camera, setting: "spotlight", value: on });
+      expect(wyze.requests.slice(sent).map((q) => [q.path, q.body.pid, q.body.pvalue])).toEqual([[PATHS.setProperty, "P1063", on ? "2" : "1"]]);
+      expect(wyze.propertiesOf(mac).P1063).toBe(on ? "2" : "1");
+      expect((await get())?.settings.spotlight).toBe(on);
+    }
+    // Kitchen (WYZE_CAKP2JFUS): no spotlight in the capture, so not_supported and nothing sent.
+    const before = writes();
+    const r = await engine.execute("camera.spotlight.set", { camera: idOf("02AA00000002"), on: true });
+    expect(r.ok ? null : r.error.code).toBe("not_supported");
+    expect(writes()).toBe(before);
   });
 
   it("refuses a value that is not on or off without sending anything", async () => {
