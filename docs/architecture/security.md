@@ -78,6 +78,33 @@ no webviews. Permissions are denied except `media` for the microphone
 microphone path is a stub that always denies (`allowPermission` in
 `src/main/ipc.ts`).
 
+## Event media
+
+Event thumbnails and clips reach the window as `cam-media://` refs,
+never as a brand's URL (`src/main/media.ts`, `src/core/media.ts`):
+
+- A ref is `cam-media://event/<id>/thumbnail` or `.../clip`: the event id
+  and the kind, nothing else. No brand URL, camera key or token is in it.
+- Main registers the scheme as privileged (standard, secure, stream; never
+  `bypassCSP` or `corsEnabled`) and handles it on the window's session.
+  The handler runs `event.media` through `engine.execute`, like any other
+  read; it never calls a backend. `event.media` is `ui` only, so the CLI
+  and MCP never have it: they see pictures only through `event.get` and
+  `event.clip.save`, behind Allow camera images.
+- Answers carry the bytes' type, `Cache-Control: no-store` and `nosniff`,
+  and honour `Range`, so `<video>` can seek. An unknown, malformed or
+  expired ref answers a bare 404 (a refusing brand a bare 502); no
+  response, log or error carries the brand's message or URL.
+- Only the app's own pages may load the scheme: the session's
+  `webRequest` cancels any `cam-media://` request whose frame or web
+  contents is not an app URL, and any top-level or frame navigation to it.
+  The window lockdown above still blocks every other origin, and the
+  page's CSP allows `cam-media:` only for `img-src` and `media-src`.
+- Core keeps the bytes in a small in-memory LRU per backend (64 MB total,
+  items over 16 MB served but not kept, each for at most 10 minutes so an
+  event the brand no longer has soon answers 404), dropped on any sign-in or
+  sign-out and on a demo reset. Nothing is written to disk or temp.
+
 ## Confirmation
 
 `disruptive` and `destructive` commands need `confirm: true` on every
@@ -103,7 +130,8 @@ Two switches apply at every level, both off by default:
 - The window shows video and pictures; nothing is written to disk unless
   the user takes a snapshot or saves a clip, into the folder they chose.
 - No image is cached on disk. Snapshots used for tile placeholders and the
-  palette preview are kept in memory only.
+  palette preview, and event thumbnails and clips ([Event media](#event-media)),
+  are kept in memory only.
 - The audit log records that `camera.snapshot` ran, never the image.
 - Screenshots, mockups, fixtures and docs never show a real camera's
   picture. Demo scenes are rendered by us.

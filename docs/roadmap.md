@@ -739,7 +739,7 @@ every wrapper and test double of it (M4 review lesson).
 - scope: `event.list` (query, needs `events`; `cameras?`, `types?`, `since?`, `limit?`, newest first, local display names), `event.get` (query; the event plus `thumbnail` and `clip` as `cam-media://` refs the host serves, and on the CLI and MCP the thumbnail image only with Allow camera images on) and `event.clip.save` (write, `sensitive: "image"`, needs `event_clips`; saves an MP4 to the snapshots folder or `path`, never overwrites, mode 600). The demo plays real clips: `demo-clips.mjs` also renders a short MP4 per scene, committed, and the demo's `eventMedia("clip")` returns it. `lib/events.ts` is the renderer's one events hook (poll 30 s on Events, 60 s elsewhere) plus the per-computer "last seen" view state.
 - done when: tests through `engine.execute` on demo cover each command's success, `bad_params`, `not_supported` (Shed), `camera_offline` where it applies, and the images gate on CLI and MCP (`access_denied`, audit without bytes); `cam-ui --demo run event.list` and `event.clip.save --out` work with the format tested; the hook's poll and seen state are tested.
 
-### M5.3 Media from core to the window ☐
+### M5.3 Media from core to the window ✅ (#132)
 - after: M4.R
 - docs: architecture/security.md (window lockdown, images), architecture/wyze-client.md (Events), architecture/overview.md
 - files: src/main/media.ts, src/main/media.test.ts, src/main/index.ts, src/core/media.ts, src/core/media.test.ts, docs/architecture/security.md
