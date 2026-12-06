@@ -20,6 +20,10 @@ import { RateLimiter } from "./limiter";
 import { isSupportedModel } from "./models";
 import { type ControlSpec, modelControls, WYZE_PROPERTY_MAP } from "./properties";
 
+/** A fixed id key, so tests can name cameras by MAC. */
+const ID_KEY = "fake-id-key-m42";
+const idOf = (mac: string) => cameraId(mac, ID_KEY);
+
 let wyze: FakeWyze;
 let now: number;
 const clock = () => now;
@@ -57,7 +61,7 @@ async function signedInSecrets(account: FakeAccount = PLAIN): Promise<{ secrets:
     apiKey: { keyId: account.keyId, apiKey: account.apiKey },
   });
   const secrets = memory();
-  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token } };
+  secrets.data = { tokens: { accessToken: r.access_token, refreshToken: r.refresh_token }, idKey: ID_KEY };
   return { secrets };
 }
 
@@ -118,7 +122,7 @@ describe("Wyze controls", () => {
     let tested = 0;
     const models = new Set<string>();
     for (const d of playable) {
-      const id = cameraId(d.mac);
+      const id = idOf(d.mac);
       for (const [cap, spec] of Object.entries(modelControls(d.product_model)) as [M.Capability, ControlSpec][]) {
         for (const on of spec.via === "action" && !spec.off ? [true] : [false, true]) {
           const sent = wyze.requests.length;
@@ -158,10 +162,10 @@ describe("Wyze controls", () => {
     const b = backend();
     const cams = await b.cameras();
     const before = writes();
-    const v2 = cameraId("02AA00000004"); // WYZEC1-JZ: no siren, no floodlight
-    const v4 = cameraId("02AA00000003"); // HL_CAM4
-    const doorbell = cameraId("02AA00000001"); // WYZEDB3: no power
-    const gate = cameraId("02AA0000000C"); // GW_BE1: not played, no controls
+    const v2 = idOf("02AA00000004"); // WYZEC1-JZ: no siren, no floodlight
+    const v4 = idOf("02AA00000003"); // HL_CAM4
+    const doorbell = idOf("02AA00000001"); // WYZEDB3: no power
+    const gate = idOf("02AA0000000C"); // GW_BE1: not played, no controls
     for (const [id, run] of [
       [v2, () => b.runAction?.(v2, { kind: "siren", on: true })],
       [v2, () => b.setProperty?.(v2, "floodlight", true)],
@@ -188,7 +192,7 @@ describe("Wyze controls", () => {
   it("refuses a value that is not on or off without sending anything", async () => {
     const { backend } = await signedIn();
     const b = backend();
-    const id = cameraId("02AA00000003");
+    const id = idOf("02AA00000003");
     expect((await failure(b.setProperty?.(id, "motion_detection", "yes") ?? Promise.resolve())).code).toBe("bad_params");
     expect(writes()).toBe(0);
   });
@@ -196,7 +200,7 @@ describe("Wyze controls", () => {
   it("maps a refused write to brand_error, never retries it, and asks for settings again after", async () => {
     const { backend } = await signedIn();
     const b = backend();
-    const id = cameraId("02AA00000003");
+    const id = idOf("02AA00000003");
     await b.cameras();
     const infos = wyze.count(PATHS.deviceInfo);
     const before = wyze.propertiesOf("02AA00000003");
@@ -233,7 +237,7 @@ describe("Wyze controls", () => {
     const mapped = cams.filter((c) => Object.keys(modelControls(c.model)).length > 0);
     expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);
     for (const c of cams) {
-      const d = DEVICES.find((x) => cameraId(x.mac) === c.id);
+      const d = DEVICES.find((x) => idOf(x.mac) === c.id);
       const props = wyze.propertiesOf(d?.mac ?? "");
       if (mapped.includes(c)) {
         expect(c.settings.motionDetection, c.model).toBe(props.P1047 === "1");
@@ -285,11 +289,11 @@ describe("Wyze controls", () => {
     const old = wyze.propertiesOf(mac).P1 === "1";
     const listing = b.cameras();
     await vi.waitFor(() => expect(holding).toBe(false));
-    await b.setProperty?.(cameraId(mac), "notifications", !old);
+    await b.setProperty?.(idOf(mac), "notifications", !old);
     release();
-    expect((await listing).find((c) => c.id === cameraId(mac))?.settings.notifications).toBe(old);
+    expect((await listing).find((c) => c.id === idOf(mac))?.settings.notifications).toBe(old);
     // That read was older than the write: the next list asks again and sees the new value.
-    expect((await b.cameras()).find((c) => c.id === cameraId(mac))?.settings.notifications).toBe(!old);
+    expect((await b.cameras()).find((c) => c.id === idOf(mac))?.settings.notifications).toBe(!old);
   });
 
   it("still lists cameras when Wyze limits or refuses the settings reads", async () => {
