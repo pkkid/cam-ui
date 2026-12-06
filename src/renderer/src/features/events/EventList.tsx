@@ -84,10 +84,12 @@ export function EventList({
   now: number;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  // Keep the selected row in view as Up and Down move it.
+  // Keep the selected row in view as Up and Down move it, and focus on it when focus is in the list.
   useEffect(() => {
     if (!selected) return;
-    list.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+    const row = list.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(selected)}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    if (row && list.current?.contains(document.activeElement)) row.focus({ preventScroll: true });
   }, [selected]);
 
   return (

@@ -214,12 +214,15 @@ describe("unseen and marking seen", () => {
 
 describe("the hero", () => {
   it("counts today and the last 14 days, names the busiest camera, and charts each type per hour", () => {
-    const events = [ev("3", NOW - 60_000, { type: "person", name: "Front door" }), ev("2", NOW - 2 * HOUR), ev("1", NOW - 2 * HOUR - 60_000), ev("0", F.startOfDay(NOW, 20))];
+    const events = [ev("3", NOW - 60_000, { type: "person", camera: "cam-b", name: "Front door" }), ev("2", NOW - 2 * HOUR), ev("1", NOW - 2 * HOUR - 60_000), ev("0", F.startOfDay(NOW, 20))];
     const s = H.heroSummary(events, NOW);
     const sameDay = events.filter((e) => Date.parse(e.at) >= F.startOfDay(NOW)).length;
     expect(s.today).toBe(sameDay);
     expect(s.fortnight).toBe(3);
     expect(s.busiest).toBe(sameDay === 1 ? "Front door" : "Driveway");
+    // Two cameras named alike are counted apart.
+    const twins = [ev("a", NOW, { camera: "c1", name: "Porch" }), ev("b", NOW, { camera: "c2", name: "Porch" }), ev("c", NOW, { camera: "c3", name: "Yard" }), ev("d", NOW, { camera: "c3", name: "Yard" })];
+    expect(H.heroSummary(twins, NOW).busiest).toBe("Yard");
     expect(H.heroSummary([], NOW)).toMatchObject({ today: 0, busiest: null, status: "No events today" });
     const chart = H.hourlySeries(events, NOW);
     expect(chart.series.map((x) => x.id)).toEqual(["motion", "person"]);

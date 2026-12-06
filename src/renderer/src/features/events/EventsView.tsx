@@ -76,13 +76,15 @@ export function EventsView({ params }: PageProps) {
   const [chosen, setChosen] = useState<EventId | null>(params.event ?? null);
 
   const all = got.data ?? [];
-  // A `?event=` link to an event older than the range widens it, once, when the events arrive.
+  // A `?event=` link to an event older than the range widens it, once, when the event arrives
+  // (a cached list may not have it yet; a later load may).
   const widened = useRef(false);
   useEffect(() => {
-    if (widened.current || !params.event || !got.data) return;
+    if (widened.current || !params.event) return;
+    const target = got.data?.find((e) => e.id === params.event);
+    if (!target) return;
     widened.current = true;
-    const target = got.data.find((e) => e.id === params.event);
-    if (target) setFilters((f) => ({ ...f, range: rangeFor(Date.parse(target.at), Date.now(), DEFAULT_RANGE) }));
+    setFilters((f) => ({ ...f, range: rangeFor(Date.parse(target.at), Date.now(), DEFAULT_RANGE) }));
   }, [got.data, params.event]);
 
   const cameras = useMemo(() => (cams.data ?? []).filter((c) => c.capabilities.includes("events")), [cams.data]);

@@ -21,18 +21,19 @@ export function heroSummary(events: ReadonlyArray<EventView>, now: number): Hero
   const fortnightStart = startOfDay(now, 13);
   const today = events.filter((e) => Date.parse(e.at) >= midnight);
   const fortnight = events.filter((e) => Date.parse(e.at) >= fortnightStart);
-  const busiest = mostCommon((today.length ? today : fortnight).map((e) => e.name));
+  const busiest = mostCommon(today.length ? today : fortnight);
   const n = today.length;
   const status = n === 0 ? "No events today" : `${n} ${n === 1 ? "event" : "events"} today${busiest ? `, most on ${busiest}` : ""}`;
   return { today: n, fortnight: fortnight.length, busiest, status };
 }
 
-function mostCommon(names: ReadonlyArray<string>): string | null {
+/** The display name of the camera with the most events (by id: two cameras may share a name). */
+function mostCommon(events: ReadonlyArray<EventView>): string | null {
   const counts = new Map<string, number>();
-  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  for (const e of events) counts.set(e.camera, (counts.get(e.camera) ?? 0) + 1);
   let best: string | null = null;
-  for (const [name, c] of counts) if (best === null || c > (counts.get(best) ?? 0)) best = name;
-  return best;
+  for (const [id, c] of counts) if (best === null || c > (counts.get(best) ?? 0)) best = id;
+  return best === null ? null : (events.find((e) => e.camera === best)?.name ?? null);
 }
 
 const hourLabel = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric" });
