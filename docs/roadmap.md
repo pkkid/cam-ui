@@ -562,7 +562,7 @@ each add one section), `src/cli/format.ts`,
 - scope: Add `camera.rename`, `camera.on`, `camera.off`, `camera.restart`, `camera.motion_detection.set`, `camera.notifications.set`, `camera.night_vision.set`, `camera.status_light.set`, `camera.flip.set`, `camera.spotlight.set`, `camera.floodlight.set`, `camera.siren.start` and `camera.siren.stop` as the catalogue says (effects, `needs`, `confirmMessage`, `confirmWhen` for motion detection and notifications off, `invalidates`), each calling the backend's `setProperty` or `runAction`. The demo applies every write to its fixtures (restart passes through `reconnecting`, off shows Camera off, the siren stops itself after 30 s on the demo clock) and keeps one camera per scenario that lacks each capability. `Camera.settings` gains `spotlight` and `floodlight`.
 - done when: tests through `engine.execute` on demo cover each command's success, `bad_params`, `needs_confirm` (and `confirmWhen` only when turning off), `not_supported` and the demo state after the write; `cam-ui --demo run camera.night_vision.set` and `camera.off --confirm` work from the CLI with the format tested.
 
-### M4.2 Wyze writes and camera settings ☐
+### M4.2 Wyze writes and camera settings ✅ (#99)
 - issue: [#86](https://github.com/pkkid/cam-ui/issues/86)
 - after: M3.R
 - docs: wyze-api/endpoints.md (property ids, actions, the capture notes), architecture/wyze-client.md, architecture/brands.md, wyze-api/captures.md

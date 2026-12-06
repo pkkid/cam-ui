@@ -10,6 +10,8 @@
  *   POST /app/v2/home_page/get_object_list  every device in the account
  *   POST /app/v2/device/get_device_Info     one device's details, P2P keys and properties
  *   POST /app/v2/device/get_iotc_info       the gateway error Wyze answered in the capture
+ *   POST /app/v2/device/set_property        sets one property (`pid`, `pvalue`) of a device
+ *   POST /app/v2/auto/run_action            power, restart and siren actions
  *
  * Keys and types follow the read-only capture in test/fixtures/wyze/
  * (`wyze-shapes.test.ts` compares them); see README.md for the controls
@@ -47,6 +49,8 @@ export const PATHS = {
   deviceInfo: "/app/v2/device/get_device_Info",
   iotcInfo: "/app/v2/device/get_iotc_info",
   userInfo: "/app/user/get_user_info",
+  setProperty: "/app/v2/device/set_property",
+  runAction: "/app/v2/auto/run_action",
 } as const;
 
 /** Codes the fake answers with; errors.ts maps the same ones. */
@@ -71,6 +75,13 @@ export type FakeRateLimit = {
   /** Only for this path; default every path. */
   path?: string;
   /** Requests it answers. Default 1. */
+  times?: number;
+};
+
+/** An answer refusing a request with Wyze's envelope and this code (HTTP 200). */
+export type FakeRefusal = {
+  code: string;
+  path?: string;
   times?: number;
 };
 
@@ -120,6 +131,12 @@ export type FakeWyze = {
   revokeRefreshTokens(): void;
   rateLimit(limit: FakeRateLimit): void;
   failNext(failure: FakeFailure): void;
+  /** The next matching request gets Wyze's envelope with `code` (a refused write). */
+  refuseNext(refusal: FakeRefusal): void;
+  /** One device's current properties (as `set_property` and `run_action` left them). */
+  propertiesOf(mac: string): Record<string, string>;
+  /** `run_action` keys each device took, by MAC, in order. */
+  actions: Record<string, string[]>;
   /** Delays refresh answers, so tests can line up concurrent requests. */
   refreshDelayMs: number;
   /** The device list of an account, mutable (rename, go offline). */
@@ -142,6 +159,16 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
   const smsSessions = new Map<string, string>();
   const limits: (FakeRateLimit & { left: number })[] = [];
   const failures: (FakeFailure & { left: number })[] = [];
+  const refusals: (FakeRefusal & { left: number })[] = [];
+  const props = new Map<string, Record<string, string>>();
+  const propsOf = (d: FakeDevice): Record<string, string> => {
+    let p = props.get(d.mac);
+    if (!p) {
+      p = { ...fx.properties(d) };
+      props.set(d.mac, p);
+    }
+    return p;
+  };
   let windowStart = clock();
   let used = 0;
 
@@ -163,6 +190,12 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     },
     rateLimit: (limit) => limits.push({ ...limit, left: limit.times ?? 1 }),
     failNext: (failure) => failures.push({ ...failure, left: failure.times ?? 1 }),
+    refuseNext: (refusal) => refusals.push({ ...refusal, left: refusal.times ?? 1 }),
+    propertiesOf: (mac) => {
+      const d = allDevices.get(mac);
+      return d ? { ...propsOf(d) } : {};
+    },
+    actions: {},
     refreshDelayMs: 0,
     devicesOf: (email) => {
       const a = accounts.find((x) => x.email === email);
@@ -299,6 +332,8 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     if (!session || session.expired) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
     const account = byUser(session.userId);
     if (!account) return send(res, 200, { code: FAKE_CODES.accessToken, msg: "AccessTokenError", data: {} }, extra);
+    const refusal = take(refusals, path);
+    if (refusal) return send(res, 200, { code: refusal.code, ts: now, msg: "Refused", data: {} }, extra);
     const ok = (data: unknown) => send(res, 200, { code: FAKE_CODES.ok, ts: now, msg: "SUCCESS", data, traceId: randomBytes(16).toString("hex") }, extra);
     const device = () => {
       const mac = String(body.device_mac ?? "");
@@ -331,7 +366,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       const d = device();
       if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
-      const props = fx.properties(d);
+      const props = propsOf(d);
       const params = d.device_params;
       // Only cameras have P2P keys: a device Wyze does not type as one keeps the list's (empty) ones.
       const p2p = d.product_type === "Camera" ? fx.iotcInfo(d) : { p2p_id: params.p2p_id ?? "", enr: d.enr, ip: params.ip ?? null, dtls: params.dtls ?? 0 };
@@ -363,6 +398,37 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
         device_setting_channel: params.device_setting_channel ?? 1,
         timezone_gmt_offset: d.timezone_gmt_offset,
       });
+    }
+    if (path === PATHS.setProperty) {
+      if (!body.device_mac || typeof body.pid !== "string" || typeof body.pvalue !== "string") return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      const d = device();
+      if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      const p = propsOf(d);
+      // Only ids the device has, with a numeric value; P3 and P5 are read-only here (power is an action).
+      if (!(body.pid in p) || body.pid === "P3" || body.pid === "P5" || !/^\d+$/.test(body.pvalue)) {
+        return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      }
+      p[body.pid] = body.pvalue;
+      return ok({});
+    }
+    if (path === PATHS.runAction) {
+      const mac = String(body.instance_id ?? "");
+      const key = String(body.action_key ?? "");
+      if (!mac || !key) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      const d = devicesOf(account).find((x) => x.mac === mac && (!body.provider_key || x.product_model === body.provider_key));
+      if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      const p = propsOf(d);
+      if (key === "power_on" || key === "power_off") {
+        const on = key === "power_on";
+        d.device_params.power_switch = on ? 1 : 2;
+        p.P3 = on ? "1" : "0";
+      } else if ((key === "siren_on" || key === "siren_off") && "P1049" in p) {
+        p.P1049 = key === "siren_on" ? "1" : "2";
+      } else if (key !== "restart") {
+        return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      }
+      (fake.actions[mac] ??= []).push(key);
+      return ok({ session_id: randomBytes(8).toString("hex") });
     }
     return send(res, 404, { code: "404", msg: "not found" });
   };

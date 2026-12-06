@@ -1,0 +1,77 @@
+/** The Wyze property map: every entry sourced, only played models, captured ids where the capture covers the model. */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { CAPABILITY_METHODS } from "../../backend";
+import { WYZE_CAPABILITIES } from "./backend";
+import { isSupportedModel, WYZE_MODELS } from "./models";
+import { controlFor, modelControls, propertyMap, readBool, WYZE_PROPERTY_MAP } from "./properties";
+
+const CAPTURES = join(import.meta.dirname, "..", "..", "..", "..", "test", "fixtures", "wyze");
+
+/** Property ids in each captured get_device_Info, by model. */
+function capturedIds(): Record<string, Set<string>> {
+  const out: Record<string, Set<string>> = {};
+  for (const f of readdirSync(CAPTURES)) {
+    const m = /^get_device_Info\.(.+)\.json$/.exec(f);
+    if (!m?.[1]) continue;
+    const data = JSON.parse(readFileSync(join(CAPTURES, f), "utf8")) as { response: { data: { property_list: { pid: string }[] } } };
+    out[m[1]] = new Set(data.response.data.property_list.map((p) => p.pid));
+  }
+  return out;
+}
+
+describe("Wyze property map", () => {
+  it("maps only models Cam UI plays, each control with a source and a backend method", () => {
+    for (const [model, controls] of Object.entries(WYZE_PROPERTY_MAP)) {
+      expect(WYZE_MODELS[model], model).toBeDefined();
+      expect(isSupportedModel(model), model).toBe(true);
+      for (const [cap, spec] of Object.entries(controls)) {
+        expect(spec.source.length, `${model} ${cap}`).toBeGreaterThan(0);
+        expect(WYZE_CAPABILITIES).toContain(cap);
+        expect(CAPABILITY_METHODS[cap as keyof typeof CAPABILITY_METHODS], cap).not.toBeNull();
+        if (spec.via === "property") {
+          expect(spec.pids.length).toBeGreaterThan(0);
+          for (const pid of spec.pids) expect(pid).toMatch(/^P\d+$/);
+          expect(spec.on).not.toBe(spec.off);
+        } else {
+          expect(spec.on).toMatch(/^[a-z_]+$/);
+        }
+      }
+    }
+  });
+
+  it("uses only property ids the capture shows, for the models the capture covers", () => {
+    const captured = capturedIds();
+    expect(Object.keys(captured).sort()).toEqual(["HL_CAM4", "WYZE_CAKP2JFUS"]);
+    for (const [model, ids] of Object.entries(captured)) {
+      for (const [cap, spec] of Object.entries(modelControls(model))) {
+        const used = [...(spec.via === "property" ? spec.pids : []), ...(spec.read ? [spec.read.pid] : [])];
+        for (const pid of used) expect(ids.has(pid), `${model} ${cap} ${pid}`).toBe(true);
+      }
+    }
+  });
+
+  it("grants no control to a model without an entry", () => {
+    for (const model of Object.keys(WYZE_MODELS)) {
+      if (!(model in WYZE_PROPERTY_MAP)) expect(modelControls(model), model).toEqual({});
+    }
+    expect(modelControls("XX_NEW1")).toEqual({});
+    expect(controlFor("XX_NEW1", "power")).toBeNull();
+    expect(controlFor("HL_CAM4", "night_vision")).toBeNull();
+  });
+
+  it("reads property_list values as strings and maps them to on, off or unknown", () => {
+    const props = propertyMap([{ pid: "P1", value: "1" }, { pid: "P3", value: 0 }, { pid: 5, value: "1" }, { pid: "P9" }, null]);
+    expect(props).toEqual({ P1: "1", P3: "0" });
+    expect(propertyMap(undefined)).toEqual({});
+    expect(readBool(props, { pid: "P1", on: "1", off: "0" })).toBe(true);
+    expect(readBool(props, { pid: "P3", on: "1", off: "0" })).toBe(false);
+    expect(readBool(props, { pid: "P3", on: "1", off: "2" })).toBeNull();
+    expect(readBool(props, { pid: "P7", on: "1", off: "0" })).toBeNull();
+    expect(readBool(props, undefined)).toBeNull();
+  });
+});
