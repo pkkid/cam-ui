@@ -35,6 +35,18 @@ never change, and never look.
 - `test/setup.ts` runs before every test file and makes `fetch` throw for
   any Wyze host (`wyze.com`, `wyzecam.com` and their subdomains) before a
   request is sent. Local requests to the fake server pass through.
+- Every `--fake` flow needs the fake's loopback origin (M5's near miss: a
+  CLI call with the fake's account and no `CAM_UI_FAKE_ORIGIN` would have
+  sent it to real Wyze). The dev launcher (`scripts/cam-ui-dev.mjs`)
+  refuses, exit 2 before Electron starts, any CLI run that names the fake
+  (`--fake` anywhere, or a fake account's email, password, Key ID or API
+  Key in its arguments, an `@file` or a `.json`/`.jsonl` it names) without
+  `CAM_UI_FAKE_ORIGIN`, and any `CAM_UI_FAKE_ORIGIN` that is not
+  `http://127.0.0.1:<port>` (or `localhost`, `[::1]`); `--demo` runs pass.
+  `--fake [command...]` and `e2e-smoke.mjs --fake` stop the fake and start
+  nothing when it gives no loopback origin. To run a CLI command on the
+  fake: `node scripts/cam-ui-dev.mjs --fake node scripts/cam-ui-dev.mjs run
+  <id> ...`. Tests: `scripts/cam-ui-dev.test.ts`.
 - `src/core/commands/testkit.ts` runs a command through `engine.execute`
   on a fresh demo engine (`demoEngine`, `run`, `runOk`, `runErr`), so
   command tests go through the same validation, `needs`, confirm and error

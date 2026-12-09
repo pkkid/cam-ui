@@ -1,9 +1,9 @@
 /**
  * The audit log: one JSON line per CLI or MCP command (time, surface, id,
- * effect, ok or error code, params with secrets removed), appended to
- * `audit.jsonl` in the config dir and capped at AUDIT_MAX_LINES. Results are
- * never logged, so no token, key or picture can reach it. Ported from Mesh
- * UI; see docs/architecture/security.md#audit-log.
+ * effect, ok or error code, params with secrets removed by field name and
+ * by value shape), appended to `audit.jsonl` in the config dir and capped at
+ * AUDIT_MAX_LINES. Results are never logged, so no token, key or picture can
+ * reach it. Ported from Mesh UI; see docs/architecture/security.md#audit-log.
  *
  * The engine writes it through its `onExecuted` hook: hosts pass
  * `auditHook(fileAudit(join(configDir, "audit.jsonl")))` for live CLI and
@@ -73,8 +73,46 @@ const SECRET_KEY = /password|passphrase|passcode|secret|token|cookie|credential|
 const REMOVED = "[removed]";
 const MAX_DEPTH = 6;
 
-/** A copy of `value` with secret fields replaced by "[removed]". */
+/**
+ * Values that are secrets whatever field holds them, found anywhere in a
+ * string: stream sources (`wyze://`, `kvs:`, RTSP and the like carry camera
+ * keys or signed signaling), websocket URLs (KVS signaling is a signed
+ * `wss://`), TURN servers (their credentials travel with them), AWS
+ * signatures, access key ids and session tokens, a URL with a user and
+ * password, a JWT and a bearer token.
+ */
+const SECRET_VALUE = [
+  /\b(?:wyze|kvs|tutk|rtsps?|rtmps?|webrtc|wss?|turns?):\S/i,
+  /X-Amz-(?:Signature|Credential|Security-Token)/i,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/i,
+  /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\./,
+  /\bBearer\s+[\w.~+/-]{8,}/i,
+];
+
+/** A URL's query parameter named like a secret (`?token=`, `&enr=`, `&signature=`). */
+const SECRET_QUERY = /[?&]([^=&#\s]+)=/g;
+const SECRET_QUERY_NAME = /signature|^sig$|^enr$|^uid$|^p2p_?id$|password|secret|token|credential|^(api_?)?key$|^key_?id$/i;
+
+/** Whether a string holds a secret by its shape, whatever field it is in. */
+export function secretShaped(text: string): boolean {
+  if (SECRET_VALUE.some((re) => re.test(text))) return true;
+  for (const [, name] of text.matchAll(SECRET_QUERY)) {
+    let key = name ?? "";
+    try {
+      key = decodeURIComponent(key);
+    } catch {}
+    if (SECRET_QUERY_NAME.test(key)) return true;
+  }
+  return false;
+}
+
+/**
+ * A copy of `value` with secrets replaced by "[removed]": fields named like
+ * a secret, and any string (value or array item) shaped like one.
+ */
 export function redactParams(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return secretShaped(value) ? REMOVED : value;
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_DEPTH) return REMOVED;
   if (Array.isArray(value)) return value.map((v) => redactParams(v, depth + 1));

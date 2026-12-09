@@ -89,6 +89,63 @@ describe("redactParams", () => {
     });
     expect(JSON.stringify(out)).not.toContain(SECRET);
   });
+
+  // Planted values shaped like M6's secrets, in fields whose names give nothing away.
+  const PLANTED = {
+    wyzeSource: `wyze://192.0.2.13?uid=FAKEP2P${SECRET}&enr=${SECRET}&mac=02AA00000003&model=HL_CAM4&dtls=true`,
+    kvsSource: `kvs:wss://kinesis.example.invalid/?X-Amz-Signature=${SECRET}`,
+    kvsBare: `kvs:${SECRET}`,
+    rtsp: `rtsp://admin:${SECRET}@192.0.2.20/live`,
+    signaling: `wss://m-0000.kinesisvideo.example.invalid/?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA0000/x&X-Amz-Signature=${SECRET}`,
+    amzQueryInHttps: `https://bucket.example.invalid/clip.mp4?X-Amz-Security-Token=${SECRET}`,
+    tokenQuery: `https://example.invalid/media?access_token=${SECRET}`,
+    turn: `turn:192.0.2.30:3478?transport=udp`,
+    turns: `turns:turn.example.invalid:443 ${SECRET}`,
+    accessKeyId: "AKIAABCDEFGHIJKLMNOP",
+    sessionKeyId: "ASIAABCDEFGHIJKLMNOP",
+    jwt: `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.${SECRET}`,
+    bearer: `Bearer ${SECRET}xyz`,
+    embedded: `see wyze://192.0.2.1?enr=${SECRET} for details`,
+  };
+
+  it("removes secret-shaped values in any field, at any depth and in lists", () => {
+    const out = redactParams({
+      ...PLANTED,
+      nested: { deeper: { note: PLANTED.signaling, iceServers: [{ urls: [PLANTED.turn], username: "1700000000:cam" }] } },
+      list: [PLANTED.kvsSource, "plain"],
+    }) as Record<string, unknown>;
+    for (const k of Object.keys(PLANTED)) expect(out[k], k).toBe("[removed]");
+    expect(out.nested).toEqual({ deeper: { note: "[removed]", iceServers: [{ urls: ["[removed]"], username: "1700000000:cam" }] } });
+    expect(out.list).toEqual(["[removed]", "plain"]);
+    const text = JSON.stringify(out);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain("AKIA");
+    expect(text).not.toContain("ASIA");
+  });
+
+  it("keeps ordinary values: names, ids, times, plain URLs and text that only mentions a scheme", () => {
+    const plain = {
+      camera: "Front door",
+      name: "Turn: left at the gate",
+      id: "cam_3f9a2b",
+      at: "2026-12-09T10:00:00.000Z",
+      snapshotDir: "/home/someone/Pictures/Cam UI",
+      docs: "https://github.com/pkkid/cam-ui?tab=readme",
+      quality: "hd",
+      level: 3,
+      on: true,
+    };
+    expect(redactParams(plain)).toEqual(plain);
+  });
+
+  it("redacts a planted value in the audit file written through the engine", async () => {
+    const { engine, log } = engineWith("cli");
+    await engine.execute("thing.key.set", { apiKey: "k", password: PLANTED.signaling });
+    await engine.execute("thing.list", { note: PLANTED.wyzeSource, deep: { more: [PLANTED.jwt] } });
+    const text = JSON.stringify(log.entries);
+    expect(text).not.toContain(SECRET);
+    expect(log.entries[1]?.params).toEqual({ note: "[removed]", deep: { more: ["[removed]"] } });
+  });
 });
 
 describe("engine audit", () => {

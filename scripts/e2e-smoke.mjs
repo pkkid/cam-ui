@@ -28,7 +28,8 @@
  *
  * `--fake` runs live mode against the fake Wyze (test/fake-wyze/, started
  * in this process on a random 127.0.0.1 port, `CAM_UI_FAKE_ORIGIN` set as
- * `pnpm dev:fake` does) instead of demo mode. It signs in the way a person
+ * `pnpm dev:fake` does; the run refuses to start the app without that
+ * loopback origin) instead of demo mode. It signs in the way a person
  * does, from Settings, Camera accounts, with an account that asks for a
  * code (`totp@example.com`, 123456), waits for Cameras found, opens the
  * wall and checks frames as above. Then it signs out (Sign out…, confirmed)
@@ -83,6 +84,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isFakeOrigin } from "./cam-ui-dev.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FRAMES = 10;
@@ -227,8 +229,12 @@ async function waitForApp(session) {
 // ---------------------------------------------------------------------------
 // App
 
-/** Demo mode, or live mode against the fake Wyze at `fakeOrigin` (as `pnpm dev:fake`). */
+/**
+ * Demo mode, or live mode against the fake Wyze at `fakeOrigin` (as `pnpm dev:fake`).
+ * A live run never starts without the fake's loopback origin.
+ */
 function childEnv(userData, xdg, fakeOrigin = null) {
+  if (fakeOrigin !== null && !isFakeOrigin(fakeOrigin)) throw new Error(`refusing a live run: ${JSON.stringify(fakeOrigin)} is not the fake Wyze's loopback origin`);
   const env = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_USER_DATA_DIR: userData, XDG_CONFIG_HOME: xdg };
   if (fakeOrigin) env.CAM_UI_FAKE_ORIGIN = fakeOrigin;
   else env.CAM_UI_DEMO = "1";
@@ -945,6 +951,12 @@ async function main() {
     const { ACCOUNTS } = fx;
     account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
     fake = await startFakeWyze();
+    // Every --fake run plays against the fake and nothing else: no loopback origin, no app (M5's near miss).
+    if (!isFakeOrigin(fake.origin)) {
+      await fake.close();
+      rmSync(scratch, { recursive: true, force: true });
+      throw new Error(`--fake: the fake Wyze gave no loopback origin (${JSON.stringify(fake.origin ?? null)}); refusing to start the app`);
+    }
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);
     if (opts.events) {
