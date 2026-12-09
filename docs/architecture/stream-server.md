@@ -114,7 +114,8 @@ reaches the stream server, on any path:
   With no `webrtc` source the camera stays on TUTK and failed.
 - **How long:** until the engine process ends (the app quits, or a
   one-shot `cam-ui run` finishes). Fallback is never saved to settings;
-  Retry on a fallen-back camera redials WebRTC. Pinning `tutk` ends it.
+  Retry on a fallen-back camera gets a fresh WebRTC source and stays on
+  WebRTC. Pinning `tutk` ends it.
 
 **Stale IPs.** Wyze reports each camera's LAN IP as of its last check-in.
 When a TUTK connect times out, the engine refreshes the camera from Wyze
@@ -123,7 +124,8 @@ once; if the IP is unchanged, it reports `stream_error` (`cause:
 then stays offline until **Retry** (`stream.restart`), which reads it from
 Wyze again (the camera list, then that camera's `get_iotc_info` and
 `get_device_Info` whatever their age) and always redials it, even at the
-same address. Finding cameras on the LAN by MAC (ARP) is a
+same address, unless that timeout was the fifth and moved the camera to
+WebRTC ([Fallback](#wyze-paths-per-camera)). Finding cameras on the LAN by MAC (ARP) is a
 later improvement ([open questions](../open-questions.md)).
 
 ## Wyze source
@@ -162,7 +164,11 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | Refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
   | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | Refresh the camera's keys from Wyze |
   | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
-  | `expired` | `offline` | A `kvs:` source's signaling URL or ICE credentials expired, or signaling refused them | Ask the brand for a fresh source ([kvs source](#kvs-source)) |
+  | `expired` | `offline` | A `kvs:` source was dialed at or after its `expires` | Ask the brand for a fresh source ([kvs source](#kvs-source)) |
+
+  For a `kvs:` camera, `auth` means signaling refused the URL or
+  credentials before their expiry, and `timeout` that signaling or ICE
+  never completed.
   | `stream_error` | `offline` | Anything else | Show the error |
 
   A failed camera stays failed until `restart`, a quality switch or a
@@ -189,8 +195,10 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   this camera (possibly empty), `expires` when the URL or the ICE
   credentials stop working, whichever is first. All of it is secret and
   arrives on stdin only, like every source.
-- **Checked on arrival:** `url` is `wss://` with a host name and no user
-  info or fragment (`ws://` to a loopback address only when the host
+- **Checked on arrival:** `url` is `wss://` to an AWS Kinesis Video
+  signaling host (a name ending in `.amazonaws.com` under `kinesisvideo`,
+  as `<id>.kinesisvideo.<region>.amazonaws.com`) with no user info or
+  fragment; any other host is refused (`ws://` to a loopback address only when the host
   started streamd with its dev flag, which it passes only with
   `CAM_UI_FAKE_ORIGIN` set); `clientId` printable, no spaces; each ICE URL
   `stun:`, `turn:` or `turns:`; `expires` an RFC 3339 time. Anything else
@@ -205,14 +213,17 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   30 s after its last one leaves. While closed it reports `connecting`
   with no codec or size, `since: null`. A TUTK camera keeps its connection
   open as today.
-- **Expiry:** a dial at or after `expires`, or signaling refusing the URL,
-  fails with `expired` (below). streamd never redials an expired source.
-- **Refresh:** the engine owns it. On `expired`, and about a minute before
-  `expires` while the camera has viewers, it asks the brand for a fresh
-  source (`Backend.streamSource(camera, "webrtc")`, else `sources`) and
-  resends the camera list. A changed source redials (viewers stay
-  attached to the receiver); the same source does nothing. Refreshes are
-  one at a time per camera.
+- **Expiry:** a dial at or after `expires` fails with `expired` (below);
+  signaling refusing the URL or credentials before then fails with
+  `auth`. streamd never redials an expired source.
+- **Refresh:** the engine owns it. When a `kvs:` camera reports
+  `expired`, or a viewer asks to connect while its source is past or
+  near `expires`, it asks the brand for one fresh source
+  (`Backend.streamSource(camera, "webrtc")`, else `sources`) and resends
+  the camera list. A changed source redials (viewers stay attached to the
+  receiver); the same source does nothing. A healthy session is never
+  redialed just because its source is aging. Refreshes are single-flight
+  per camera and stay inside the brand's request budget.
 - **Logs** name the camera and the code only: never the URL, client id,
   ICE servers or credentials, nor go2rtc's error text.
 

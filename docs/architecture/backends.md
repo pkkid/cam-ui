@@ -59,7 +59,8 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   expire (Wyze's WebRTC path: a pre-signed signaling URL and ICE
   credentials that last minutes) implements it to hand the engine one
   fresh source for one camera and path, on demand: when the camera
-  reports `expired`, and ahead of the expiry while it has viewers
+  reports `expired`, or a viewer asks to connect with a source past or
+  near its expiry, and for the fallback to WebRTC
   ([stream-server.md](stream-server.md#kvs-source)). It returns null when
   the brand has no source for that camera and path now. It is secret
   exactly as `sources` is. Without it the engine reads `sources` again.

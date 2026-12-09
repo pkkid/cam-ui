@@ -74,9 +74,11 @@ IPC, MCP, the audit log, streamd's log or an error.
 - **Two WebRTC legs.** A camera on the WebRTC path has two: the
   **renderer leg** (window to stream server) stays loopback only, with no
   STUN or TURN, exactly as above. The **camera leg** (stream server to
-  camera) is the only place the stream server talks to the internet: it
-  dials the brand's signaling service (`wss` only) and may use the ICE
-  servers (STUN, TURN) the brand hands out for that camera, and no others.
+  camera) is the only WebRTC leg that may reach the internet: it dials the
+  brand's signaling service (`wss` to the brand's host only) and uses
+  only the STUN and TURN servers the brand hands out for that camera. The
+  TUTK paths reach the camera, or the brand's own TUTK relay, the same
+  way: outbound only, to the brand's servers.
   The camera leg never serves anything; it carries one camera's media in.
   Its signaling URL, client id and ICE credentials expire; the engine
   fetches fresh ones from the brand
