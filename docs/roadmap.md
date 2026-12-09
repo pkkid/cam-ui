@@ -915,7 +915,7 @@ then M6.9), `streamd/wyze.go` and `streamd/ptz.go` (M6.4, then M6.9),
 (`logOnFirstUse`, `keepQuality`, demo streams, `noStreams`, the fake
 stream server).
 
-### M6.1 Path capture ☐
+### M6.1 Path capture ✅ (#164)
 - after: M5.R
 - docs: wyze-api/captures.md, wyze-api/endpoints.md (Hosts, Streaming), open-questions.md (1, 2, 11), architecture/security.md, m0-proof-of-concept.md
 - files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, docs/wyze-api/captures.md, docs/open-questions.md, docs/m0-proof-of-concept.md
