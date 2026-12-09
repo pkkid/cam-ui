@@ -64,7 +64,9 @@ type StreamStatus = {
   state: CameraState;
   path: StreamPath | null;
   reason?: "model" | "override" | "fallback";
-  route: "lan" | "relay" | null;
+  // lan: straight on the local network; direct: straight over the
+  // internet, no relay; relay: through the brand's relay or TURN server.
+  route: "lan" | "direct" | "relay" | null;
   codec: "h264" | "h265" | null;
   width: number | null; height: number | null;
   fps: number | null; kbps: number | null;
@@ -73,7 +75,8 @@ type StreamStatus = {
   // the last second, null until first measured; it does not need a viewer.
   viewers: number | null;
   since: string | null;
-  // code: the stream server's (timeout, auth, unsupported, stream_error).
+  // code: the stream server's (timeout, auth, unsupported, expired,
+  // stream_error); the client reads any other code as stream_error.
   // cause narrows a stream_error the engine made: stale_ip (a timeout at
   // the address the brand still reports; message is the DHCP hint) or
   // gave_up (the stream server stopped after repeated crashes).
@@ -101,10 +104,11 @@ type EventDetail = EventView & { thumbnail: string; clip: string | null; data?: 
 type SavedClip = EventView & { path: string; bytes: number; mimeType: string };
 
 // Secret. Only session.ts and the stream server client use it. The URL
-// carries the credentials (for Wyze: IP, p2pId, enr, MAC, model).
+// carries the credentials (for Wyze: IP, p2pId, enr, MAC, model; for a
+// kvs: source, the signaling URL, client id and ICE credentials).
 type StreamSource = {
   camera: CameraId;
-  url: string;              // a go2rtc source URL: "wyze://...", "rtsp://..."
+  url: string;              // a go2rtc source URL: "wyze://...", "kvs:{...}", "rtsp://..."
   path: StreamPath | null;
 };
 ```

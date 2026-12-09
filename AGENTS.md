@@ -33,7 +33,10 @@ video yet. The plan is `docs/roadmap.md`.
 - No camera setup or onboarding; the Wyze app does that.
 - No Cam Plus or Cam Unlimited features beyond showing what the API returns
   for the account. No upsells or lock badges.
-- No cloud of our own, no telemetry, no remote access.
+- No cloud of our own, no telemetry, no remote access service of our own.
+  Paths through the brand's own servers (Wyze's WebRTC signaling, its TURN
+  and TUTK relays) are in scope; tunnels, port forwarding and servers we
+  run are not.
 
 ## Stack
 

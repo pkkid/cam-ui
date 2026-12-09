@@ -47,12 +47,16 @@ removed while the other brands' sections stay. Writes are atomic and `0600`
 
 | Process | Holds |
 | --- | --- |
-| Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs |
-| Stream server | Source URLs for the cameras it serves, with their keys (from stdin, in memory only), a random API token |
+| Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs (signaling URLs, client ids and ICE credentials included) |
+| Stream server | Source URLs for the cameras it serves, with their keys, signaling URLs, client ids and ICE credentials (from stdin, in memory only), a random API token |
 | Renderer | Nothing secret. No tokens, keys, source URLs, brand URLs, or the stream server's port or token |
 
 These rules are the same for every brand ([brands.md](brands.md)). A
-password in an RTSP URL is a secret exactly as a Wyze token is.
+password in an RTSP URL is a secret exactly as a Wyze token is, and so is
+everything in a `kvs:` source: the signaling URL (it is pre-signed), the
+client id, and the ICE servers' usernames and credentials. They are
+handled exactly as camera keys: stdin only, never in a command result,
+IPC, MCP, the audit log, streamd's log or an error.
 
 - Camera keys and source URLs reach the stream server only on its stdin. Never argv (other
   users can read process arguments), never the environment, never a file.
@@ -67,6 +71,16 @@ password in an RTSP URL is a secret exactly as a Wyze token is.
 - WebRTC signaling for the renderer goes through IPC (`stream.connect`),
   so the renderer's CSP never needs `connect-src` for localhost. Media
   candidates are restricted to loopback.
+- **Two WebRTC legs.** A camera on the WebRTC path has two: the
+  **renderer leg** (window to stream server) stays loopback only, with no
+  STUN or TURN, exactly as above. The **camera leg** (stream server to
+  camera) is the only place the stream server talks to the internet: it
+  dials the brand's signaling service (`wss` only) and may use the ICE
+  servers (STUN, TURN) the brand hands out for that camera, and no others.
+  The camera leg never serves anything; it carries one camera's media in.
+  Its signaling URL, client id and ICE credentials expire; the engine
+  fetches fresh ones from the brand
+  ([stream-server.md](stream-server.md#kvs-source)).
 
 ## Window lockdown
 

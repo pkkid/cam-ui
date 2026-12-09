@@ -50,8 +50,14 @@ stream server's allowlist and are not accepted as brands:
 | Source | Why |
 | --- | --- |
 | `exec`, `ffmpeg`, `echo`, `expr` | Run commands or transcode; the stream server never runs programs or transcodes |
-| `ngrok`, `pinggy`, `webtorrent` | Expose streams to the internet; Cam UI has no remote access |
+| `ngrok`, `pinggy`, `webtorrent` | Expose streams to the internet through a third party; Cam UI has no remote access service of its own |
 | `hass` and other home hubs | Not cameras; Cam UI talks to cameras or their maker's cloud |
+
+`kvs:` differs from the refused tunnels: it dials out to the brand's own
+signaling service for one camera the account owns, with credentials the
+brand issued for that camera, and serves nothing to the internet. Media
+flows between the stream server and the camera only (directly, or through
+the brand's own TURN server); viewers stay on loopback.
 
 ## Adding a brand
 

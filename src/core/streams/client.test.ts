@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test/fake-streamd/server";
 import { BackendError } from "../errors";
 import { createStreamClient, ptzBody, type StreamClient } from "./client";
+import { parseStatus } from "./protocol";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n";
 
@@ -129,7 +130,8 @@ describe("createStreamClient", () => {
     const client = make("leaky");
     await client.setCameras(CAMERAS);
     const all = await client.status();
-    expect(all[0]?.lastError).toMatchObject({ code: "connect_failed", message: "The stream failed." });
+    // connect_failed is not a code the contract knows, so it reads as stream_error.
+    expect(all[0]?.lastError).toMatchObject({ code: "stream_error", message: "The stream failed." });
     expect(JSON.stringify(all)).not.toContain("s3cr3t");
   });
 
@@ -188,5 +190,44 @@ describe("createStreamClient", () => {
     await client.status();
     await client.close();
     expect((await errorOf(client.status())).code).toBe("stream_error");
+  });
+});
+
+describe("parseStatus", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const cam = (over: Record<string, unknown>) => ({
+    id: "cam-1",
+    state: "live",
+    path: "webrtc",
+    route: "lan",
+    codec: "h264",
+    width: 1280,
+    height: 720,
+    fps: 15,
+    kbps: 900,
+    viewers: 1,
+    since: at,
+    lastError: null,
+    ...over,
+  });
+
+  it("accepts every route the contract names, direct included", () => {
+    const out = parseStatus({ cameras: ["lan", "direct", "relay"].map((route) => cam({ route })) });
+    expect(out.map((s) => s.route)).toEqual(["lan", "direct", "relay"]);
+  });
+
+  it("reads an unknown route as null", () => {
+    expect(parseStatus({ cameras: [cam({ route: "tunnel" }), cam({ route: 3 })] }).map((s) => s.route)).toEqual([null, null]);
+  });
+
+  it("accepts every lastError code the contract names, expired included", () => {
+    const codes = ["timeout", "auth", "unsupported", "expired", "stream_error"];
+    const out = parseStatus({ cameras: codes.map((code) => cam({ state: "offline", lastError: { code, message: "m", at } })) });
+    expect(out.map((s) => s.lastError?.code)).toEqual(codes);
+  });
+
+  it("reads an unknown lastError code as stream_error", () => {
+    const out = parseStatus({ cameras: [cam({ state: "offline", lastError: { code: "connect_failed", message: "m", at } })] });
+    expect(out[0]?.lastError).toEqual({ code: "stream_error", message: "m", at });
   });
 });

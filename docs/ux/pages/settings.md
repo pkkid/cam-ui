@@ -61,7 +61,7 @@ index it.
   `THIRD_PARTY_NOTICES.md` in a dialog.
 - Disabled until later milestones, each with a tooltip saying when:
   Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
-  cameras (M3), Install CLI and Check for updates (M6). Sign in… and Sign
+  cameras (M3), Install CLI and Check for updates (M7). Sign in… and Sign
   out… arrived in M3.
 - Add theme imports files or pasted JSON only; Mesh UI's Open VSX search and
   theme Export need host bridge calls Cam UI does not have yet.
