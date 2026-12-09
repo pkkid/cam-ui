@@ -219,7 +219,7 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   signaling refusing the URL or credentials before then fails with
   `auth`. streamd never redials an expired source.
 - **Refresh:** the engine owns it. When a `kvs:` camera reports
-  `expired` (or `auth`, below), or a viewer's arrival is about to start a
+  `expired` (or a signaling `auth`), or a viewer's arrival is about to start a
   new dial (no session is open) while its source is past or near
   `expires`, it asks the brand for one fresh source
   (`Backend.streamSource(camera, "webrtc")`, else `sources`) and resends
