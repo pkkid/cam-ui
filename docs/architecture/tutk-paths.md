@@ -39,21 +39,23 @@ with version byte `0x19`, SDK 3.3.0.6, scrambled with `TransCodePartial`.
 **DTLS stack, `pkg/tutk/dtls`** (what `pkg/wyze` uses). IOTC packets with
 version byte `0x1a`, SDK 4.2.1.1 in the discovery body, scrambled with
 `TransCodeBlob`, then DTLS with a PSK from `enr` and ChaCha20-Poly1305.
-A second framing, `CC51` (magic `0x51cc`, port 46656, HMAC-SHA1 over the
-UID and auth key), is used by some Wyze firmware.
+A second framing, `CC51` (magic `0x51cc`, port 46656, a 20-byte
+HMAC-SHA1 keyed with the UID and auth key over the 28-byte header), is used
+by some Wyze firmware.
 
 - `conn_dtls.go` `DialDTLS(host, port, uid, authKey, enr, verbose)` runs
   `discovery()` and then the DTLS handshake. `pkg/wyze/client.go` passes
   the URL's host and port (default 32761).
 - `discovery()` sends, every 100 ms for up to 5 s, an IOTC `0x0601`
   discovery request (88 bytes: UID, SDK version, session id, stage 1 and
-  the auth key) to the camera's address, and a CC51 discovery to the same
-  IP on 46656. It accepts the first `0x0602` (or CC51 `0x1002`) answer
+  the auth key) to the camera's address, and a CC51 discovery to that
+  address and, when the port differs, to the same IP on 46656. It accepts the first `0x0602` (or CC51 `0x1002`) answer
   **whose source IP equals the address it dialed**, and adopts the
   answer's source port.
 - The auth key sent in stage 1 is `CalculateAuthKey(enr, mac)`
-  (`auth.go`): the first 6 bytes of SHA-256 of `enr` and the MAC, in
-  base64 (8 characters). It is not the PSK, but it is derived from the
+  (`auth.go`): the first 6 bytes of SHA-256 of `enr` followed by the
+  uppercased MAC, in base64 (8 characters) with `+`, `/` and `=` replaced
+  by `Z`, `9` and `A`. It is not the PSK, but it is derived from the
   camera key and goes on the wire only lightly scrambled.
 - A comment in `discovery()` says some CC51 cameras answer on 46656 "even
   when UDP 32761 is only available for LAN broadcast discovery". That is
@@ -68,7 +70,8 @@ UID and auth key), is used by some Wyze firmware.
 | Source | Licence | What it tells us |
 | --- | --- | --- |
 | go2rtc v1.10.0 (`pkg/tutk`, `pkg/tutk/dtls`, `pkg/wyze`, `pkg/xiaomi`) | MIT | Everything in the section above. The only open, readable TUTK wire code. |
-| [kroo/wyzecam](https://github.com/kroo/wyzecam) (`wyzecam/tutk/tutk.py`, `wyzecam/iotc.py`) | MIT | Wyze clients connect by UID alone through ThroughTek's proprietary SDK: `IOTC_Initialize2` reaches the "masters" by IP, then by predefined domain names; `IOTC_Connect_ByUID_Parallel` connects; `IOTC_Session_Check` reports `mode` 0 P2P, 1 Relay, 2 LAN. Error codes include `IOTC_ER_MASTER_NOT_RESPONSE`, `IOTC_ER_FAIL_SETUP_RELAY` and `IOTC_ER_NOT_SUPPORT_RELAY`. So all three modes exist on Wyze cameras, but the wire format lives inside a closed binary that Cam UI cannot ship, and wyzecam describes none of it. |
+| [kroo/wyzecam](https://github.com/kroo/wyzecam) (`wyzecam/tutk/tutk.py`, `wyzecam/iotc.py`) | MIT | Wyze clients connect by UID alone through ThroughTek's proprietary SDK: `IOTC_Initialize2` reaches the "masters" by IP, then by predefined domain names; `IOTC_Connect_ByUID_Parallel` connects; `IOTC_Session_Check` reports `mode` 0 P2P, 1 Relay, 2 LAN. Error codes include `IOTC_ER_MASTER_NOT_RESPONSE`, `IOTC_ER_FAIL_SETUP_RELAY` and `IOTC_ER_NOT_SUPPORT_RELAY`. So the SDK Wyze clients use exposes all three modes (which models and
+firmware allow each is unproven), but the wire format lives inside a closed binary that Cam UI cannot ship, and wyzecam describes none of it. |
 | docker-wyze-bridge | AGPL-3.0 | Not cited and nothing taken. It also drives the proprietary SDK, so it holds no wire description either. |
 | wyzeapy | GPL-3.0 | Nothing on TUTK paths (it is cloud API only). |
 
@@ -94,13 +97,17 @@ LAN mode exists, not how it searches.
 **Protocol work and fork patch** (in `pkkid/go2rtc`, offered upstream,
 listed in `streamd/PATCHES.md`):
 
-- `dtls.DialDTLS` gains a search mode: send the stage 1 discovery to the
-  directed broadcast address of each up IPv4 interface on port 32761 (Go
-  sets `SO_BROADCAST` on UDP sockets on Linux, macOS and Windows), accept
-  the first `0x0602` answer from any address, and adopt that address for
-  the rest of the session exactly as unicast discovery adopts the port.
-  The request names one UID, so only that camera should answer; the
-  answer's UID is also checked if it carries one.
+- `dtls.DialDTLS` gains a search mode, IOTC framing only (CC51 search
+  waits until a camera is shown to need it): send the stage 1 discovery
+  to the directed broadcast address of each up IPv4 interface on port
+  32761 (Go sets `SO_BROADCAST` on UDP sockets on Linux, macOS and
+  Windows) for the usual 5 s, and collect every `0x0602` answer from an
+  address inside that interface's subnet (and naming the UID, if the
+  answer carries one). An answer is only a candidate: the DTLS handshake
+  with the PSK from `enr` is what authenticates the camera. Candidates are
+  tried in arrival order; a failed handshake moves to the next, and none
+  left is `timeout`. The winner's address is used for the rest of the
+  session, as unicast discovery adopts the port.
 - The auth key question: by default the broadcast omits the auth key
   (stage 1 with the auth key field left empty). If the camera answers only with it,
   send it only on the interface whose subnet contains the IP Wyze last
@@ -115,16 +122,27 @@ listed in `streamd/PATCHES.md`):
   loopback address (the broadcast target is injectable in tests).
 
 **Only a real camera can prove:** that DTLS firmware answers a broadcast
-(IOTC and CC51), whether it needs the auth key to answer, and what its
-answer carries.
+IOTC discovery, whether it answers with the auth key field empty, and what
+its answer carries. The runbook step below shows only that Wyze's own
+client searches this way and that the camera answers it; the empty auth
+field and the handshake after a search are MANUAL lines of M6.9 itself,
+run on the built feature.
 
-**Maintainer runbook step:** on a Linux machine on the same Wi-Fi as a
-phone, run
-`sudo timeout 60 tcpdump -l -n -q -i <iface> 'udp dst port 32761 and broadcast' 2>/dev/null | awk '{print $NF}' | sort | uniq -c`
-and open one camera in the Wyze app on that phone (Wi-Fi on). Only packet
-lengths and counts print, no addresses or payloads, and nothing is written
-to disk. Expected if Wyze's own client searches by broadcast: a run of
-88-byte packets (the size of `msgDisco`). Record the count and lengths.
+**Maintainer runbook step:** on the router (or any host that sees the LAN
+bridge, OpenWrt or similar), set `CAM` to the camera's LAN IP in the shell
+only, then run
+
+```sh
+sudo timeout 60 tcpdump -l -n -q -i <lan> \
+  "udp and ((dst port 32761 and broadcast) or (src host $CAM and src port 32761))" 2>/dev/null \
+  | awk -v c="$CAM" '{d = (index($3, c ".") == 1) ? "camera-answer" : "broadcast"; print d, $NF}' | sort | uniq -c
+```
+
+and open that camera in the Wyze app on a phone on the same Wi-Fi. Only
+a direction word, packet lengths and counts print; no address, name or
+payload, and nothing is written to disk. Expected if option a can work:
+`broadcast 88` lines (the size of `msgDisco`) and `camera-answer` lines.
+Record those lines only.
 
 **Size: S.** About 150 lines in the fork, 60 in `streamd`, plus tests;
 two to three worker days.
@@ -146,12 +164,15 @@ source names Wyze's master hosts or describes the 4.x exchange.
 
 **Protocol work and fork patch:**
 
-- Learn the 4.x master exchange (version `0x1a`, `TransCodeBlob`, likely
+- Learn the 4.x master exchange (port unverified: 10001 is proven only
+  for the classic stack; version `0x1a`, `TransCodeBlob`, likely
   new offsets and possibly the auth key) fresh, from the maintainer's own
   packet captures of the Wyze app, since no public description exists.
   The DTLS handshake and everything after discovery stay as they are.
-- Learn which master hosts Wyze's SDK uses (runbook step below), and keep
-  them as a brand constant in the Wyze backend, passed in the source.
+- Learn which master hosts Wyze's SDK uses (from the maintainer's own
+  capture, never recorded in the repo until a public source names them),
+  and keep them as a brand constant in the Wyze backend, passed in the
+  source.
 - Fork patch: `dtls.DialDTLS` gains a remote mode (master query, then
   discovery to the returned address with hole punching), plus a stub
   master in the tests. `streamd` reports `route: "direct"`.
@@ -163,11 +184,21 @@ is not the official SDK, the 4.x message layout, that the punch works
 through the maintainer's NAT, and that the camera accepts DTLS from a peer
 outside its subnet.
 
-**Maintainer runbook step:** on the router's DNS log (or `tcpdump -n -q
-udp port 53` on the router), with the phone on cellular and Wi-Fi off,
-open one camera in the Wyze app and note only the host names the camera
-looks up and whether the camera then exchanges packets with any host on
-UDP 10001. Record names and the yes or no; no addresses.
+**Maintainer runbook step:** on the router, set `CAM` to the camera's
+LAN IP in the shell only, then run
+
+```sh
+sudo timeout 60 tcpdump -l -n -q -i <lan> \
+  "udp and src host $CAM and not dst net 10.0.0.0/8 and not dst net 172.16.0.0/12 and not dst net 192.168.0.0/16" 2>/dev/null \
+  | awk '{n = split($5, a, "."); sub(":", "", a[n]); print "port", a[n]}' | sort | uniq -c
+```
+
+and, with the phone on cellular and Wi-Fi off, open that camera in the
+Wyze app. It prints only the internet-side UDP ports the camera sends to
+and packet counts; no address, name or payload. Expected if the camera
+uses master-assisted signaling: a few small exchanges on one or two fixed
+ports before the media. Record the port lines; whether one of them is a
+TUTK master stays unverified until the M6.9 worker's stub matches it.
 
 **Size: L, uncertain.** One to two weeks, most of it learning an
 undocumented exchange from captures, with a real chance it does not work
@@ -190,13 +221,23 @@ through a third party's server.
 
 **Only a real camera can prove:** all of it.
 
-**Maintainer runbook step:** on the router, with the phone on cellular,
-open one camera in the Wyze app for 30 seconds and capture only the
-camera's UDP peers, printed as port and packet count (`tcpdump -n -q -i
-<lan> udp and host <camera> | awk ...`, run by the maintainer, not
-recorded). Note only whether the peer carrying the video is the phone's
-carrier address (P2P), a fixed server (relay) or a STUN or TURN port 3478
-(KVS). Record that one word per model.
+**Maintainer runbook step:** on the phone, with Wi-Fi off, look up its
+cellular public IP on any what-is-my-IP page. On the router, set `CAM` to
+the camera's LAN IP and `PHONE` to that address in the shell only, then
+run
+
+```sh
+sudo timeout 30 tcpdump -l -n -q -i <lan> "udp and src host $CAM" 2>/dev/null \
+  | awk -v p="$PHONE" '{n = split($5, a, "."); h = a[1]"."a[2]"."a[3]"."a[4]; k = (h == p) ? "to-phone" : "to-other"; b[k] += $NF} END {for (k in b) print k, b[k]}'
+sudo timeout 30 tcpdump -l -n -q -i <lan> "udp and src host $CAM and udp[12:4] = 0x2112a442" 2>/dev/null | wc -l
+```
+
+while the Wyze app shows that camera. The first prints only two byte
+totals, the second a count of STUN packets (magic cookie `0x2112a442`);
+no address, name or payload. Read it as: most bytes `to-phone` is P2P;
+most bytes `to-other` with STUN packets is TURN, so KVS; most bytes
+`to-other` with no STUN is probably TUTK relay; anything else is
+`unknown`. Record that one word per model.
 
 **Size: XL, not feasible today.** No source to work from; the whole
 protocol would be reverse engineered from a closed SDK's traffic.
