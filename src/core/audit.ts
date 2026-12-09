@@ -90,6 +90,8 @@ const SECRET_VALUE = [
   /\bBearer\s+[\w.~+/-]{8,}/i,
 ];
 
+const TURN_URL = /^\s*turns?:\S/i;
+
 /** A URL's query parameter named like a secret (`?token=`, `&enr=`, `&signature=`). */
 const SECRET_QUERY = /[?&]([^=&#\s]+)=/g;
 const SECRET_QUERY_NAME = /signature|^sig$|^enr$|^uid$|^p2p_?id$|password|secret|token|credential|^(api_?)?key$|^key_?id$/i;
@@ -109,16 +111,21 @@ export function secretShaped(text: string): boolean {
 
 /**
  * A copy of `value` with secrets replaced by "[removed]": fields named like
- * a secret, and any string (value or array item) shaped like one.
+ * a secret, any string (value or array item) shaped like one, and the
+ * username beside a TURN URL (an ICE server's credential).
  */
 export function redactParams(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return secretShaped(value) ? REMOVED : value;
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_DEPTH) return REMOVED;
   if (Array.isArray(value)) return value.map((v) => redactParams(v, depth + 1));
+  const entries = Object.entries(value as Record<string, unknown>);
+  // An ICE server: its username is half of the TURN credential.
+  const turn = entries.some(([, v]) => (Array.isArray(v) ? v : [v]).some((u) => typeof u === "string" && TURN_URL.test(u)));
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = SECRET_KEY.test(k) && v !== null && v !== undefined ? REMOVED : redactParams(v, depth + 1);
+  for (const [k, v] of entries) {
+    const secret = SECRET_KEY.test(k) || (turn && /^user(_?name)?$/i.test(k));
+    out[k] = secret && v !== null && v !== undefined ? REMOVED : redactParams(v, depth + 1);
   }
   return out;
 }

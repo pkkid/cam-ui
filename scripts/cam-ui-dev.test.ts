@@ -69,6 +69,10 @@ describe("fakeRefusal", () => {
   it("refuses a CAM_UI_FAKE_ORIGIN that is not loopback, whatever the run", async () => {
     const { fakeRefusal } = await dev();
     expect(fakeRefusal({ args: ["run", "camera.list"], env: { ...bareEnv(), CAM_UI_FAKE_ORIGIN: "https://api.wyzecam.com" } })).toMatch(/not the fake's loopback origin/);
+    // The rejected value is never echoed: it may hold a user, password or token.
+    const said = fakeRefusal({ args: [], env: { ...bareEnv(), CAM_UI_FAKE_ORIGIN: "http://u:planted-secret@example.invalid:1/?token=planted-secret" } });
+    expect(said).not.toBeNull();
+    expect(said).not.toContain("planted-secret");
   });
 });
 

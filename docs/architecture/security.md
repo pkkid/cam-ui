@@ -168,7 +168,8 @@ URL (`wyze://`, `kvs:`, `tutk:`, `rtsp(s)://`, `rtmp(s)://`, `webrtc:`,
 `ws(s)://`), a TURN server (`turn:`, `turns:`), an AWS signed query
 (`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`), an AWS
 access key id, a URL with a user and password, a URL query parameter named
-like a secret (`token`, `signature`, `enr`, `uid`, `key`...), a JWT or a
+like a secret (`token`, `signature`, `enr`, `uid`, `key`...), the username
+beside a TURN URL, a JWT or a
 bearer token (`src/core/audit.ts` `secretShaped`). Live runs only: the
 window and demo runs are not audited.
 Shown in Settings, Command line and agents.

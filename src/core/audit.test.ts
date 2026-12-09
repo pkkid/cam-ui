@@ -111,11 +111,12 @@ describe("redactParams", () => {
   it("removes secret-shaped values in any field, at any depth and in lists", () => {
     const out = redactParams({
       ...PLANTED,
-      nested: { deeper: { note: PLANTED.signaling, iceServers: [{ urls: [PLANTED.turn], username: "1700000000:cam" }] } },
+      nested: { deeper: { note: PLANTED.signaling, iceServers: [{ urls: [PLANTED.turn], username: "1700000000:cam", credential: SECRET }] } },
       list: [PLANTED.kvsSource, "plain"],
     }) as Record<string, unknown>;
     for (const k of Object.keys(PLANTED)) expect(out[k], k).toBe("[removed]");
-    expect(out.nested).toEqual({ deeper: { note: "[removed]", iceServers: [{ urls: ["[removed]"], username: "1700000000:cam" }] } });
+    expect(out.nested).toEqual({ deeper: { note: "[removed]", iceServers: [{ urls: ["[removed]"], username: "[removed]", credential: "[removed]" }] } });
+    expect(JSON.stringify(out)).not.toContain("1700000000:cam");
     expect(out.list).toEqual(["[removed]", "plain"]);
     const text = JSON.stringify(out);
     expect(text).not.toContain(SECRET);
@@ -132,6 +133,7 @@ describe("redactParams", () => {
       snapshotDir: "/home/someone/Pictures/Cam UI",
       docs: "https://github.com/pkkid/cam-ui?tab=readme",
       quality: "hd",
+      user: { username: "someone", urls: ["stun:192.0.2.40:3478"] },
       level: 3,
       on: true,
     };

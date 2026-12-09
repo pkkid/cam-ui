@@ -234,7 +234,7 @@ async function waitForApp(session) {
  * A live run never starts without the fake's loopback origin.
  */
 function childEnv(userData, xdg, fakeOrigin = null) {
-  if (fakeOrigin !== null && !isFakeOrigin(fakeOrigin)) throw new Error(`refusing a live run: ${JSON.stringify(fakeOrigin)} is not the fake Wyze's loopback origin`);
+  if (fakeOrigin !== null && !isFakeOrigin(fakeOrigin)) throw new Error("refusing a live run: the origin is not the fake Wyze's loopback origin (http://127.0.0.1:<port>)");
   const env = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_USER_DATA_DIR: userData, XDG_CONFIG_HOME: xdg };
   if (fakeOrigin) env.CAM_UI_FAKE_ORIGIN = fakeOrigin;
   else env.CAM_UI_DEMO = "1";
@@ -955,7 +955,7 @@ async function main() {
     if (!isFakeOrigin(fake.origin)) {
       await fake.close();
       rmSync(scratch, { recursive: true, force: true });
-      throw new Error(`--fake: the fake Wyze gave no loopback origin (${JSON.stringify(fake.origin ?? null)}); refusing to start the app`);
+      throw new Error("--fake: the fake Wyze gave no loopback origin (http://127.0.0.1:<port>); refusing to start the app");
     }
     if (opts.breakSignin) fake.failNext({ kind: "500", path: "/api/user/login", times: 1_000 });
     log(`fake Wyze: ${fake.origin}${opts.breakSignin ? " (sign-in broken on purpose)" : ""}`);

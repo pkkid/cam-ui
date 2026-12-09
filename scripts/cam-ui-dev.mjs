@@ -113,7 +113,8 @@ const FAKE_MARKER = /@example\.(?:com|org|net)\b|\bfake-(?:password|keyid|apikey
  */
 export function fakeRefusal({ args, env, readText = (path) => readFileSync(path, "utf8") }) {
   const origin = env.CAM_UI_FAKE_ORIGIN;
-  if (origin && !isFakeOrigin(origin)) return `CAM_UI_FAKE_ORIGIN=${JSON.stringify(origin)} is not the fake's loopback origin (http://127.0.0.1:<port>); refusing to run.`;
+  // Never echo the rejected value: it may hold a user, password or token.
+  if (origin && !isFakeOrigin(origin)) return "CAM_UI_FAKE_ORIGIN is set but is not the fake's loopback origin (http://127.0.0.1:<port>); refusing to run.";
   if (origin) return null;
   if (args.includes("--demo") || env.CAM_UI_DEMO === "1") return null;
   const texts = [];
@@ -138,7 +139,7 @@ export function fakeRefusal({ args, env, readText = (path) => readFileSync(path,
  * origin is not the fake's loopback one, so nothing starts without it.
  */
 export function fakePlan({ origin, env, tmp }) {
-  if (!isFakeOrigin(origin)) throw new Error(`the fake Wyze gave no loopback origin (${JSON.stringify(origin ?? null)}); refusing to start the command`);
+  if (!isFakeOrigin(origin)) throw new Error("the fake Wyze gave no loopback origin (http://127.0.0.1:<port>); refusing to start the command");
   const childEnv = { ...env, CAM_UI_FAKE_ORIGIN: origin, CAM_UI_USER_DATA_DIR: join(tmp, "cam-ui-dev-fake") };
   delete childEnv.CAM_UI_DEMO;
   delete childEnv.ELECTRON_RUN_AS_NODE;
