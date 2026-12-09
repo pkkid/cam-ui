@@ -40,8 +40,10 @@ never change, and never look.
   sent it to real Wyze). The dev launcher (`scripts/cam-ui-dev.mjs`)
   refuses, exit 2 before Electron starts, any CLI run that names the fake
   (`--fake` anywhere, or a fake account's email, password, Key ID or API
-  Key in its arguments, an `@file` or a `.json`/`.jsonl` it names) without
-  `CAM_UI_FAKE_ORIGIN`, and any `CAM_UI_FAKE_ORIGIN` that is not
+  Key in its arguments, an `@file` or a `.json`/`.jsonl` it names), and
+  any `login` (it asks on the terminal, out of the launcher's sight;
+  the maintainer's real sign-in sets `CAM_UI_REAL_WYZE=1`, agents never
+  do) without `CAM_UI_FAKE_ORIGIN`, and any `CAM_UI_FAKE_ORIGIN` that is not
   `http://127.0.0.1:<port>` (or `localhost`, `[::1]`); `--demo` runs pass.
   `--fake [command...]` and `e2e-smoke.mjs --fake` stop the fake and start
   nothing when it gives no loopback origin. To run a CLI command on the

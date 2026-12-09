@@ -32,8 +32,9 @@
  * the fake's credentials to real Wyze). `--fake` refuses to start the command
  * unless the fake answered with a loopback origin, and a CLI run that names
  * the fake (`--fake` anywhere, a fake account email, password, Key ID or API
- * Key in its arguments or `@file` params) refuses without a loopback
- * `CAM_UI_FAKE_ORIGIN`, unless it is a `--demo` run. Both exit before Electron
+ * Key in its arguments or `@file` params), and any `login` (it asks on the
+ * terminal, out of sight; a person's real sign-in sets `CAM_UI_REAL_WYZE=1`)
+ * refuses without a loopback `CAM_UI_FAKE_ORIGIN`, unless it is a `--demo` run. Both exit before Electron
  * or any request starts.
  */
 
@@ -98,7 +99,22 @@ export function isFakeOrigin(origin) {
   } catch {
     return false;
   }
-  return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && url.port !== "" && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+  // The text itself must be the origin: URL parsing normalises away paths like `/x/..`.
+  if (origin !== url.origin && origin !== `${url.origin}/`) return false;
+  return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && url.port !== "";
+}
+
+/** CLI flags that take a value (src/cli/args.ts VALUE_FLAGS). */
+const VALUE_FLAGS = new Set(["--format", "--params", "--user-data-dir", "--out"]);
+
+/** The CLI subcommand: the first argument that is not a flag or a flag's value. */
+export function subcommand(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (VALUE_FLAGS.has(a)) i++;
+    else if (!a.startsWith("-")) return a;
+  }
+  return null;
 }
 
 /** The fake's accounts (test/fake-wyze/fixtures.ts): reserved example domains and `fake-...` secrets. */
@@ -107,8 +123,8 @@ const FAKE_MARKER = /@example\.(?:com|org|net)\b|\bfake-(?:password|keyid|apikey
 /**
  * Why a CLI run must not start, or null. It refuses a run that names the
  * fake (`--fake` anywhere, or a fake account in an argument or an `@file`
- * or `.json`/`.jsonl` file it names) without a loopback `CAM_UI_FAKE_ORIGIN`,
- * and any `CAM_UI_FAKE_ORIGIN` that is not loopback. `--demo` runs never
+ * or `.json`/`.jsonl` file it names) or runs `login` without a loopback
+ * `CAM_UI_FAKE_ORIGIN`, and any `CAM_UI_FAKE_ORIGIN` that is not loopback. `--demo` runs never
  * reach Wyze, so they may name the fake. Pure apart from `readText`.
  */
 export function fakeRefusal({ args, env, readText = (path) => readFileSync(path, "utf8") }) {
@@ -117,6 +133,11 @@ export function fakeRefusal({ args, env, readText = (path) => readFileSync(path,
   if (origin && !isFakeOrigin(origin)) return "CAM_UI_FAKE_ORIGIN is set but is not the fake's loopback origin (http://127.0.0.1:<port>); refusing to run.";
   if (origin) return null;
   if (args.includes("--demo") || env.CAM_UI_DEMO === "1") return null;
+  // `login` asks for the account on the terminal, where no scan can see it is the fake's.
+  // A person signing in to their real account says so with CAM_UI_REAL_WYZE=1 (never an agent).
+  if (subcommand(args) === "login" && env.CAM_UI_REAL_WYZE !== "1") {
+    return "The dev launcher runs `login` only against the fake: `node scripts/cam-ui-dev.mjs --fake node scripts/cam-ui-dev.mjs login wyze`. To sign in to your real Wyze account, set CAM_UI_REAL_WYZE=1.";
+  }
   const texts = [];
   for (const [i, arg] of args.entries()) {
     texts.push(arg);

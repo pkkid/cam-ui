@@ -36,7 +36,7 @@ describe("isFakeOrigin", () => {
   it("accepts only plain http on a loopback host with a port", async () => {
     const { isFakeOrigin } = await dev();
     for (const ok of ["http://127.0.0.1:41234", "http://localhost:5000", "http://[::1]:8080", "http://127.0.0.1:41234/"]) expect(isFakeOrigin(ok), ok).toBe(true);
-    for (const bad of [undefined, null, "", "127.0.0.1:41234", "http://127.0.0.1", "https://127.0.0.1:443", "https://api.wyzecam.com", "http://api.wyzecam.com:80", "http://10.0.0.5:8080", "http://127.0.0.1:41234/app", "http://u:p@127.0.0.1:1"]) {
+    for (const bad of [undefined, null, "", "127.0.0.1:41234", "http://127.0.0.1", "https://127.0.0.1:443", "https://api.wyzecam.com", "http://api.wyzecam.com:80", "http://10.0.0.5:8080", "http://127.0.0.1:41234/app", "http://u:p@127.0.0.1:1", "http://127.0.0.1:41234/planted-secret/..", "http://127.0.0.1:41234/?", "http://127.0.0.1:41234#x", " http://127.0.0.1:41234"]) {
       expect(isFakeOrigin(bad), String(bad)).toBe(false);
     }
   });
@@ -50,6 +50,15 @@ describe("fakeRefusal", () => {
     expect(fakeRefusal({ args: ["run", "auth.login.start", `--params=${FAKE_SIGN_IN}`], env })).toMatch(/real Wyze/);
     expect(fakeRefusal({ args: ["login", "totp@example.com"], env })).not.toBeNull();
     expect(fakeRefusal({ args: ["run", "camera.list", "--fake"], env })).not.toBeNull();
+    // `login` asks on the terminal, so it runs only against the fake.
+    expect(fakeRefusal({ args: ["login", "wyze"], env })).toMatch(/`login` only against the fake/);
+    expect(fakeRefusal({ args: ["--user-data-dir", "/x", "--format", "json", "login"], env })).not.toBeNull();
+    expect(fakeRefusal({ args: ["login", "wyze"], env: { ...env, CAM_UI_FAKE_ORIGIN: "http://127.0.0.1:41234" } })).toBeNull();
+    expect(fakeRefusal({ args: ["--demo", "login", "wyze"], env })).toBeNull();
+    expect(fakeRefusal({ args: ["login", "wyze"], env: { ...env, CAM_UI_REAL_WYZE: "1" } })).toBeNull();
+    // The opt-in is for a real account only: it never lets the fake's account through.
+    expect(fakeRefusal({ args: ["login", "plain@example.com"], env: { ...env, CAM_UI_REAL_WYZE: "1" } })).not.toBeNull();
+    expect(fakeRefusal({ args: ["--user-data-dir", "login", "run", "camera.list"], env })).toBeNull();
     // Params from a file or a script name the fake too.
     const files: Record<string, string> = { "/x/params.json": FAKE_SIGN_IN, "/x/script.jsonl": `{"id":"auth.login.start","params":${FAKE_SIGN_IN}}\n` };
     const readText = (p: string) => files[p] ?? "";
