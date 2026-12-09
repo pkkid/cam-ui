@@ -1,6 +1,6 @@
 /**
  * Settings, About (docs/ux/pages/settings.md, section 7): the version from
- * `app.info`, update status (the updater lands in M6, so Check for updates
+ * `app.info`, update status (the updater lands in M7, so Check for updates
  * is disabled), links that open in the browser (main's window open handler
  * sends https links there, never into the app), and the third-party notices
  * (THIRD_PARTY_NOTICES.md, bundled as text) with go2rtc's MIT notice.
@@ -48,7 +48,7 @@ export function AboutSection({ id }: { id?: string }) {
         title="Updates"
         description="Get new versions from the release page until automatic updates arrive."
         control={
-          <span title={LATER("M6", "Checking for updates")} className="inline-flex">
+          <span title={LATER("M7", "Checking for updates")} className="inline-flex">
             <Button size="sm" variant="outline" disabled>
               Check for updates
             </Button>

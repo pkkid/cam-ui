@@ -110,6 +110,19 @@ export interface Backend {
    * again even when its cached copy is still in date.
    */
   sources(opts?: { fresh?: readonly M.CameraId[] }): Promise<M.StreamSource[]>;
+  /**
+   * Secret, like `sources`. A fresh source for one camera on one path, read
+   * on demand: the engine calls it when the camera reports `expired` or a
+   * signaling `auth`, before a viewer's arrival starts a new dial with a
+   * source past or near its expiry (signaling URLs and ICE credentials that
+   * last minutes; never for a viewer joining an open session), and for the fallback to
+   * WebRTC; it sends the answer to the stream server, which redials a
+   * changed source.
+   * Null when the brand has no source for that camera and path now. A brand
+   * whose sources never expire leaves it out, and the engine uses `sources`.
+   * Not a capability.
+   */
+  streamSource?(camera: M.CameraId, path: M.StreamPath): Promise<M.StreamSource | null>;
 
   // Optional: only what the brand really supports, matched by capabilities
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;

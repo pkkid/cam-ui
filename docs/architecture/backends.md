@@ -21,7 +21,8 @@ interface Backend {
   logout(): Promise<void>;
   status(): Promise<BrandStatus>;                       // signed in, account label
   cameras(): Promise<Camera[]>;                         // model.ts types, never raw responses
-  sources(): Promise<StreamSource[]>;                   // secret: stream server only
+  sources(opts?: { fresh?: CameraId[] }): Promise<StreamSource[]>; // secret: stream server only
+  streamSource?(camera: CameraId, path: StreamPath): Promise<StreamSource | null>; // secret: one fresh source on demand
 
   // Optional: only what the brand really supports, matched by capabilities
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
@@ -54,6 +55,16 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   it, and `event.get` and `event.clip.save` use it. It returns null for an
   event the brand does not have. A backend without it (demo today) falls
   back to searching its `events` list for the id.
+- `streamSource` is optional and not a capability. A brand whose sources
+  expire (Wyze's WebRTC path: a pre-signed signaling URL and ICE
+  credentials that last minutes) implements it to hand the engine one
+  fresh source for one camera and path, on demand: when the camera
+  reports `expired` or a signaling `auth`, or a viewer's arrival would
+  start a new dial with a source past or near its expiry (never for a
+  viewer joining an open session), and for the fallback to WebRTC
+  ([stream-server.md](stream-server.md#kvs-source)). It returns null when
+  the brand has no source for that camera and path now. It is secret
+  exactly as `sources` is. Without it the engine reads `sources` again.
 - `src/core/brands/index.ts` registers each brand as
   `{ brand, label, create(deps) }`. The host passes `deps`: the brand's own
   section of the `SecretStore` and, in tests, a fake `fetch`.
