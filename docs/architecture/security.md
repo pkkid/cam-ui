@@ -77,8 +77,8 @@ IPC, MCP, the audit log, streamd's log or an error.
   camera) is the only WebRTC leg that may reach the internet: it dials the
   brand's signaling service (`wss` to the brand's host only) and uses
   only the STUN and TURN servers the brand hands out for that camera. The
-  TUTK paths reach the camera, or the brand's own TUTK relay, the same
-  way: outbound only, to the brand's servers.
+  TUTK paths are outbound only too: to the camera itself on a direct
+  path, or to the brand's own TUTK relay on a relayed one.
   The camera leg never serves anything; it carries one camera's media in.
   Its signaling URL, client id and ICE credentials expire; the engine
   fetches fresh ones from the brand

@@ -161,15 +161,17 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 
   | `code` | `state` | When | Engine |
   | --- | --- | --- | --- |
-  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | Refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
-  | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | Refresh the camera's keys from Wyze |
+  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | On TUTK, refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
+  | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | On TUTK, refresh the camera's keys from Wyze |
   | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
   | `expired` | `offline` | A `kvs:` source was dialed at or after its `expires` | Ask the brand for a fresh source ([kvs source](#kvs-source)) |
+  | `stream_error` | `offline` | Anything else | Show the error |
 
   For a `kvs:` camera, `auth` means signaling refused the URL or
-  credentials before their expiry, and `timeout` that signaling or ICE
-  never completed.
-  | `stream_error` | `offline` | Anything else | Show the error |
+  credentials before their expiry, and the engine asks the brand for one
+  fresh source, as for `expired`; `timeout` means signaling or ICE never
+  completed, and the engine shows the error until Retry. The IP refresh,
+  the DHCP hint and the key re-import are for TUTK only.
 
   A failed camera stays failed until `restart`, a quality switch or a
   changed source; streamd does not redial on its own. Retry in the window
@@ -217,11 +219,13 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   signaling refusing the URL or credentials before then fails with
   `auth`. streamd never redials an expired source.
 - **Refresh:** the engine owns it. When a `kvs:` camera reports
-  `expired`, or a viewer asks to connect while its source is past or
-  near `expires`, it asks the brand for one fresh source
+  `expired` (or `auth`, below), or a viewer's arrival is about to start a
+  new dial (no session is open) while its source is past or near
+  `expires`, it asks the brand for one fresh source
   (`Backend.streamSource(camera, "webrtc")`, else `sources`) and resends
   the camera list. A changed source redials (viewers stay attached to the
-  receiver); the same source does nothing. A healthy session is never
+  receiver); the same source does nothing. A viewer joining a session
+  that is already open never refreshes it, and a healthy session is never
   redialed just because its source is aging. Refreshes are single-flight
   per camera and stay inside the brand's request budget.
 - **Logs** name the camera and the code only: never the URL, client id,
