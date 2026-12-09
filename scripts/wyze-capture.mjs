@@ -655,9 +655,13 @@ export function streamsRequest(form, device, accessToken, phoneId, nonce) {
 
 /** True when Wyze accepted the request form: it answered the per-camera list (an offline camera included). */
 const streamsAnswered = (r) => Array.isArray(r?.data);
+/** No answer to judge the form by (not JSON, an HTTP error, or Wyze's rate limit): stop, never try the other form. */
+const streamsNoAnswer = (r) => r?._not_json === true || String(r?.code) === "1015";
 
-/** A Wyze IoT property key: `iot-device::iot-state`. Kept as a key; its value only when a small number. */
-const isIotKey = (k) => /^[a-z][a-z0-9-]{0,31}::[a-z][a-z0-9-]{0,31}$/.test(k);
+/** The two Wyze IoT properties get-streams reports (online, power). Kept as keys; values only when small numbers. Any other `::` key becomes `<key>`. */
+const isIotKey = (k) => k === "iot-device::iot-state" || k === "iot-device::iot-power";
+/** The AWS SigV4 and Kinesis query keys a signaling URL may carry; only these names are kept, never their values. */
+const AMZ_QUERY_KEYS = new Set(["X-Amz-Algorithm", "X-Amz-ChannelARN", "X-Amz-ClientId", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Security-Token", "X-Amz-Signature", "X-Amz-SignedHeaders"]);
 
 /** An AWS region in a host name: us-east-1, eu-west-2, us-gov-west-1. */
 const REGION = "[a-z]{2}(?:-gov)?-[a-z]+-\\d";
@@ -808,7 +812,7 @@ export function streamsFacts(answer, now = Date.now()) {
         facts.signaling.push(marker.slice("string:url:".length));
         try {
           for (const [q, val] of new URL(v).searchParams) {
-            if (/^X-Amz-[A-Za-z]{1,24}$/.test(q)) facts.amzQueryKeys.add(q);
+            if (AMZ_QUERY_KEYS.has(q)) facts.amzQueryKeys.add(q);
             if (q === "X-Amz-Expires" && /^\d{1,5}$/.test(val)) facts.urlExpiresSeconds = Number(val);
           }
         } catch {
@@ -852,7 +856,7 @@ export function checkPathsSummary(file) {
     if (!flag(s.online) || !flag(s.power) || !small(s.iceServers) || !small(s.urlExpiresSeconds) || !small(s.expiresInMinutes)) fail();
     if (!s.iceSchemes || typeof s.iceSchemes !== "object" || !Object.entries(s.iceSchemes).every(([k, n]) => ICE_SCHEMES.includes(k) && small(n))) fail();
     if (!Array.isArray(s.signaling) || !s.signaling.every((x) => PATHS_MARKER.test(`string:url:${x}`))) fail();
-    if (!Array.isArray(s.amzQueryKeys) || !s.amzQueryKeys.every((q) => /^X-Amz-[A-Za-z]{1,24}$/.test(q))) fail();
+    if (!Array.isArray(s.amzQueryKeys) || !s.amzQueryKeys.every((q) => AMZ_QUERY_KEYS.has(q))) fail();
   }
   return file;
 }
@@ -875,7 +879,8 @@ export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => n
   await wait(GAP_MS);
   const list = await post(`${API_HOST}/app/v2/home_page/get_object_list`, appBody("get_object_list", accessToken, run.phoneId));
   leaves(list, blocked);
-  const devices = Array.isArray(list?.data?.device_list) ? list.data.device_list : [];
+  if (!Array.isArray(list?.data?.device_list)) throw new CaptureError("The device list did not answer a list; stopping.");
+  const devices = list.data.device_list;
   const cameras = devices.filter((d) => isCamera(d) && typeof d.product_model === "string" && d.mac);
   const byModel = new Map();
   for (const d of cameras) {
@@ -906,6 +911,7 @@ export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => n
       const ok = streamsAnswered(answer);
       tried.push({ form: f, code: isCode(answer?.code) ? answer.code : null, answered: ok });
       files.push({ name: `${label}.get-streams.${f}.json`, endpoint: `POST ${f === "android" ? "app-core" : "app"} ${GET_STREAMS} (${f} signed)`, raw: answer });
+      if (!ok && streamsNoAnswer(answer)) break;
       if (ok) {
         answered = answer;
         form = f;
@@ -921,7 +927,7 @@ export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => n
       p2p: p2pFields(d, info),
       streams: { form, tried, ...facts },
     };
-    log(`  ${label}: ${form ? `get-streams answered (${form} form)` : "get-streams refused in both forms"}`);
+    log(`  ${label}: ${form ? `get-streams answered (${form} form)` : `get-streams did not answer a list (${tried.length} of ${STREAM_FORMS.length} forms tried)`}`);
   }
 
   const captured = new Date().toISOString().slice(0, 10);

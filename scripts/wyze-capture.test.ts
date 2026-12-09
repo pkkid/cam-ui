@@ -719,9 +719,9 @@ describe("wyze-capture --paths against a stub server", () => {
         device_id: mac,
         device_model: model,
         provider: "webrtc",
-        property: { "iot-device::iot-state": state, "iot-device::iot-power": 1 },
+        property: { "iot-device::iot-state": state, "iot-device::iot-power": 1, "iot-device::iot-plantedbabyroom": 1 },
         params: {
-          signaling_url: signalingUrl,
+          signaling_url: `${signalingUrl}&X-Amz-PlantedBabyRoom=1`,
           client_id: P.clientId,
           auth_token: P.authToken,
           signal_expire_time: Math.floor(now / 1000) + 300,
@@ -751,12 +751,13 @@ describe("wyze-capture --paths against a stub server", () => {
     };
   }
 
-  async function runPaths() {
+  async function runPaths(opts: { rateLimitAndroid?: boolean; listFails?: boolean } = {}) {
     const calls: { host: string; path: string; headers: Record<string, string>; body: string }[] = [];
     let upgrades = 0;
     const answer = (host: string, path: string, headers: Record<string, string>, raw: string): unknown => {
       if (path === "/api/user/login") return { access_token: P.accessToken, refresh_token: "", user_id: P.userId, mfa_options: null };
       if (path === "/app/v2/home_page/get_object_list") {
+        if (opts.listFails) return { code: "1015", msg: P.nickname1, data: {} };
         return {
           code: "1",
           data: {
@@ -783,6 +784,7 @@ describe("wyze-capture --paths against a stub server", () => {
         if (android && headers.signature2 !== sig(raw, "wyze_app_secret_key_132")) return { code: "1001", msg: P.nickname1 };
         if (web && headers.signature2 !== sig(raw, "gbJojEBViLklgwyyDikx5ztSvKBXI5oU")) return { code: "1001", msg: P.nickname1 };
         if (!android && !web) throw new Error(`unexpected host ${host}`);
+        if (opts.rateLimitAndroid && android) return { code: "1015", msg: "rate limited" };
         // WYZE_CAKP2JFUS refuses the Android form; GW_BE1 refuses both.
         if (model === "GW_BE1" || (model === "WYZE_CAKP2JFUS" && android)) return { code: "1003", msg: `refused ${P.nickname2}`, data: {} };
         return streamInfo(mac, model, model === "WYZEDB3" ? 0 : 1);
@@ -863,7 +865,7 @@ describe("wyze-capture --paths against a stub server", () => {
 
     const shape = JSON.parse(files.find((f) => f.name === "model1.get-streams.android.json")!.text).response;
     const params = shape.data[0].params;
-    expect(shape.data[0].property).toEqual({ "iot-device::iot-state": 1, "iot-device::iot-power": 1 });
+    expect(shape.data[0].property).toEqual({ "iot-device::iot-state": 1, "iot-device::iot-power": 1, "<key>": "integer" });
     expect(params.signaling_url).toBe("string:url:wss:kinesisvideo.us-west-2.amazonaws.com");
     expect(params.client_id).toBe("string");
     expect(params.signal_expire_time).toBe("integer:epoch_s");
@@ -925,6 +927,17 @@ describe("wyze-capture --paths against a stub server", () => {
     expect(bad((m) => (m.streams.amzQueryKeys = [P.credential]))).toThrow(/Refusing/);
     expect(bad((m) => (m.streams.iceSchemes = { [P.turnUser]: 1 }))).toThrow(/Refusing/);
     expect(bad((m) => (m.p2p.public_ip = P.publicIp))).toThrow(/Refusing/);
+  });
+
+  it("stops on a rate limit instead of trying the other form, and writes nothing without a device list", async () => {
+    const { calls, files } = await runPaths({ rateLimitAndroid: true });
+    expect(calls.filter((c) => c.host === "app.wyzecam.com")).toHaveLength(0);
+    const summary = JSON.parse(files.find((f) => f.name === "summary.json")!.text);
+    for (const m of Object.values(summary.models) as { streams: { form: null; tried: unknown[] } }[]) {
+      expect(m.streams.form).toBeNull();
+      expect(m.streams.tried).toEqual([{ form: "android", code: "1015", answered: false }]);
+    }
+    await expect(runPaths({ listFails: true })).rejects.toThrow(/device list did not answer/);
   });
 
   it("still refuses without a TTY", () => {
