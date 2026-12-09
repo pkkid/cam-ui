@@ -751,7 +751,7 @@ describe("wyze-capture --paths against a stub server", () => {
     };
   }
 
-  async function runPaths(opts: { rateLimitAndroid?: boolean; listFails?: boolean } = {}) {
+  async function runPaths(opts: { rateLimitAndroid?: boolean; http429Android?: boolean; listFails?: boolean } = {}) {
     const calls: { host: string; path: string; headers: Record<string, string>; body: string }[] = [];
     let upgrades = 0;
     const answer = (host: string, path: string, headers: Record<string, string>, raw: string): unknown => {
@@ -785,6 +785,7 @@ describe("wyze-capture --paths against a stub server", () => {
         if (web && headers.signature2 !== sig(raw, "gbJojEBViLklgwyyDikx5ztSvKBXI5oU")) return { code: "1001", msg: P.nickname1 };
         if (!android && !web) throw new Error(`unexpected host ${host}`);
         if (opts.rateLimitAndroid && android) return { code: "1015", msg: "rate limited" };
+        if (opts.http429Android && android) return { status: 429, body: { message: "Too Many Requests" } };
         // WYZE_CAKP2JFUS refuses the Android form; GW_BE1 refuses both.
         if (model === "GW_BE1" || (model === "WYZE_CAKP2JFUS" && android)) return { code: "1003", msg: `refused ${P.nickname2}`, data: {} };
         return streamInfo(mac, model, model === "WYZEDB3" ? 0 : 1);
@@ -799,8 +800,10 @@ describe("wyze-capture --paths against a stub server", () => {
         const host = String(req.headers["x-stub-host"]);
         const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)]));
         calls.push({ host, path: String(req.url).split("?")[0], headers, body: raw });
+        const a = answer(host, String(req.url).split("?")[0], headers, raw) as { status?: number; body?: unknown };
+        res.statusCode = a.status ?? 200;
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(answer(host, String(req.url).split("?")[0], headers, raw)));
+        res.end(JSON.stringify(a.status ? a.body : a));
       });
     });
     // A websocket would arrive as an upgrade: count it and refuse it.
@@ -937,6 +940,10 @@ describe("wyze-capture --paths against a stub server", () => {
       expect(m.streams.form).toBeNull();
       expect(m.streams.tried).toEqual([{ form: "android", code: "1015", answered: false }]);
     }
+    // An HTTP 429 with a JSON body stops the same way.
+    const http = await runPaths({ http429Android: true });
+    expect(http.calls.filter((c) => c.host === "app.wyzecam.com")).toHaveLength(0);
+    expect(http.calls.filter((c) => c.host === "app-core.cloud.wyze.com")).toHaveLength(4);
     await expect(runPaths({ listFails: true })).rejects.toThrow(/device list did not answer/);
   });
 

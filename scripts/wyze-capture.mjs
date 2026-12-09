@@ -448,7 +448,10 @@ export async function httpPost(url, body, headers = {}) {
   });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const parsed = JSON.parse(text);
+    // A failed status rides along unseen: not enumerable, so never redacted or written.
+    if (!res.ok && parsed && typeof parsed === "object") Object.defineProperty(parsed, "_http_status", { value: res.status, enumerable: false });
+    return parsed;
   } catch {
     return { _not_json: true, _http_status: res.status };
   }
@@ -655,8 +658,8 @@ export function streamsRequest(form, device, accessToken, phoneId, nonce) {
 
 /** True when Wyze accepted the request form: it answered the per-camera list (an offline camera included). */
 const streamsAnswered = (r) => Array.isArray(r?.data);
-/** No answer to judge the form by (not JSON, an HTTP error, or Wyze's rate limit): stop, never try the other form. */
-const streamsNoAnswer = (r) => r?._not_json === true || String(r?.code) === "1015";
+/** No answer to judge the form by (not JSON, HTTP 429 or 5xx, or Wyze's rate limit code): stop, never try the other form. */
+const streamsNoAnswer = (r) => r?._not_json === true || r?._http_status === 429 || r?._http_status >= 500 || String(r?.code) === "1015";
 
 /** The two Wyze IoT properties get-streams reports (online, power). Kept as keys; values only when small numbers. Any other `::` key becomes `<key>`. */
 const isIotKey = (k) => k === "iot-device::iot-state" || k === "iot-device::iot-power";
