@@ -187,6 +187,76 @@ signed event call with a list for both models; what it showed is in
 the same shapes, and `shapes.test.ts` also checks its `property_list` ids
 and value forms per model against `properties.json`.
 
+## The paths capture (M6)
+
+`pnpm wyze:capture --paths` asks which stream paths each camera model
+offers, for M6's WebRTC (KVS) path. Same terminal-only start, refusals
+(no TTY, `CI` or `VITEST` set) and single sign-in as above. Then:
+
+1. `get_object_list` once (not written; only its P2P fields are kept).
+2. For one camera of each model (an online one when the model has one, up
+   to 8): `get_device_Info`, then `POST /app/v4/camera/get-streams`, the
+   call the Wyze app and web app make for a camera's WebRTC stream info.
+   The body is `device_list: [{ device_id, device_model, provider:
+   "webrtc", parameters: { use_trickle: true } }]` plus a `nonce`, as
+   wyzeapy (GPL-3.0, read for behaviour only; written fresh) describes it.
+   It is sent first in M5's signed Android form on the app-core host (the
+   same headers as the event call). Only if Wyze refuses that (anything but
+   a `data` list) is it sent again in the web app's form on
+   `app.wyzecam.com`: app id `strv_e7f78e9e7738dc50`, app info
+   `wyze_web_2.3.1` and that app's public signing secret, the same
+   HMAC-MD5 scheme (decided at M5.R). The mars host is not called: no
+   public non-AGPL source describes a request to it, and M6.5 settles its
+   row in [endpoints.md](endpoints.md).
+
+No websocket is opened, no SDP is sent, and nothing on any camera is
+changed. Asking for the stream info may make the camera open its side of a
+signaling channel, which closes again when nobody connects (M5.R, question
+5).
+
+### What it writes
+
+Into `test/fixtures/wyze/paths/` (a folder of its own, so the default
+capture's files and `shapes.test.ts` are untouched). Models are indexed:
+file names and progress lines say `model1`, never the model name.
+
+- `model<n>.get-streams.<android|web>.json`: each answer's shape, as
+  above, plus: `iot-device::iot-state` and `iot-device::iot-power` keys
+  and their small values; a URL as its scheme and, for a Kinesis host,
+  only its suffix (`string:url:wss:kinesisvideo.us-west-2.amazonaws.com`,
+  any other host `other`); an ICE server URL as its scheme and transport
+  (`string:ice:turn:udp`); a number under an expiry key as
+  `integer:epoch_s`, `integer:epoch_ms` or `integer:seconds`. The
+  signaling URL, its query, client ids, ICE usernames and credentials,
+  ARNs, MACs and IPs become their type.
+- `summary.json`: per `model<n>`, the model code, how many cameras of it
+  and how many online, and:
+  - `p2p`: `p2p_type`, `dtls`, `main_device_dtls`, `conn_state` (small
+    numbers), whether `public_ip` is present (never its value), and the
+    firmware cut to three parts (`4.36.11`), so a build number never reads
+    like an IP;
+  - `streams`: the form that answered (`android`, `web` or null), each
+    form tried with its code, online and power, the number of ICE servers
+    and their schemes (`stun`, `turn`, `turns`) with counts, the signaling
+    URL's scheme and host suffix, the names of its `X-Amz-*` query keys,
+    `X-Amz-Expires` in seconds, and minutes until the answer's expiry
+    field.
+
+Each file passes an allowlist before anything is written (`checkStreamsShape`,
+`checkPathsSummary`); otherwise nothing is written. The tests run `--paths`
+against a stub server with planted signaling URLs, AWS query credentials,
+TURN usernames and passwords, client ids, MACs, IPs and names, and find
+none in the files or progress lines.
+
+### Running and reviewing it (maintainer)
+
+Steps in [M0, part C](../m0-proof-of-concept.md#part-c-stream-paths-m6).
+Review as above (`git diff -- test/fixtures/wyze/paths/`; the only literal
+values are model codes, codes, small numbers, firmware to three parts,
+`X-Amz-*` key names and the markers), then commit on `capture/wyze-paths`
+off `origin/milestone/M6`. It lands inside M6.5, which updates the fake
+to match.
+
 ## Unverified
 
 The second-factor calls (the SMS code request, the TOTP `verification_id`)
