@@ -59,6 +59,10 @@ describe("fakeRefusal", () => {
     // The opt-in is for a real account only: it never lets the fake's account through.
     expect(fakeRefusal({ args: ["login", "plain@example.com"], env: { ...env, CAM_UI_REAL_WYZE: "1" } })).not.toBeNull();
     expect(fakeRefusal({ args: ["--user-data-dir", "login", "run", "camera.list"], env })).toBeNull();
+    // `--demo` as another flag's value is not demo mode, and `--` ends the flags.
+    expect(fakeRefusal({ args: ["--out", "--demo", "login", "wyze"], env })).not.toBeNull();
+    expect(fakeRefusal({ args: ["--format", "json", "--", "login"], env })).not.toBeNull();
+    expect(fakeRefusal({ args: ["--", "--demo", "run", "auth.login.start", "--params", FAKE_SIGN_IN], env })).not.toBeNull();
     // Params from a file or a script name the fake too.
     const files: Record<string, string> = { "/x/params.json": FAKE_SIGN_IN, "/x/script.jsonl": `{"id":"auth.login.start","params":${FAKE_SIGN_IN}}\n` };
     const readText = (p: string) => files[p] ?? "";

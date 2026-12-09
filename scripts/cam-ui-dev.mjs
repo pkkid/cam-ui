@@ -107,14 +107,26 @@ export function isFakeOrigin(origin) {
 /** CLI flags that take a value (src/cli/args.ts VALUE_FLAGS). */
 const VALUE_FLAGS = new Set(["--format", "--params", "--user-data-dir", "--out"]);
 
-/** The CLI subcommand: the first argument that is not a flag or a flag's value. */
-export function subcommand(args) {
+/**
+ * The CLI's own reading of its arguments (src/cli/args.ts parseArgs):
+ * whether `--demo` is a flag (not another flag's value) and the subcommand,
+ * the first positional. A value flag takes the next argument, `--` ends the
+ * flags and a lone `-` is a positional.
+ */
+export function cliArgs(args) {
+  let demo = false;
+  const positionals = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (VALUE_FLAGS.has(a)) i++;
-    else if (!a.startsWith("-")) return a;
+    if (a === "--") {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
+    if (a === "-" || !a.startsWith("-")) positionals.push(a);
+    else if (a === "--demo") demo = true;
+    else if (VALUE_FLAGS.has(a)) i++;
   }
-  return null;
+  return { demo, subcommand: positionals[0] ?? null };
 }
 
 /** The fake's accounts (test/fake-wyze/fixtures.ts): reserved example domains and `fake-...` secrets. */
@@ -132,10 +144,11 @@ export function fakeRefusal({ args, env, readText = (path) => readFileSync(path,
   // Never echo the rejected value: it may hold a user, password or token.
   if (origin && !isFakeOrigin(origin)) return "CAM_UI_FAKE_ORIGIN is set but is not the fake's loopback origin (http://127.0.0.1:<port>); refusing to run.";
   if (origin) return null;
-  if (args.includes("--demo") || env.CAM_UI_DEMO === "1") return null;
+  const cli = cliArgs(args);
+  if (cli.demo || env.CAM_UI_DEMO === "1") return null;
   // `login` asks for the account on the terminal, where no scan can see it is the fake's.
   // A person signing in to their real account says so with CAM_UI_REAL_WYZE=1 (never an agent).
-  if (subcommand(args) === "login" && env.CAM_UI_REAL_WYZE !== "1") {
+  if (cli.subcommand === "login" && env.CAM_UI_REAL_WYZE !== "1") {
     return "The dev launcher runs `login` only against the fake: `node scripts/cam-ui-dev.mjs --fake node scripts/cam-ui-dev.mjs login wyze`. To sign in to your real Wyze account, set CAM_UI_REAL_WYZE=1.";
   }
   const texts = [];
