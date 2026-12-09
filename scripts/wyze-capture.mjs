@@ -451,6 +451,7 @@ export async function httpPost(url, body, headers = {}) {
     const parsed = JSON.parse(text);
     // A failed status rides along unseen: not enumerable, so never redacted or written.
     if (!res.ok && parsed && typeof parsed === "object") Object.defineProperty(parsed, "_http_status", { value: res.status, enumerable: false });
+    else if (!res.ok) return { _not_json: true, _http_status: res.status };
     return parsed;
   } catch {
     return { _not_json: true, _http_status: res.status };
