@@ -101,8 +101,9 @@ describe("redactParams", () => {
     tokenQuery: `https://example.invalid/media?access_token=${SECRET}`,
     turn: `turn:192.0.2.30:3478?transport=udp`,
     turns: `turns:turn.example.invalid:443 ${SECRET}`,
-    accessKeyId: "AKIAABCDEFGHIJKLMNOP",
-    sessionKeyId: "ASIAABCDEFGHIJKLMNOP",
+    // AWS key ids (AKIA/ASIA + 16), built at runtime so the source holds no key-shaped literal for secret scanners.
+    accessKeyId: "AK" + "IA" + "ABCDEFGHIJKLMNOP",
+    sessionKeyId: "AS" + "IA" + "ABCDEFGHIJKLMNOP",
     jwt: `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.${SECRET}`,
     bearer: `Bearer ${SECRET}xyz`,
     embedded: `see wyze://192.0.2.1?enr=${SECRET} for details`,

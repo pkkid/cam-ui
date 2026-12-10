@@ -214,7 +214,9 @@ describe("unseen and marking seen", () => {
 
 describe("the hero", () => {
   it("counts today and the last 14 days, names the busiest camera, and charts each type per hour", () => {
-    const events = [ev("3", NOW - 60_000, { type: "person", camera: "cam-b", name: "Front door" }), ev("2", NOW - 2 * HOUR), ev("1", NOW - 2 * HOUR - 60_000), ev("0", F.startOfDay(NOW, 20))];
+    // Placed from the start of NOW's hour bucket, so the counts hold at any minute (NOW - 1 min splits at xx:00).
+    const hourStart = Math.floor(NOW / HOUR) * HOUR;
+    const events = [ev("3", hourStart, { type: "person", camera: "cam-b", name: "Front door" }), ev("2", hourStart - 2 * HOUR + 60_000), ev("1", hourStart - 2 * HOUR), ev("0", F.startOfDay(NOW, 20))];
     const s = H.heroSummary(events, NOW);
     const sameDay = events.filter((e) => Date.parse(e.at) >= F.startOfDay(NOW)).length;
     expect(s.today).toBe(sameDay);
