@@ -69,12 +69,13 @@ overrides it. Other brands may define their own paths or none.
 change. `stream.quality.set` also calls the running server's quality
 endpoint, so the change shows without a restart.
 
-| Path | Models (from public compatibility reports, to be confirmed) | Needs the internet while streaming |
+| Path | Models, and what shows it | Needs the internet while streaming |
 | --- | --- | --- |
-| TUTK, LAN direct | Cam v3, v3 Pro, Pan v2, Pan v3, Pan Pro, Outdoor v2, Floodlight v2, Doorbell v2, v4 on older firmware | No |
-| TUTK, relay | Same models when not reachable on the LAN | Yes |
-| WebRTC (Wyze KVS signaling) | Video Doorbell Pro, Doorbell Duo, Cam OG, OG Telephoto, v4 on firmware that blocks TUTK | Yes, for signaling; media usually direct |
-| Not supported | Battery Cam Pro, Floodlight Pro | |
+| TUTK, LAN direct | Preferred for every played model in `models.ts`: Cam v2, v3, v3 Pro, v4, Pan, Pan v2, Pan v3, Pan Pro, Outdoor v2, Floodlight v2, Video Doorbell, Doorbell v2. Cam v3 (`WYZE_CAKP2JFUS`) and v4 (`HL_CAM4`) by the capture (2026-12-05: `p2p_id`, `enr`, `ip`, `dtls`); the rest by public compatibility reports (go2rtc v1.10.0's table for most), to be confirmed | No |
+| TUTK, relay | Same models when not reachable on the LAN; not built (see below) | Yes |
+| WebRTC (Wyze KVS signaling) | Offered (a pin, or the fallback) for Cam v3 and v4 only: the paths capture (2026-12-10, `test/fixtures/wyze/paths/summary.json`) shows both answering `get-streams` with a Kinesis signaling URL and ICE servers. Both keep TUTK preferred. No model prefers WebRTC: that needs the capture or a named public report showing it KVS only | Yes, for signaling; media usually direct |
+| Not supported (Gwell) | Pan v4, Cam OG, OG Telephoto: Gwell by go2rtc v1.10.0's compatibility table. Nothing shows them on KVS | |
+| Not supported (unknown) | Video Doorbell Pro, Doorbell Duo, Battery Cam Pro, Floodlight Pro, Cam Outdoor, Cam v1: listed in `models.ts` with no path; go2rtc's table lists the newer ones as unknown, and no capture covers them | |
 
 **Checked against go2rtc v1.10.0:** its Wyze source is LAN TUTK only, with
 no relay and no Wyze KVS signaling, and Gwell models (Pan v4, Cam OG, OG

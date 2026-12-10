@@ -257,6 +257,24 @@ values are model codes, codes, small numbers, firmware to three parts,
 off `origin/milestone/M6`. It lands inside M6.5, which updates the fake
 to match.
 
+### What it proved (M6.5)
+
+The run of 2026-12-10 is committed (#175), and the Wyze backend now calls
+`get-streams` for a camera's `kvs:` source (M6.5). It showed:
+
+- The signed Android form on the app-core host answered (`code` `1`, a
+  `data` list) for both captured models, so the web form was not needed
+  and the mars host is not needed either.
+- The signaling URL is a presigned `wss:` URL on
+  `kinesisvideo.us-west-2.amazonaws.com`; the client id rides in its
+  `X-Amz-ClientId` query key, not a field of its own.
+- The answer has no expiry field; the URL's lifetime comes from
+  `X-Amz-Date` plus `X-Amz-Expires` (1800 seconds in the capture).
+- Five ICE servers per camera: three STUN, two TURN.
+
+Still uncaptured, as `MANUAL:` checks: what `get-streams` answers for an
+offline camera, and how long the TURN credentials last.
+
 ## Unverified
 
 The second-factor calls (the SMS code request, the TOTP `verification_id`)
