@@ -32,6 +32,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	listen := fs.String("listen", "127.0.0.1:0", "loopback address to listen on")
 	parentPID := fs.Int("parent-pid", 0, "exit when this process exits")
 	demoDir := fs.String("clips", "", "folder of demo clips (default: found next to the binary)")
+	devSignaling := fs.Bool("dev-loopback-signaling", false, "allow kvs signaling to a loopback address (the fake KVS peer)")
 	if err := fs.Parse(args); err != nil {
 		log.Error("args", Entry{Code: "bad_args", Msg: "invalid arguments"}) // never echo values
 		return 2
@@ -46,6 +47,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
+	kvsDevLoopback.Store(*devSignaling)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
