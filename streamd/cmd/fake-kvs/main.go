@@ -4,7 +4,7 @@
 // dev helper, never shipped: `pnpm streamd` builds only streamd's main
 // package.
 //
-//	fake-kvs --clips <dir> [--clip front-door] [--listen 127.0.0.1:0] [--mode play|silent|refuse]
+//	fake-kvs --clips <dir> [--clip front-door] [--listen 127.0.0.1:0] [--mode play|silent]
 //
 // It listens on a loopback address only and prints one JSON line,
 // {"event":"ready","origin":"ws://127.0.0.1:<port>"}; the fake Wyze's
@@ -15,9 +15,9 @@
 // camera does after signaling closes.
 //
 // A dial must carry the pre-signed URL's X-Amz-ClientId and
-// X-Amz-Signature (as KVS checks its URL); otherwise 403. Modes, to break
-// signaling on purpose: `silent` upgrades the websocket and never answers
-// (streamd's dial times out), `refuse` answers 403 to every dial.
+// X-Amz-Signature (as KVS checks its URL); otherwise 403. `--mode silent`
+// breaks signaling on purpose: it upgrades the websocket and never answers
+// (streamd's dial times out).
 //
 // It exits when stdin closes (the parent went away) or on a signal. Logs go
 // to stderr, one JSON line per dial, never the URL or a candidate.
@@ -67,11 +67,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	listen := fs.String("listen", "127.0.0.1:0", "loopback address to listen on")
 	clips := fs.String("clips", "", "the demo clips folder (test/fixtures/demo)")
 	clip := fs.String("clip", "front-door", "the clip to play")
-	mode := fs.String("mode", "play", "play, silent (never answers) or refuse (403)")
+	mode := fs.String("mode", "play", "play, or silent (never answers)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *mode != "play" && *mode != "silent" && *mode != "refuse" {
+	if *mode != "play" && *mode != "silent" {
 		return fmt.Errorf("unknown --mode %q", *mode)
 	}
 	frames, err := loadClip(*clips, *clip)
@@ -179,7 +179,7 @@ func cameraAPI() (*pion.API, error) {
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if s.mode == "refuse" || q.Get("X-Amz-ClientId") == "" || q.Get("X-Amz-Signature") == "" {
+	if q.Get("X-Amz-ClientId") == "" || q.Get("X-Amz-Signature") == "" {
 		s.logf("refused")
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return

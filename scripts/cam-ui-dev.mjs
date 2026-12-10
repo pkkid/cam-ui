@@ -45,7 +45,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -188,29 +188,37 @@ export function fakePlan({ origin, env, tmp }) {
 
 /**
  * Builds and starts the fake KVS peer; resolves with its loopback `ws://`
- * origin and process, or null without Go or when it does not start. It
- * exits when its stdin closes (this launcher went away).
+ * origin and a `stop` that ends it and removes its build, or null without
+ * Go or when it does not start. It also exits when its stdin closes (this
+ * launcher went away). Built into a private temp folder per launch.
  */
 function startFakeKvs(root, tmp) {
-  const bin = join(tmp, "cam-ui-dev-fake-kvs", process.platform === "win32" ? "fake-kvs.exe" : "fake-kvs");
+  const dir = mkdtempSync(join(tmp, "cam-ui-dev-fake-kvs-"));
+  const clean = () => rmSync(dir, { recursive: true, force: true });
+  const bin = join(dir, process.platform === "win32" ? "fake-kvs.exe" : "fake-kvs");
   const built = spawnSync("go", ["build", "-o", bin, "./cmd/fake-kvs"], { cwd: join(root, "streamd"), stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, CGO_ENABLED: "0" } });
   if (built.error || built.status !== 0) {
+    clean();
     process.stderr.write("dev:fake: no fake KVS peer (needs Go), so cameras on the WebRTC path will not play\n");
     return Promise.resolve(null);
   }
   return new Promise((done) => {
     const kvs = spawn(bin, ["--clips", join(root, "test", "fixtures", "demo")], { stdio: ["pipe", "pipe", "inherit"] });
+    const stop = () => {
+      kvs.kill();
+      clean();
+    };
     let buffer = "";
-    kvs.on("error", () => done(null));
-    kvs.on("exit", () => done(null));
+    kvs.on("error", () => (clean(), done(null)));
+    kvs.on("exit", () => (clean(), done(null)));
     kvs.stdout.on("data", (chunk) => {
       buffer += String(chunk);
       if (!buffer.includes("\n")) return;
       try {
         const ready = JSON.parse(buffer.split("\n")[0]);
-        if (ready.event === "ready" && /^ws:\/\/127\.0\.0\.1:\d+$/.test(ready.origin)) return done({ origin: ready.origin, kvs });
+        if (ready.event === "ready" && /^ws:\/\/127\.0\.0\.1:\d+$/.test(ready.origin)) return done({ origin: ready.origin, stop });
       } catch {}
-      kvs.kill();
+      stop();
       done(null);
     });
   });
@@ -227,7 +235,7 @@ async function startFake(root) {
     const fake = {
       kill: () => {
         proc.kill();
-        peer?.kvs.kill();
+        peer?.stop();
       },
     };
     let buffer = "";
@@ -245,7 +253,7 @@ async function startFake(root) {
     };
     proc.stdout.on("data", onData);
     proc.on("error", (err) => (fake.kill(), reject(err)));
-    proc.on("exit", (code) => (peer?.kvs.kill(), reject(new Error(`the fake Wyze exited (${code})`))));
+    proc.on("exit", (code) => (peer?.stop(), reject(new Error(`the fake Wyze exited (${code})`))));
   });
 }
 

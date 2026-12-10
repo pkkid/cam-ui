@@ -998,24 +998,44 @@ const brief = (s) => (s ? { state: s.state, path: s.path, reason: s.reason ?? nu
 const moved = (s) => !!s && (s.path !== "tutk" || s.reason === "fallback");
 
 /**
- * Waits for a TUTK failure other than `after` (a new `lastError.at`), then for
- * the engine to finish with it: the stale-IP hint on that failure (its refresh
- * ran, and a fallback runs right after it), or a move. Resolves with the
- * failure's `at` and whether the camera moved; `at` is null when none came.
+ * Watches one camera's status for the whole check, every 150 ms and while a
+ * Retry is in flight too, so no failure goes unseen: the engine counts every
+ * TUTK failure, also those of redials the run did not ask for (a tile's
+ * quality switch). `seen` lists each distinct `lastError.at` seen on TUTK
+ * before a move; `movedAt` is how many there were when a move first showed.
  */
-async function nextFailure(session, id, after, ms = WYZE_WAIT_MS) {
+function watchFailures(session, id) {
+  const w = { seen: [], last: null, movedAt: null, stopped: false };
+  w.done = (async () => {
+    while (!w.stopped) {
+      const s = await streamOf(session, id).catch(() => null);
+      if (s) {
+        w.last = s;
+        const at = s.lastError?.at;
+        if (moved(s)) w.movedAt ??= w.seen.length;
+        else if (at && !w.seen.includes(at)) w.seen.push(at);
+      }
+      await sleep(150);
+    }
+  })();
+  w.stop = () => ((w.stopped = true), w.done);
+  return w;
+}
+
+/**
+ * Waits until the watcher has seen more than `count` failures and the engine
+ * has finished with the newest (the stale-IP hint on it: its refresh ran,
+ * and a fallback runs right after it), or a move. False after `ms`.
+ */
+async function nextFailure(w, count, ms = WYZE_WAIT_MS) {
   const deadline = Date.now() + ms;
-  let at = null;
-  let s = null;
   while (Date.now() < deadline) {
-    s = await streamOf(session, id);
-    const e = s?.lastError;
-    if (at === null && e?.at && e.at !== after && s.path === "tutk") at = e.at;
-    if (moved(s)) return { at, moved: true, s };
-    if (at !== null && e?.at === at && e.cause === "stale_ip") return { at, moved: false, s };
-    await sleep(150);
+    if (w.movedAt !== null) return true;
+    const at = w.seen.at(-1);
+    if (w.seen.length > count && w.last?.lastError?.at === at && w.last.lastError.cause === "stale_ip") return true;
+    await sleep(100);
   }
-  return { at, moved: false, s, timedOut: true };
+  return false;
 }
 
 /** Retry, as the tile's button sends it. */
@@ -1043,72 +1063,66 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
   if (!fake.unreachable) return ["the fake Wyze has no unreachable camera"];
 
   // The first dial after sign-in fails: the camera answers discovery and nothing after.
-  const first = await nextFailure(session, cam.id, null);
-  out.first = { failed: first.at !== null, ...brief(first.s) };
-  log(`${PATHS_CAMERA} first dial: ${JSON.stringify(out.first)}; discovery packets answered: ${fake.discoveries}`);
-  if (first.at === null) return [`pinned: ${PATHS_CAMERA} never failed on TUTK (${JSON.stringify(brief(first.s))})`];
-
-  // Pinned to TUTK: never moves, however often it fails. Pinning resets the count, so these are its own.
-  const pin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "tutk" }, WYZE_WAIT_MS + 15_000);
-  if (!pin.ok) return [`pinned: stream.path.set answered ${pin.error.code}: ${pin.error.message}`];
-  let last = first.at;
-  const pinned = (out.pinned = { failures: 0 });
+  const w = watchFailures(session, cam.id);
   try {
-    for (let i = 0; i < FALLBACK_AFTER; i++) {
-      await retry(session, cam.id);
-      const f = await nextFailure(session, cam.id, last);
-      if (f.moved) throw new Error(`moved after ${pinned.failures} failure(s): ${JSON.stringify(brief(f.s))}`);
-      if (f.at === null) throw new Error(`no failure after Retry ${i + 1}: ${JSON.stringify(brief(f.s))}`);
-      last = f.at;
-      pinned.failures++;
-      if (f.s.reason !== "override") throw new Error(`reason ${JSON.stringify(f.s.reason)} while pinned, wanted "override"`);
-    }
-    await sleep(SETTLE_MS * 2);
-    const s = await streamOf(session, cam.id);
-    Object.assign(pinned, brief(s));
-    if (moved(s)) throw new Error(`moved after ${pinned.failures} failures: ${JSON.stringify(brief(s))}`);
-  } catch (err) {
-    problems.push(`pinned: ${err instanceof Error ? err.message : err}`);
-  }
-  log(`pinned to TUTK: ${JSON.stringify(pinned)}`);
+    const failed = await nextFailure(w, 0);
+    out.first = { failed: failed && w.seen.length > 0, ...brief(w.last) };
+    log(`${PATHS_CAMERA} first dial: ${JSON.stringify(out.first)}; discovery packets answered: ${fake.discoveries}`);
+    if (!out.first.failed) return [`pinned: ${PATHS_CAMERA} never failed on TUTK (${JSON.stringify(brief(w.last))})`];
 
-  // Not pinned: stays on TUTK through FALLBACK_AFTER - 1 failures and moves on the next.
-  const unpin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "auto" }, WYZE_WAIT_MS + 15_000);
-  if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
-  const fb = (out.fallback = { failures: 0, movedAfter: null });
-  try {
-    while (fb.failures < FALLBACK_AFTER + 2 && fb.movedAfter === null) {
-      await retry(session, cam.id);
-      const f = await nextFailure(session, cam.id, last);
-      if (f.at !== null) {
-        last = f.at;
-        fb.failures++;
+    // Pinned to TUTK: never moves, however often it fails. Pinning resets the count, so these are its own.
+    const pin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "tutk" }, WYZE_WAIT_MS + 15_000);
+    if (!pin.ok) return [`pinned: stream.path.set answered ${pin.error.code}: ${pin.error.message}`];
+    const pinMark = w.seen.length;
+    const pinned = (out.pinned = { failures: 0 });
+    try {
+      while (w.seen.length - pinMark < FALLBACK_AFTER) {
+        const count = w.seen.length;
+        await retry(session, cam.id);
+        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        pinned.failures = w.seen.length - pinMark;
+        if (w.movedAt !== null) throw new Error(`moved after ${pinned.failures} failure(s): ${JSON.stringify(brief(w.last))}`);
+        if (w.last.reason !== "override") throw new Error(`reason ${JSON.stringify(w.last.reason)} while pinned, wanted "override"`);
       }
-      if (f.moved) {
-        fb.movedAfter = fb.failures;
-        break;
-      }
-      if (f.at === null) throw new Error(`no failure after Retry ${fb.failures + 1}: ${JSON.stringify(brief(f.s))}`);
-      if (f.s.reason !== "model") throw new Error(`reason ${JSON.stringify(f.s.reason)} on TUTK by the model's choice, wanted "model"`);
-      // The engine has finished with this failure; a fallback would show now.
-      const until = Date.now() + (fb.failures >= FALLBACK_AFTER ? WYZE_WAIT_MS : SETTLE_MS);
-      let s = f.s;
-      while (Date.now() < until && !moved(s)) {
-        await sleep(150);
-        s = await streamOf(session, cam.id);
-      }
-      if (moved(s)) fb.movedAfter = fb.failures;
+      await sleep(SETTLE_MS * 2);
+      pinned.failures = w.seen.length - pinMark;
+      Object.assign(pinned, brief(w.last));
+      if (w.movedAt !== null) throw new Error(`moved after ${pinned.failures} failures: ${JSON.stringify(brief(w.last))}`);
+    } catch (err) {
+      problems.push(`pinned: ${err instanceof Error ? err.message : err}`);
     }
-    const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
-    Object.assign(fb, brief(s));
-    if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
-    if (fb.movedAfter !== FALLBACK_AFTER) throw new Error(`moved to ${s?.path} after ${fb.movedAfter} failure(s), wanted ${FALLBACK_AFTER}`);
-    if (s?.path !== "webrtc" || s.reason !== "fallback") throw new Error(`after the move: path ${s?.path}, reason ${JSON.stringify(s?.reason)}, wanted webrtc and "fallback"`);
-  } catch (err) {
-    problems.push(`fallback: ${err instanceof Error ? err.message : err}`);
+    log(`pinned to TUTK: ${JSON.stringify(pinned)}`);
+
+    // Not pinned: stays on TUTK through FALLBACK_AFTER - 1 failures and moves on the next.
+    const unpin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "auto" }, WYZE_WAIT_MS + 15_000);
+    if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
+    const mark = w.seen.length;
+    const fb = (out.fallback = { failures: 0, movedAfter: null });
+    try {
+      while (w.movedAt === null && w.seen.length - mark < FALLBACK_AFTER + 2) {
+        const count = w.seen.length;
+        await retry(session, cam.id);
+        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        if (w.movedAt === null && w.last.reason !== "model") throw new Error(`reason ${JSON.stringify(w.last.reason)} on TUTK by the model's choice, wanted "model"`);
+        // The engine has finished with this failure; a fallback would show now.
+        const until = Date.now() + (w.seen.length - mark >= FALLBACK_AFTER ? WYZE_WAIT_MS : SETTLE_MS);
+        while (Date.now() < until && w.movedAt === null) await sleep(100);
+      }
+      fb.failures = w.seen.length - mark;
+      if (w.movedAt !== null) fb.movedAfter = w.movedAt - mark;
+      const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
+      Object.assign(fb, brief(s));
+      if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
+      if (fb.movedAfter !== FALLBACK_AFTER) throw new Error(`moved to ${s?.path} after ${fb.movedAfter} failure(s), wanted ${FALLBACK_AFTER}`);
+      if (s?.path !== "webrtc" || s.reason !== "fallback") throw new Error(`after the move: path ${s?.path}, reason ${JSON.stringify(s?.reason)}, wanted webrtc and "fallback"`);
+    } catch (err) {
+      problems.push(`fallback: ${err instanceof Error ? err.message : err}`);
+    }
+    log(`fallback: ${JSON.stringify(fb)}; discovery packets answered: ${fake.discoveries}`);
+    if (fb.path !== "webrtc") return problems;
+  } finally {
+    await w.stop();
   }
-  log(`fallback: ${JSON.stringify(fb)}`);
-  if (fb.path !== "webrtc") return problems;
 
   // Plays from the fake KVS peer: the wall's tile decodes frames, route lan.
   const play = (out.play = {});
@@ -1130,8 +1144,10 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
   // The window says so: the tile badge, and the Camera view's Details (path and why).
   const shown = (out.shown = {});
   try {
-    // The badge shows on hover; its text is in the tile all the same.
-    shown.badge = await waitFor(session, `[...(document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')?.querySelectorAll("*") ?? [])].map((e) => e.textContent.trim()).find((t) => /^(HD|SD) · [A-Za-z]+$/.test(t)) ?? null`, `${PATHS_CAMERA}'s tile shows no stream badge`, 10_000);
+    // The badge shows while the pointer is over the tile: hover it, as a person does, and read what is visible.
+    await hoverTile(session, cam.id);
+    shown.badge = await waitFor(session, visibleBadge(cam.id), `${PATHS_CAMERA}'s tile shows no stream badge on hover`, 10_000);
+    await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
     await evaluate(session, `location.hash = ${JSON.stringify(`#/camera/${encodeURIComponent(cam.id)}`)}`);
     const ROWS = `(() => { const dl = document.querySelector("[data-camera-details] dl"); if (!dl) return null; const r = {}; for (const dt of dl.querySelectorAll("dt")) r[dt.textContent] = dt.nextElementSibling?.textContent ?? ""; return r; })()`;
     // Until the view has the live status (path and route), or 15 s; then whatever it says.
@@ -1156,6 +1172,22 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
   }
   return problems;
 }
+
+/** Moves the pointer to the centre of the camera's wall tile. */
+async function hoverTile(session, id) {
+  const box = await waitFor(session, `(() => { const r = document.querySelector('[data-camera=${JSON.stringify(id)}][role="button"]')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`, "no tile to hover");
+  await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+}
+
+/** The tile's stream badge text ("HD · Cloud") when it is on screen (every box up to the tile fully opaque), else null. */
+const visibleBadge = (id) => `(() => {
+  const tile = document.querySelector('[data-camera=${JSON.stringify(id)}][role="button"]');
+  const el = [...(tile?.querySelectorAll("*") ?? [])].reverse().find((e) => /^(HD|SD) · [A-Za-z]+$/.test(e.textContent.trim()));
+  if (!el) return null;
+  let opacity = 1;
+  for (let e = el; e && e !== tile.parentElement; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+  return opacity > 0.99 && el.getBoundingClientRect().width > 0 ? el.textContent.trim() : null;
+})()`;
 
 /** Polls one camera's status until `test` passes; resolves with the last status. */
 async function waitStatus(session, id, test, ms) {
@@ -1196,9 +1228,9 @@ async function pathShots(session, id, dir) {
     files.push(await shootElement(session, "[data-camera-details]", join(dir, `paths-details-${theme}.png`)));
     await evaluate(session, `location.hash = "#/"`);
     await waitFor(session, `document.querySelector(${JSON.stringify(tile)})?.getAttribute("data-rtc") === "live" && ${framesOf(id)} > 0`, "the tile did not play", 45_000);
-    const box = await evaluate(session, `(() => { const r = document.querySelector(${JSON.stringify(tile)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
-    await sleep(600);
+    await hoverTile(session, id);
+    await waitFor(session, visibleBadge(id), "the badge did not show on hover");
+    await sleep(300);
     files.push(await shootElement(session, tile, join(dir, `paths-tile-${theme}.png`), 8));
     await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   }
@@ -1294,8 +1326,8 @@ async function main() {
   }
   const streamdLog = join(scratch, "streamd.log");
   const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
-  // --shots hovers a tile: headless ozone reports no mouse unless told (as scripts/ui-shot.mjs).
-  const hover = opts.shots && process.platform === "linux" ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : [];
+  // --paths hovers a tile: headless ozone reports no mouse unless told (as scripts/ui-shot.mjs).
+  const hover = opts.paths && process.platform === "linux" ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : [];
   const app = launch(appRoot, userData, { ...childEnv(userData, xdg, fake?.origin), ...(timeZone ? { TZ: timeZone } : {}) }, !opts.fake, hover);
   const result = { ok: false, mode: opts.fake ? "fake" : "demo", frames: 0, streamd: [], streamdExited: null };
   const problems = [];

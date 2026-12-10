@@ -198,13 +198,6 @@ func TestRefusesUnsignedURLs(t *testing.T) {
 	}
 }
 
-func TestRefuseMode(t *testing.T) {
-	h := startHelper(t, "--mode", "refuse")
-	if got := status(t, h.origin+"/kvs/"+signedQuery); got != http.StatusForbidden {
-		t.Fatalf("status %d, want 403", got)
-	}
-}
-
 func TestSilentModeNeverAnswers(t *testing.T) {
 	h := startHelper(t, "--mode", "silent")
 	ws, _, err := websocket.DefaultDialer.Dial(h.origin+"/kvs/"+signedQuery, nil)

@@ -220,8 +220,7 @@ both on `127.0.0.1` and random ports:
   takes a dial only with the URL's `X-Amz-ClientId` and `X-Amz-Signature`,
   and a Pion peer behind it that answers the offer, trickles loopback
   candidates and plays the demo Front door clip at 15 fps. Its
-  `--mode silent` takes the websocket and never answers; `--mode refuse`
-  answers 403.
+  `--mode silent` takes the websocket and never answers.
 - **An unreachable camera.** `startFakeWyze({ signalingOrigin, unreachable:
   true })` points `get-streams` at the fake KVS peer and gives Kitchen (a
   Cam v3, `UNREACHABLE_MAC`) the IP `127.0.0.1:<port>` of a UDP socket that
@@ -249,7 +248,8 @@ the run:
    WebRTC with `reason: "fallback"`;
 4. checks Kitchen's wall tile decodes frames from the fake KVS peer and
    `stream.status` says `live`, path `webrtc`, route `lan`;
-5. checks the tile badge says `HD · Cloud` and the Camera view's Details
+5. hovers the tile and checks the badge shows `HD · Cloud` (on screen,
+   not just in the page), and that the Camera view's Details
    say Stream path "Wyze cloud, LAN" and why ("Switched to Wyze cloud
    after 5 failed LAN tries...").
 
