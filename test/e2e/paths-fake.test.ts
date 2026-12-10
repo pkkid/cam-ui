@@ -75,7 +75,7 @@ describe.skipIf(!enabled || process.platform !== "linux")("stream paths end to e
     // Pinned: five failures and still on TUTK.
     expect(p?.pinned).toMatchObject({ failures: 5, path: "tutk", reason: "override" });
     // Not pinned: moved on exactly the fifth failure, with the reason.
-    expect(p?.fallback).toMatchObject({ failures: 5, movedAfter: 5, path: "webrtc", reason: "fallback" });
+    expect(p?.fallback).toMatchObject({ movedAfter: 5, path: "webrtc", reason: "fallback" });
     // Played from the fake KVS peer.
     expect(p?.play).toMatchObject({ state: "live", path: "webrtc", reason: "fallback", route: "lan" });
     expect(p?.play?.frames).toBeGreaterThanOrEqual(10);

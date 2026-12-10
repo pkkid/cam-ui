@@ -194,7 +194,12 @@ export function fakePlan({ origin, env, tmp }) {
  */
 function startFakeKvs(root, tmp) {
   const dir = mkdtempSync(join(tmp, "cam-ui-dev-fake-kvs-"));
-  const clean = () => rmSync(dir, { recursive: true, force: true });
+  // Best effort: on Windows the binary can stay locked for a moment after the kill; a temp folder may be left then.
+  const clean = () => {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {}
+  };
   const bin = join(dir, process.platform === "win32" ? "fake-kvs.exe" : "fake-kvs");
   const built = spawnSync("go", ["build", "-o", bin, "./cmd/fake-kvs"], { cwd: join(root, "streamd"), stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, CGO_ENABLED: "0" } });
   if (built.error || built.status !== 0) {

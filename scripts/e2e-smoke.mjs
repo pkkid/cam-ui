@@ -1098,9 +1098,14 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
     const mark = w.seen.length;
     const fb = (out.fallback = { failures: 0, movedAfter: null });
+    // Each Retry here follows a settled failure and ends in exactly one failure of its own, so the
+    // engine has seen at least as many failures as Retries sent: that counts one the watcher missed
+    // (the engine may move between two samples), and `seen` counts redials the run did not ask for.
+    let retries = 0;
     try {
       while (w.movedAt === null && w.seen.length - mark < FALLBACK_AFTER + 2) {
         const count = w.seen.length;
+        retries++;
         await retry(session, cam.id);
         if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
         if (w.movedAt === null && w.last.reason !== "model") throw new Error(`reason ${JSON.stringify(w.last.reason)} on TUTK by the model's choice, wanted "model"`);
@@ -1109,7 +1114,8 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
         while (Date.now() < until && w.movedAt === null) await sleep(100);
       }
       fb.failures = w.seen.length - mark;
-      if (w.movedAt !== null) fb.movedAfter = w.movedAt - mark;
+      if (w.movedAt !== null) fb.movedAfter = Math.max(w.movedAt - mark, retries);
+      fb.retries = retries;
       const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
       Object.assign(fb, brief(s));
       if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
