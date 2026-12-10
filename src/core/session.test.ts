@@ -672,6 +672,61 @@ describe("fallback and signaling refresh", () => {
     expect(s.calls.filter((c) => c.startsWith("restart"))).toEqual([]);
   });
 
+  it("a failed Retry refresh keeps the fallback and its source", async () => {
+    const { b, live, fail, sent } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    const first = sent()?.source;
+    (b.backend as { streamSource: unknown }).streamSource = async () => Promise.reject(new Error("network"));
+    await live.restart("wyze:A");
+    expect(sent()).toMatchObject({ path: "webrtc", source: first });
+    expect((await live.status("wyze:A"))[0]?.reason).toBe("fallback");
+  });
+
+  it("an unrelated rebuild keeps an aging fallback source, so a healthy session is not redialed", async () => {
+    const { b, live, fail, sent, tick } = setup({ ttl: 60_000 });
+    for (let i = 0; i < 5; i++) await fail();
+    const first = sent()?.source;
+    tick(10 * 60_000);
+    await live.resync();
+    expect(sent()?.source).toBe(first);
+    expect(b.asked).toHaveLength(1);
+  });
+
+  it("a signaling refresh is used even when it expires no later than the brand's own source", async () => {
+    const until = Date.parse("2026-12-09T13:00:00Z");
+    const { b, live, fail, sent } = setup({ sources: [kvs("wyze:A", 0, until)], ttl: 0 });
+    await live.status();
+    await fail("auth");
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.source).toMatch(/viewer-1/);
+  });
+
+  it("only counts failures on tutk", async () => {
+    const { b, fail, sent } = setup({ sources: [{ ...src("wyze:A", "192.0.2.10"), path: "rtsp" }] });
+    for (let i = 0; i < 6; i++) await fail();
+    expect(sent()?.path).toBe("rtsp");
+    expect(b.asked).toEqual([]);
+  });
+
+  it("does not move a camera that went live while the brand was read for the fifth failure", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 4; i++) await fail();
+    const cameras = b.backend.cameras.bind(b.backend);
+    // The fifth timeout reads the cameras twice: the stale-IP refresh, then the fallback's check of the offered paths.
+    let calls = 0;
+    b.backend.cameras = async () => {
+      const out = await cameras();
+      if (++calls === 2) {
+        s.errors.clear();
+        await live.status();
+      }
+      return out;
+    };
+    await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+  });
+
   it("an expired kvs: source gets exactly one fresh source, however often status is read", async () => {
     const { b, s, live, fail, sent } = setup();
     for (let i = 0; i < 5; i++) await fail();

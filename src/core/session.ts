@@ -64,8 +64,9 @@ export const REIMPORT_MS = 60 * 60 * 1000;
 export const DHCP_HINT = "The camera did not answer at the address its brand reports. Give it a DHCP reservation in your router so its address stays the same.";
 /** Consecutive TUTK failures (`timeout`, `auth`) after which a camera that offers WebRTC moves to it. */
 export const FALLBACK_AFTER = 5;
-/** The path a camera falls back to. */
+/** The path a camera falls back to, and the only path it falls back from. */
 export const FALLBACK_PATH: StreamPath = "webrtc";
+export const FALLBACK_FROM: StreamPath = "tutk";
 /** A `kvs:` source this close to its expiry is refreshed before a viewer's arrival dials it. */
 export const NEAR_EXPIRY_MS = 60_000;
 /** The commands after which the camera list is built again. */
@@ -162,6 +163,8 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   const extra = new Map<CameraId, StreamSource>();
   /** `streamSource` calls in flight, one per camera. */
   const asking = new Map<CameraId, Promise<StreamSource | null>>();
+  /** Signaling refreshes in flight, one per camera (the brand read and the resend). */
+  const refreshing = new Map<CameraId, Promise<void>>();
 
   /** One `streamSource` call per camera at a time; callers that arrive meanwhile share it. Null without the method. */
   const askSource = (backend: Backend, camera: CameraId, path: StreamPath): Promise<StreamSource | null> => {
@@ -174,19 +177,14 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   };
 
   /**
-   * The source to send for one camera on `want`: the brand's own when it is on that path and not older than one read
-   * with `streamSource`; else the one read (asked now when missing or expired). Undefined when there is none.
+   * The source to send for one camera on `want`: the one installed by `streamSource` for that path (kept across
+   * rebuilds whatever its age: only a signaling failure, a dial near expiry or Retry replaces it, so a healthy session
+   * is never redialed), else the brand's own when it is on that path, else one asked for now. Undefined when none.
    */
   const pick = async (backend: Backend, s: StreamSource, want: StreamPath | null): Promise<StreamSource | undefined> => {
     const got = extra.get(s.camera);
-    const usable = got && got.path === want && (kvsExpiry(got.url) ?? Infinity) > now() ? got : undefined;
-    if (want === null || want === s.path) {
-      if (!usable) return s;
-      // Both on the path: the one that lasts longer (a brand's cache may have caught up).
-      return (kvsExpiry(s.url) ?? Infinity) >= (kvsExpiry(usable.url) ?? Infinity) ? s : usable;
-    }
-    if (usable) return usable;
-    if (!backend.streamSource) return undefined;
+    if (got && got.path === want) return got;
+    if (want === null || want === s.path) return s;
     try {
       const fresh = await askSource(backend, s.camera, want);
       if (!fresh || fresh.camera !== s.camera) return undefined;
@@ -342,30 +340,39 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
    * One fresh signaling source for a `kvs:` camera: `streamSource` on its current path (shared while one is in
    * flight), else the brand's sources read afresh. A changed source redials; the same one does nothing.
    */
-  const refreshSignaling = async (camera: CameraId, backend: Backend): Promise<void> => {
-    const path = current?.cameras.find((c) => c.id === camera)?.path ?? FALLBACK_PATH;
-    if (!backend.streamSource) {
-      await refresh(camera, backend, true);
-      return;
-    }
-    const fresh = await askSource(backend, camera, path);
-    if (fresh && fresh.camera === camera) extra.set(camera, fresh);
-    dirty = true;
-    await sync();
+  const refreshSignaling = (camera: CameraId, backend: Backend): Promise<void> => {
+    const inFlight = refreshing.get(camera);
+    if (inFlight) return inFlight;
+    const run = (async () => {
+      if (!backend.streamSource) {
+        await refresh(camera, backend, true);
+        return;
+      }
+      const path = current?.cameras.find((c) => c.id === camera)?.path ?? FALLBACK_PATH;
+      const fresh = await askSource(backend, camera, path);
+      if (fresh && fresh.camera === camera) extra.set(camera, { ...fresh, path });
+      dirty = true;
+      await sync();
+    })().finally(() => refreshing.delete(camera));
+    refreshing.set(camera, run);
+    return run;
   };
 
   /** Whether a camera may fall back: not pinned, not on the fallback path already, and its brand offers that path. */
   const mayFallBack = (camera: CameraId): boolean => {
     const sent = current?.cameras.find((c) => c.id === camera);
-    return !!sent && (pins.get(camera) ?? null) === null && !fallen.has(camera) && sent.path !== FALLBACK_PATH;
+    return !!sent && (pins.get(camera) ?? null) === null && !fallen.has(camera) && sent.path === FALLBACK_FROM;
   };
 
   /** The fifth failure: moves the camera when its brand offers WebRTC and gives a source for it. */
   const fallBack = async (camera: CameraId, backend: Backend): Promise<void> => {
     const offered = (await backend.cameras()).find((c) => c.id === camera)?.path.offered ?? [];
-    if (!offered.includes(FALLBACK_PATH) || !mayFallBack(camera)) return;
+    // Live again or a pin change while the brand was read resets the streak: then nothing moves.
+    if (!offered.includes(FALLBACK_PATH) || !mayFallBack(camera) || (failures.get(camera) ?? 0) < FALLBACK_AFTER) return;
     fallen.add(camera);
     failures.delete(camera);
+    // A new fallback starts from a fresh source, not one left from an earlier fallback or pin.
+    extra.delete(camera);
     log(`[cam-ui] ${camera} falls back to ${FALLBACK_PATH} after ${FALLBACK_AFTER} failures`);
     dirty = true;
     // build() asks the brand for the source, and drops the fallback when there is none.
@@ -496,8 +503,17 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       const backend = (current ?? (await sync())).owner.get(camera);
       let changed = false;
       if (backend) {
-        // A source read with streamSource (a fallback's, a pin's, a refreshed signaling one) is read again too.
-        extra.delete(camera);
+        // A source installed by streamSource (a fallback's, a pin's, a refreshed signaling one) is asked for again;
+        // when that fails the camera keeps the one it has (a fallback stays a fallback).
+        const installed = extra.get(camera);
+        if (installed) {
+          try {
+            const fresh = await askSource(backend, camera, installed.path ?? FALLBACK_PATH);
+            if (fresh && fresh.camera === camera) extra.set(camera, { ...fresh, path: installed.path });
+          } catch {
+            log("[cam-ui] a camera refresh failed");
+          }
+        }
         try {
           // This camera's cached details may be what failed: the brand reads them again whatever their age.
           const { before, after } = await refresh(camera, backend, true);
