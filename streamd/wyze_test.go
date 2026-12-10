@@ -710,8 +710,8 @@ func TestWyzeLANSearch(t *testing.T) {
 }
 
 // A search that finds nothing reports timeout (so the engine's stale-IP
-// refresh still runs); a camera that answered but refused its keys is not
-// searched for.
+// refresh still runs); a camera that answered at its IP (refused its keys,
+// or sent no video) is not searched for.
 func TestWyzeSearchFails(t *testing.T) {
 	var fail error = fmt.Errorf("wyze: connect failed: %w", errors.New("discovery timeout"))
 	var mu sync.Mutex
@@ -739,6 +739,18 @@ func TestWyzeSearchFails(t *testing.T) {
 	}
 	c = h.waitFor("w", 3*time.Second, func(c CameraStatus) bool {
 		return c.State == "offline" && c.LastError != nil && c.LastError.Code == codeAuth
+	})
+
+	// A camera that answered at its IP but sent no video in the probe is a
+	// timeout too, but nothing to search for.
+	mu.Lock()
+	fail = fmt.Errorf("wyze: probe: %w", io.EOF)
+	mu.Unlock()
+	if res, _ := h.post("/cameras/w/restart", "application/json", ""); res.StatusCode != 204 {
+		t.Fatalf("restart: %d", res.StatusCode)
+	}
+	c = h.waitFor("w", 3*time.Second, func(c CameraStatus) bool {
+		return c.State == "offline" && c.LastError != nil && c.LastError.Code == codeTimeout
 	})
 	mu.Lock()
 	defer mu.Unlock()

@@ -410,8 +410,9 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		}
 		p, err := dial(src)
 		found := ""
-		if err != nil && classifyWyze(err) == errWyzeTimeout {
-			// Not at the IP Wyze reported: search the LAN for it once.
+		if err != nil && strings.Contains(err.Error(), "discovery timeout") {
+			// Nothing answered at the IP Wyze reported (a probe that got no
+			// video is not this): search the LAN for it once.
 			select {
 			case <-stop:
 				return

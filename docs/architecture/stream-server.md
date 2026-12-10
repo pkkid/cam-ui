@@ -158,12 +158,12 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   extra never reaches it. A quality switch redials at the new subtype;
   viewers stay attached to the camera's receiver.
 - **LAN search** (M6.9, [tutk-paths.md](tutk-paths.md) option a): when
-  the dial times out at the reported IP, streamd searches once before
+  nothing answers discovery at the reported IP, streamd searches once before
   reporting `timeout`, through `wyze.NewSearchProducer` (the
   `pkkid/go2rtc` patch in `streamd/PATCHES.md`). It sends go2rtc's IOTC
   stage 1 discovery for the UID, with the auth key field empty, to the
   directed broadcast address of each up IPv4 interface on port 32761
-  for up to 5 s (300 ms more once something answers). Answers from
+  for 5 s (it does not stop at the first answer). Answers from
   outside those subnets, or naming another UID, are dropped. Each other
   answer is only a candidate, dialed in arrival order without the auth
   key; the first that completes the DTLS handshake with the PSK from
