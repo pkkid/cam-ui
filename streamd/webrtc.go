@@ -65,6 +65,12 @@ func (s *Server) handleWebRTC(w http.ResponseWriter, r *http.Request) {
 	if cam == nil {
 		return
 	}
+	if cam.kvs != nil && !live { // lazy: the first viewer opens the session
+		s.waitKVS(r.Context(), cam)
+		s.mu.RLock()
+		recv, live = cam.recv, cam.status.State == "live"
+		s.mu.RUnlock()
+	}
 	if !live || recv == nil {
 		writeError(w, http.StatusServiceUnavailable, "stream_error", "camera is not live")
 		return
@@ -213,6 +219,9 @@ func (s *Server) dropViewer(cam *camera, conn *webrtc.Conn) {
 	_, had := cam.viewers[conn]
 	delete(cam.viewers, conn)
 	n := len(cam.viewers)
+	if had && n == 0 && cam.kvs != nil && s.cameras[cam.cfg.ID] == cam {
+		s.armIdle(cam) // close the session 30 s after the last viewer
+	}
 	s.mu.Unlock()
 	if had {
 		cam.detach(conn)

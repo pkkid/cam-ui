@@ -950,7 +950,7 @@ stream server).
 - scope: The Wyze backend's `streamSource(camera, "webrtc")` asks Wyze for the camera's stream info with the host and signature the capture proved, and maps the answer to a `kvs:` source: a query, inside the limiter, single-flight per camera, never kept past its expiry, never logged. Offline or off in the answer is `camera_offline`; a refusal is `brand_error`. `models.ts` offers `["tutk", "webrtc"]` for TUTK models the capture shows answering, and prefers `webrtc` only for models the capture or a named public report shows on KVS; Gwell models stay `null` without evidence. `sourceUrl` adds `settings=` from the controls whose route is the session (from `properties.ts`), as it adds `ptz=true` today. The fake answers the captured shape, pointing at a loopback signaling URL.
 - done when: tests against the fake cover success, offline, off, a refusal, an expired answer asked again, the shared budget, and the shapes test; a scan finds no URL, client id or ICE credential in any result, log or error; endpoints.md marks the endpoint checked with the capture date and settles the mars host row.
 
-### M6.6 KVS WebRTC source in streamd ☐
+### M6.6 KVS WebRTC source in streamd ✅ (#169)
 - after: M6.2
 - docs: architecture/stream-server.md (Sources, the `kvs:` source), architecture/security.md, streamd/PATCHES.md; go2rtc v1.10.0 `internal/webrtc/kinesis.go` (MIT)
 - files: streamd/kvs.go, streamd/kvs_test.go, streamd/webrtc.go, streamd/sources.go, streamd/sources_test.go, streamd/status.go, streamd/status_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, THIRD_PARTY_NOTICES.md

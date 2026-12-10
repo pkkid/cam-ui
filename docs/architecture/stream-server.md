@@ -235,13 +235,41 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
 - **Logs** name the camera and the code only: never the URL, client id,
   ICE servers or credentials, nor go2rtc's error text.
 
+### kvs source as built (M6.6)
+
+`streamd/kvs.go`, on `kinesis.Dial` from the fork's `pkg/webrtc/kinesis`
+([PATCHES.md](../../streamd/PATCHES.md)).
+
+- **Dev flag:** `--dev-loopback-signaling` allows `ws://` or `wss://` to
+  a loopback IP literal (never a name such as `localhost`) and lets the
+  camera leg gather loopback candidates. Without it a loopback URL is
+  refused like any other non-AWS host.
+- **A viewer's offer** to a closed camera opens the session and waits up
+  to 10 s for it; if the camera is not live by then the offer gets 503
+  `stream_error` and the window's player retries, joining the dial
+  already running. A failed camera is not redialed by an offer.
+- **Live** means the first H.264 frame with its SPS arrived (the size
+  comes from it), within 20 s of the dial covering signaling, ICE and
+  that frame; later, 10 s with no video, or the peer connection
+  failing, ends the session with `timeout`. Signaling closes once the
+  peer connection is up, as go2rtc does.
+- **Closed** (before the first viewer, 30 s after the last, or after
+  `restart`) reports `connecting` with no error: `restart` clears a
+  failed camera so the next viewer dials again. A quality switch
+  changes nothing on the camera leg (KVS offers one stream).
+- **Not yet:** audio is received and dropped; a viewer's keyframe
+  request is not passed to the camera (cameras on KVS send keyframes
+  every few seconds).
+
 ## Process contract
 
 - **Binary:** `cam-ui-streamd` (`.exe` on Windows), shipped in
   `resources/bin/` via electron-builder `extraResources`, one per target.
   Signed with the app on macOS and Windows.
 - **Start:** main spawns it with no arguments that carry secrets:
-  `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>`. It binds a
+  `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>` (plus
+  `--dev-loopback-signaling` only with `CAM_UI_FAKE_ORIGIN` set; see
+  [kvs source as built](#kvs-source-as-built-m66)). It binds a
   random port on loopback only and prints one JSON line to stdout:
   `{"ready":true,"port":53817}`.
 - **Config on stdin**, never argv, env or files: the engine writes one JSON
