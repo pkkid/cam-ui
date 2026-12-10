@@ -5,9 +5,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CAPABILITY_METHODS } from "../../backend";
+import { CAPABILITY_METHODS, SESSION_SETTINGS } from "../../backend";
 import { WYZE_CAPABILITIES } from "./backend";
-import { isSupportedModel, WYZE_MODELS } from "./models";
+import { isSupportedModel, modelCapabilities, WYZE_MODELS } from "./models";
 import { controlFor, modelControls, propertyMap, readBool, WYZE_PROPERTY_MAP } from "./properties";
 
 const CAPTURES = join(import.meta.dirname, "..", "..", "..", "..", "test", "fixtures", "wyze");
@@ -37,7 +37,7 @@ describe("Wyze property map", () => {
           expect(spec.pids.length).toBeGreaterThan(0);
           for (const pid of spec.pids) expect(pid).toMatch(/^P\d+$/);
           expect(spec.on).not.toBe(spec.off);
-        } else {
+        } else if (spec.via === "action") {
           expect(spec.on).toMatch(/^[a-z_]+$/);
         }
       }
@@ -79,6 +79,28 @@ describe("Wyze property map", () => {
     // Not in property_list on HL_CAM4 (they need P2P), and not captured on WYZE_CAKP2JFUS: unmapped on both.
     for (const model of ["HL_CAM4", "WYZE_CAKP2JFUS"]) {
       for (const cap of ["night_vision", "status_light", "flip"] as const) expect(controlFor(model, cap), `${model} ${cap}`).toBeNull();
+    }
+  });
+
+  it("routes night vision, status light, flip and the logo over the session for no model (M6.8: no public non-AGPL source)", () => {
+    // docs/wyze-api/endpoints.md#camera-session-settings records the search.
+    for (const model of Object.keys(WYZE_MODELS)) {
+      const controls = modelControls(model);
+      for (const cap of SESSION_SETTINGS) {
+        expect(controls[cap], `${model} ${cap}`).toBeUndefined();
+        expect(modelCapabilities(model).capabilities, `${model} ${cap}`).not.toContain(cap);
+      }
+      for (const [cap, spec] of Object.entries(controls)) expect(spec.via, `${model} ${cap}`).not.toBe("session");
+    }
+    // The capability comes only from a map entry: a session entry (none today) would grant it.
+    const map = WYZE_PROPERTY_MAP as Record<string, Record<string, unknown>>;
+    const saved = map.HL_CAM4;
+    try {
+      map.HL_CAM4 = { ...saved, flip: { via: "session", source: "test" } };
+      expect(modelCapabilities("HL_CAM4").capabilities).toContain("flip");
+      expect(modelCapabilities("HL_CAM4").capabilities).not.toContain("night_vision");
+    } finally {
+      map.HL_CAM4 = saved as Record<string, unknown>;
     }
   });
 
