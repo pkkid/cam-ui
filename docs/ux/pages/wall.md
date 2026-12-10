@@ -80,8 +80,11 @@ it gets the whole window: no hero, no sections, no 1000px column.
   again first) and shows Connecting at once; the tile says why it is
   offline in `text-2xs` under "Last seen" (the reasons are in
   [../overview.md#camera-states](../overview.md#camera-states)).
-  **Try Wyze cloud** is on the Camera view's control bar, not the tile:
-  pinning a path is a choice made with the camera open.
+  Beside Retry, a camera that offers the cloud path and is neither on it
+  nor pinned to it gets **Try Wyze cloud** (`stream.path.set`, a write: the
+  same pin as Settings, Cameras, Stream path), as on the Camera view's
+  control bar; both read `tryPath` from `cameraState.ts`. It is hidden
+  while Retry runs.
 - Settings, Wall applies here: Default layout (until a layout is picked for
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.
