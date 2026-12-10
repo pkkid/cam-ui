@@ -417,7 +417,10 @@ async function signIn(session, account) {
     session,
     `(() => { const n = document.querySelectorAll('${DIALOG} [data-slot="found-cameras"] li').length; return n > 0 && !document.querySelector('${DIALOG} [role="alert"]') ? n : 0; })()`,
     "Cameras found listed no camera",
-  );
+  ).catch(async (err) => {
+    const shown = await evaluate(session, `document.querySelector('${DIALOG}')?.textContent ?? null`).catch(() => null);
+    throw new Error(`${err instanceof Error ? err.message : err} (the dialog shows ${JSON.stringify(shown)})`);
+  });
   await clickButton(session, "Open the wall", DIALOG);
   await waitFor(session, `!document.querySelector('${DIALOG}') && (location.hash === "" || location.hash === "#/")`, "Open the wall did not open the wall");
   return found;

@@ -79,7 +79,8 @@ checked against the live API by us yet.
   `get_device_Info` `property_list` (motion detection, notifications,
   floodlight), one query per camera inside the limiter, cached for 10
   minutes and dropped after any write, so the next list reads what Wyze
-  applied. `on` stays the list's `power_switch`. A
+  applied. Lists that run together (sign-in starts several) share one
+  query per camera, so sign-in stays well inside the budget. `on` stays the list's `power_switch`. A
   refused or limited read leaves settings unknown; the list still answers.
 - **Pan and tilt** go through the stream server (local K-commands), not
   the cloud.
