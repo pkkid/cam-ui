@@ -6,6 +6,28 @@ import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test
 import { BackendError } from "../errors";
 import { MAX_RESTARTS, StreamdProcess, type StreamdOptions } from "./process";
 
+/**
+ * A stand-in streamd that echoes each camera list's `seq` in an `applied` log line after `delay` ms
+ * (or never, with `echo` false): just enough of the contract for `setCameras` to wait on.
+ */
+const echoing = (echo: boolean, delay = 0): StreamdOptions => ({
+  command: process.execPath,
+  args: [
+    "-e",
+    `const http = require("node:http"), readline = require("node:readline");
+let token = null;
+const srv = http.createServer((req, res) => { res.statusCode = token && req.headers.authorization === "Bearer " + token ? 200 : 401; res.end('{"cameras":[]}'); });
+srv.listen(0, "127.0.0.1", () => process.stdout.write(JSON.stringify({ ready: true, port: srv.address().port }) + "\\n"));
+readline.createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.type === "hello") token = m.token;
+  if (m.type === "cameras" && ${echo}) setTimeout(() => process.stderr.write(JSON.stringify({ event: "applied", seq: m.seq }) + "\\n"), ${delay});
+});
+process.stdin.on("end", () => process.exit(0));`,
+    "--",
+  ],
+});
+
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -163,6 +185,47 @@ describe("StreamdProcess", () => {
     expect(alive(pid)).toBe(false);
     expect(proc.status).toBe("closed");
     expect(((await proc.ready().catch((e: unknown) => e)) as BackendError).code).toBe("stream_error");
+  });
+
+  describe("the camera list's sequence number", () => {
+    it("resolves setCameras on streamd's echo of that list's seq, not before", async () => {
+      const proc = make(echoing(true, 150));
+      await proc.ready();
+      const start = Date.now();
+      const first = proc.setCameras(CAMERAS);
+      const second = proc.setCameras(CAMERAS.slice(1));
+      let secondDone = false;
+      void second.then(() => (secondDone = true));
+      await first;
+      expect(Date.now() - start).toBeGreaterThanOrEqual(100);
+      await second;
+      expect(secondDone).toBe(true);
+      // Each list got its own number, echoed in order: the last one is what streamd has now.
+      expect(proc.applied).toBeGreaterThanOrEqual(2);
+      const before = proc.applied;
+      await proc.setCameras([]);
+      expect(proc.applied).toBe(before + 1);
+    });
+
+    it("stops waiting after its timeout for a streamd that never echoes, and at once with no server running", async () => {
+      const silent = make(echoing(false));
+      const idle = Date.now();
+      await silent.setCameras(CAMERAS);
+      expect(Date.now() - idle).toBeLessThan(100);
+      await silent.ready();
+      const start = Date.now();
+      await silent.setCameras(CAMERAS, 200);
+      expect(Date.now() - start).toBeGreaterThanOrEqual(150);
+      expect(silent.applied).toBe(0);
+    });
+
+    it("lets a pending wait go when the server stops", async () => {
+      const proc = make(echoing(false));
+      await proc.ready();
+      const waiting = proc.setCameras(CAMERAS, 60_000);
+      await proc.stop();
+      await waiting;
+    });
   });
 
   it("keeps stderr in the log with the token and source URLs scrubbed", async () => {
