@@ -964,7 +964,7 @@ stream server).
 - scope: Per camera, count consecutive TUTK failures in the run (`timeout`, `auth`, DTLS); `live` resets it. At five, a camera that offers `webrtc` and is not pinned gets `backend.streamSource(camera, "webrtc")`, and the list is resent with that source and `reason: "fallback"` until the app restarts; the DHCP hint and auth re-import still run first. A `kvs:` camera reporting `expired`, or asked to connect with an old source, gets one fresh source (single-flight, inside the Wyze budget). `stream.restart` (Retry, #146) on a fallen-back camera refreshes the signaling and stays on WebRTC. Carried from M5: the `cameras` stdin message gets a sequence number that streamd echoes in its log line, so the engine knows the new sources are applied, not only the ids.
 - done when: tests with a stub stream server and backend show four failures do not move the camera, the fifth does, a `live` between failures resets the count, a pinned camera never moves, a camera without `webrtc` keeps the DHCP hint, `expired` gets exactly one fresh source, the budget holds, and `stream.status` reports `reason: "fallback"`; the echoed sequence is tested in Go and in the client.
 
-### M6.8 Wyze settings over the session ☐
+### M6.8 Wyze settings over the session ✅ (#177)
 - after: M6.4, M6.5
 - docs: wyze-api/endpoints.md (property ids), open-questions.md (5), reviews/M5.md (question 2)
 - files: streamd/wyzesettings.go, streamd/wyzesettings_test.go, src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, docs/wyze-api/endpoints.md, docs/open-questions.md

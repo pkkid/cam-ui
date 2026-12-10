@@ -107,10 +107,42 @@ light and flip on every model, and spotlight on every model but `HL_CAM4`.
 On `HL_CAM4` night vision, status light, flip (rotate 180) and the Wyze
 logo are **not in `property_list`** (capture of 2026-12-06: the maintainer
 changed all four between two runs and no id moved but the spotlight's
-`P1063`), so they need the P2P session, not `set_property`. The capture
+`P1063`), so they need the P2P session, not `set_property` (see
+[Camera session settings](#camera-session-settings)). The capture
 showed no control changes on `WYZE_CAKP2JFUS`. Older tables (and this
 doc before M4) gave `P1` as the status light and `P3` as night vision; both public clients read
 them as notifications and power, and the capture's values fit that.
+
+### Camera session settings
+
+Night vision, status light, flip and the logo would go over the camera
+session as K-commands (`via: "session"` in `properties.ts`, streamd's
+`wyzeSettingFrames` in `streamd/settings.go`). An entry joins only where a
+public, non-AGPL source shows the K-command and its payload, cited beside
+it. **None does (M6.8, searched 2026-12-09)**, so the table is empty, no
+model is granted these controls, and they stay hidden on Wyze cameras.
+`streamd/wyzesettings_test.go` and `properties.test.ts` hold that. No
+source describes the reply of `K10020` or `K10620` well enough to read
+state back, so a mapped setting would read `null`.
+
+| Source | Licence | What it has |
+| --- | --- | --- |
+| go2rtc `pkg/wyze`, v1.10.0 and master | MIT | Session K-commands only: `K10000` to `K10003`, `K10010`, `K10052`, `K10056`. No settings |
+| IDisposable/go2rtc (fork) | MIT | As go2rtc, plus pan and tilt work. No settings |
+| kroo/wyzecam | MIT | Reads only: `K10020` camera info (reply is JSON, keys not described: "not terribly well understood"), `K10620` night check and `K10640` spotlight status (no reply format). No writes |
+| wyze-sdk | Unlicense | Cloud API only. No K-commands |
+| jdeath/WYZE-HL_CFL2-LightToggle | MIT (its own code; `pkg/` is go2rtc's) | Only the `HL_CFL2` integrated floodlight lamp over the session. None of the four settings. It also says `P1056` does not switch that lamp from the cloud (see below) |
+| apocaliss92/wyze-bridge-js and scrypted-wyze-native | "Apache" in `package.json` only; no licence file, GitHub detects none | Get and set for all four settings, but its command table matches docker-wyze-bridge's command for command (unrelated ones included) with no credit; it credits only go2rtc, for the session code. Treated as derived from AGPL code: **not acceptable** |
+| docker-wyze-bridge | AGPL-3.0 | Read for behaviour only, to check the row above. Never a citation |
+| itskiwi/Wyze-Tunnel | AGPL-3.0 | Not read. Never a citation |
+| wyzeapy | GPL-3.0 | Cloud API. Never a sole citation |
+| TUTK / ThroughTek public material | n/a | IOTC and AV transport only; Wyze's command ids are Wyze's own and not in it |
+| Wyze support pages | n/a | The app's toggles only, no protocol |
+| GitHub code search for the command ids | n/a | Only the rows above |
+
+Not followed up (outside M6.8): the `HL_CFL2` note above disagrees with
+the Floodlight row of [Property ids](#property-ids). Only an `HL_CFL2`
+owner's capture can settle it.
 
 ## Events
 

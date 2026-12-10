@@ -69,6 +69,8 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
 
   /** Runs the write, then drops the cached settings whatever the outcome: the next list asks Wyze. */
   const write = async (id: M.CameraId, c: WyzeConnection, s: ControlSpec, on: boolean): Promise<void> => {
+    // Session settings go to streamd (onSession in core/backend.ts), never to the cloud.
+    if (s.via === "session") throw notSupported(null);
     const client = await ctx.client();
     try {
       if (s.via === "property") {
