@@ -5,7 +5,8 @@
  * radius, letterboxed inside the video box on the theme's muted surface (as
  * the wall's 1 x 1), and the control bar under it at the same width.
  *
- * It streams while the camera is live and the window has not been hidden for
+ * It streams while the camera is live (or connecting on the WebRTC path,
+ * which dials on its first viewer: `dialsOnViewer`) and the window has not been hidden for
  * 30s, and always asks for HD unless the camera has a saved quality: the wall
  * may have switched the running stream to SD for a small tile. A camera with
  * no picture shows the wall's state watermark (Camera off with Turn on,
@@ -21,7 +22,7 @@ import { cn } from "~/lib/utils";
 import { CameraVideo } from "~/features/wall/CameraVideo";
 import type { TileLook } from "~/features/wall/cameraState";
 import { TileState } from "~/features/wall/TileState";
-import { playingQuality, useHiddenTooLong, useWebRtc, withConnection } from "~/features/wall/useWebRtc";
+import { dialsOnViewer, playerWanted, playingQuality, useHiddenTooLong, useWebRtc, withConnection } from "~/features/wall/useWebRtc";
 import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
 import { ControlBar } from "./ControlBar";
 
@@ -67,7 +68,7 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
   const box = useRef<HTMLDivElement>(null);
   const keepFrame = useRef<(() => void) | null>(null);
   const hidden = useHiddenTooLong(false);
-  const rtc = useWebRtc(camera.id, props.look.picture === "live" && !hidden, 0, keepFrame);
+  const rtc = useWebRtc(camera.id, playerWanted(props.look.picture, stream) && !hidden, 0, keepFrame, dialsOnViewer(stream));
   const look = withConnection(props.look, rtc.state, camera.displayName);
   const [muted, setMuted] = useState(true);
   const [volume, setVolume] = useState(1);

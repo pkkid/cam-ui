@@ -19,7 +19,8 @@ on the left, a 340px panel on the right (under the video below 1100px).
 
 - The stream at the largest 16:9 size the column allows, the card radius,
   letterboxed on `bg-muted` only inside the video box (the video chip rules
-  forbid literal black).
+  forbid literal black). A camera on the WebRTC path starts its player
+  while Connecting, as on the wall ([wall.md](wall.md), Video).
 - **Control bar** under the video, one 32px row: state dot and "Live"
   (no latency figure: the stream server does not report one); then Mute
   and a volume slider; **Talk**

@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { tileLook } from "./cameraState";
-import { HIDDEN_STOP_MS, playingQuality, qualityFor, retryDelay, SMALL_TILE_PX, streamWanted, withConnection } from "./useWebRtc";
-import type { CameraView } from "../../../../core/model";
+import {
+  afterFailure,
+  DIAL_RETRY_MS,
+  dialsOnViewer,
+  HIDDEN_STOP_MS,
+  playerWanted,
+  playingQuality,
+  qualityFor,
+  retryDelay,
+  SMALL_TILE_PX,
+  streamWanted,
+  UNAVAILABLE_AFTER,
+  withConnection,
+} from "./useWebRtc";
+import { demoEngine, runOk } from "../../../../core/commands/testkit";
+import type { CameraView, StreamStatus } from "../../../../core/model";
 
 describe("qualityFor (tile size to quality)", () => {
   it("gives tiles under about 480px the small-tile quality and larger ones HD", () => {
@@ -72,5 +86,69 @@ describe("withConnection", () => {
 describe("retryDelay", () => {
   it("backs off from 1s to at most 15s", () => {
     expect([0, 1, 2, 3, 4, 5, 10].map(retryDelay)).toEqual([1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  });
+});
+
+describe("a lazy WebRTC-path camera's first viewer (dialsOnViewer, playerWanted, afterFailure)", () => {
+  // The demo's streams, with the WebRTC-path camera closed as a lazy `kvs:` camera reports it (connecting, since null).
+  const demo = async () => {
+    const engine = demoEngine();
+    const cameras = await runOk<CameraView[]>("camera.list", {}, engine);
+    const streams = await runOk<StreamStatus[]>("stream.status", {}, engine);
+    const live = (path: string) => {
+      const s = streams.find((x) => x.path === path && x.state === "live");
+      if (!s) throw new Error(`no live ${path} camera in the demo`);
+      return { camera: cameras.find((c) => c.id === s.camera) as CameraView, stream: { ...s, state: "connecting" as const, since: null } };
+    };
+    return { webrtc: live("webrtc"), tutk: live("tutk") };
+  };
+  const wanted = (camera: CameraView, stream: StreamStatus, inView: boolean) =>
+    playerWanted(tileLook(camera, stream, 0).picture, stream) && streamWanted({ live: true, inView, hiddenSince: null, now: 0, keepStreams: false });
+
+  it("starts the player of a connecting camera on the WebRTC path, so its offer opens the dial", async () => {
+    const { webrtc } = await demo();
+    expect(tileLook(webrtc.camera, webrtc.stream, 0).picture).toBe("dim");
+    expect(dialsOnViewer(webrtc.stream)).toBe(true);
+    expect(wanted(webrtc.camera, webrtc.stream, true)).toBe(true);
+  });
+
+  it("does not start the player of a connecting TUTK camera, which keeps its own connection", async () => {
+    const { tutk } = await demo();
+    expect(dialsOnViewer(tutk.stream)).toBe(false);
+    expect(wanted(tutk.camera, tutk.stream, true)).toBe(false);
+  });
+
+  it("still plays any live camera, and never starts one that is offline or off on either path", () => {
+    expect(playerWanted("live", { state: "live", path: "tutk" })).toBe(true);
+    expect(playerWanted("live", undefined)).toBe(true);
+    for (const state of ["offline", "off", "reconnecting", "unsupported"] as const) expect(playerWanted("none", { state, path: "webrtc" })).toBe(false);
+  });
+
+  it("keeps a still-dialing camera Connecting through refused offers (streamd's 503), retrying after 1s", () => {
+    let attempt = 0;
+    for (let i = 0; i < 10; i++) {
+      const next = afterFailure({ wasLive: false, attempt, dialing: true });
+      expect(next).toEqual({ state: "connecting", delay: DIAL_RETRY_MS, attempt: 0 });
+      attempt = next.attempt;
+    }
+  });
+
+  it("counts failures as before once the camera is no longer dialing: Unavailable after 3", () => {
+    const states: string[] = [];
+    let attempt = 0;
+    for (let i = 0; i < UNAVAILABLE_AFTER; i++) {
+      const next = afterFailure({ wasLive: false, attempt, dialing: false });
+      states.push(next.state);
+      attempt = next.attempt;
+    }
+    expect(states).toEqual(["connecting", "connecting", "unavailable"]);
+    expect(afterFailure({ wasLive: true, attempt: 3, dialing: false })).toEqual({ state: "reconnecting", delay: 8000, attempt: 4 });
+    // A camera that played and is dialing again: Reconnecting, but the same quick, uncounted retry.
+    expect(afterFailure({ wasLive: true, attempt: 3, dialing: true })).toEqual({ state: "reconnecting", delay: DIAL_RETRY_MS, attempt: 3 });
+  });
+
+  it("stops the player of a dialing camera whose tile is out of view", async () => {
+    const { webrtc } = await demo();
+    expect(wanted(webrtc.camera, webrtc.stream, false)).toBe(false);
   });
 });
