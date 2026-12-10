@@ -34,7 +34,7 @@ export const commands: AnyCommand[] = [
     id: "stream.status",
     label: "Stream status",
     description:
-      "Each camera's stream from the local stream server: state, path, route (LAN or relay), codec, resolution, fps, bitrate, since when, and the last error. Pass camera for one camera. Local only, cheap to poll.",
+      "Each camera's stream from the local stream server: state, path and why (model, override, or fallback after repeated failures), route (lan, direct or relay), codec, resolution, fps, bitrate, viewers, since when, and the last error. Pass camera for one camera. Local only, cheap to poll.",
     icon: "activity",
     params: z.object({ camera: ref("camera").optional() }),
     effect: "query",
@@ -74,7 +74,7 @@ export const commands: AnyCommand[] = [
     id: "stream.restart",
     label: "Reconnect stream",
     description:
-      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. The camera itself keeps running.",
+      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. A camera that fell back to WebRTC gets a fresh WebRTC source and stays on WebRTC. The camera itself keeps running.",
     icon: "refresh-cw",
     params: z.object({ camera: cameraParam }),
     effect: "write",

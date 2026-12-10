@@ -27,7 +27,8 @@ export type StreamCamera = {
 };
 
 /** One JSON object per line on the stream server's stdin. */
-export type StdinMessage = { type: "hello"; token: string } | { type: "cameras"; cameras: StreamCamera[] } | { type: "quit" };
+/** `seq` numbers a camera list; streamd echoes it in its `applied` log line once the list is in `/status`. */
+export type StdinMessage = { type: "hello"; token: string } | { type: "cameras"; cameras: StreamCamera[]; seq?: number } | { type: "quit" };
 
 /** The first line the stream server prints on stdout. */
 export type ReadyLine = { ready: true; port: number };
@@ -40,6 +41,18 @@ export function parseReadyLine(line: string): ReadyLine | null {
     const o = v as Record<string, unknown>;
     if (o.ready !== true || typeof o.port !== "number" || !Number.isInteger(o.port) || o.port <= 0 || o.port > 65535) return null;
     return { ready: true, port: o.port };
+  } catch {
+    return null;
+  }
+}
+
+/** The `seq` a stderr line acknowledges (`{"event":"applied","seq":N}`), or null for any other line. */
+export function parseAppliedLine(line: string): number | null {
+  try {
+    const v = JSON.parse(line) as unknown;
+    if (typeof v !== "object" || v === null) return null;
+    const o = v as Record<string, unknown>;
+    return o.event === "applied" && typeof o.seq === "number" && Number.isSafeInteger(o.seq) ? o.seq : null;
   } catch {
     return null;
   }

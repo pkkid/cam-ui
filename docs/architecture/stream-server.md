@@ -116,6 +116,10 @@ reaches the stream server, on any path:
   one-shot `cam-ui run` finishes). Fallback is never saved to settings;
   Retry on a fallen-back camera gets a fresh WebRTC source and stays on
   WebRTC. Pinning `tutk` ends it.
+- **Where it lives:** `src/core/session.ts` (`FALLBACK_AFTER`). A camera
+  sent on a path other than its brand's own source (a fallback, or a pin
+  to `webrtc`) gets its source from `Backend.streamSource` when the brand
+  has one; a pin without one keeps the brand's source, as before.
 
 **Stale IPs.** Wyze reports each camera's LAN IP as of its last check-in.
 When a TUTK connect times out, the engine refreshes the camera from Wyze
@@ -249,7 +253,7 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
 
   ```jsonc
   {"type":"hello","token":"<hex or base64url of 32 random bytes>"}  // at least 32 chars, accepted once
-  {"type":"cameras","cameras":[{"id":"front","source":"demo:front-door","path":"demo","quality":"hd"}]}
+  {"type":"cameras","seq":7,"cameras":[{"id":"front","source":"demo:front-door","path":"demo","quality":"hd"}]}
   {"type":"quit"}
   ```
 
@@ -258,9 +262,11 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   request gets 401. Bad lines are logged by code only (`bad_message`,
   `bad_token`, `unknown_type`) and ignored. Messages apply in order, and
   the stderr log line is the acknowledgment: `hello` is logged once the
-  token is set and `cameras` once the new list is in `/status`, so a
-  client that needs the new state waits for that line before calling the
-  API. The engine (`src/core/streams/process.ts`) sends a new token (64
+  token is set, and `cameras` (with its count) then `applied` (echoing
+  the message's `seq`, a number the engine raises with every list) once
+  the new list, sources included, is in `/status`. A client that needs
+  the new state waits for its `seq` before calling the API
+  (`StreamdProcess.setCameras` resolves on it), not for the ids alone. The engine (`src/core/streams/process.ts`) sends a new token (64
   hex characters) on every start and counts the server ready once an
   authorized `GET /status` answers 200; it resends the latest camera list
   at that moment.
@@ -293,9 +299,9 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
 - **Logs** go to stderr, one JSON line each, with camera ids, never source
   URLs, keys or `enr`. Main keeps the last 500 lines for the dev tools panel.
   Each line has `time`, `level` (`info`, `warn`, `error`), `event` and only
-  the fixed fields `camera`, `code`, `msg`, `count` and `port`; `msg` is
+  the fixed fields `camera`, `code`, `msg`, `count`, `port` and `seq`; `msg` is
   scrubbed of anything shaped like a source URL. Events today: `ready`,
-  `hello`, `cameras`, `source_refused`, `live` (a camera started playing;
+  `hello`, `cameras`, `applied` (`seq`), `source_refused`, `live` (a camera started playing;
   `msg` is its quality), `stream_error` (a camera could not play; `code`
   is its `lastError` code),
   `restart`, `viewer_joined` and `viewer_left` (`count` is the camera's
