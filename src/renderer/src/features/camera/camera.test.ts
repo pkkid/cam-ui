@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DEMO_IDS } from "../../../../core/demo/fixtures";
 import { createDemoBackend } from "../../../../core/demo";
+import { stream as streamCommands } from "../../../../core/commands";
 import { demoEngine, run, runOk } from "../../../../core/commands/testkit";
 import type { Engine } from "../../../../core/engine";
 import type { CameraView, StreamStatus } from "../../../../core/model";
@@ -19,7 +20,7 @@ import { tileLook } from "~/features/wall/cameraState";
 import { withConnection } from "~/features/wall/useWebRtc";
 import { ROUTES, PAGES } from "~/app/routes";
 import { CameraSwitcher, stepCamera, stepList, SWITCHER_FILTER_THRESHOLD, switcherHits } from "./CameraSwitcher";
-import { ControlBar, cameraSubtitle } from "./ControlBar";
+import { ControlBar, cameraSubtitle, tryPathTitle } from "./ControlBar";
 import { DetailsSection, detailRows, signalBars, streamPathText } from "./DetailsSection";
 import { needsHdSwitch, toggledSound, viewQuality } from "./VideoPane";
 
@@ -181,6 +182,39 @@ describe("the control bar", () => {
     expect(out).toContain('aria-label="Full screen"');
   });
 
+  it("an offline camera that offers the cloud path gets Try Wyze cloud", async () => {
+    // The demo Garage is offline on LAN and offers both paths.
+    const { camera, stream } = await load(demoEngine(), DEMO_IDS.garage);
+    expect(camera.path.offered).toContain("webrtc");
+    const look = tileLook(camera, stream, NOW);
+    expect(look.tryPath).toEqual({ camera: DEMO_IDS.garage, path: "webrtc" });
+    const out = bar({ look, playing: false });
+    expect(out).toContain("Try Wyze cloud");
+    expect(out).toContain(`title="${tryPathTitle("webrtc")}"`);
+    expect(tryPathTitle("webrtc")).toMatch(/goes through the internet/);
+  });
+
+  it("Try Wyze cloud is hidden where the camera does not offer the cloud path, once pinned, and on a live camera", async () => {
+    const { camera, stream } = await load(demoEngine(), DEMO_IDS.garage);
+    const lanOnly = tileLook({ ...camera, path: { ...camera.path, offered: ["tutk"] } }, stream, NOW);
+    expect(lanOnly.action).toBe("retry");
+    expect(lanOnly.tryPath).toBeNull();
+    expect(bar({ look: lanOnly, playing: false })).not.toContain("Try ");
+    const noPaths = tileLook({ ...camera, capabilities: camera.capabilities.filter((c) => c !== "stream_path") }, stream, NOW);
+    expect(noPaths.tryPath).toBeNull();
+    expect(bar()).not.toContain("Try ");
+  });
+
+  it("Try Wyze cloud pins the path with stream.path.set (a write), and then the button goes", async () => {
+    const engine = demoEngine();
+    expect(streamCommands.find((c) => c.id === "stream.path.set")?.effect).toBe("write");
+    const res = await run("stream.path.set", { camera: DEMO_IDS.garage, path: "webrtc" }, engine);
+    expect(res.ok).toBe(true);
+    const after = await load(engine, DEMO_IDS.garage);
+    expect(after.camera.path.override).toBe("webrtc");
+    expect(tileLook(after.camera, after.stream, NOW).tryPath ?? null).toBeNull();
+  });
+
   it("hides Quality and Snapshot for a camera without them, and disables sound with no picture", () => {
     const out = bar({ quality: null, snapshot: null, playing: false });
     expect(out).not.toContain('aria-label="Quality"');
@@ -228,7 +262,8 @@ describe("Details", () => {
     expect(rows.Firmware?.value).toBe(camera.firmware);
     expect(rows["IP address"]).toMatchObject({ value: "192.0.2.24", mono: true });
     expect(rows["Wi-Fi signal"]).toMatchObject({ value: "-51 dBm", bars: 4 });
-    expect(rows["Stream path"]?.value).toBe("TUTK, LAN direct");
+    expect(rows["Stream path"]?.value).toBe("LAN");
+    expect(rows.Why?.value).toBe("The usual path for Cam Pan v3");
     // The demo varies its frame rate a little, as a real stream does.
     expect(rows.Resolution?.value).toMatch(/^1280 x 720, \d+ fps$/);
     expect(rows.Bitrate?.value).toMatch(/kbps$/);
@@ -242,11 +277,34 @@ describe("Details", () => {
     const rows = Object.fromEntries(detailRows(camera, stream).map((r) => [r.label, r.value]));
     expect(rows.Firmware).toBe("-");
     expect(rows["Wi-Fi signal"]).toBe("-");
-    expect(rows["Stream path"]).toBe("-");
+    // The path the server reports still shows, without a route.
+    expect(rows["Stream path"]).toBe("RTSP");
     expect(rows.Resolution).toBe("-");
     expect(rows.Bitrate).toBe("-");
-    const off = await load(demoEngine(), DEMO_IDS.livingRoom);
-    expect(streamPathText(off.stream)).toBe("-");
+    const garage = await load(demoEngine(), DEMO_IDS.garage);
+    expect(garage.stream?.state).toBe("offline");
+    expect(streamPathText(garage.stream)).toBe("LAN");
+    expect(streamPathText(undefined)).toBe("-");
+  });
+
+  it("shows the cloud path, its route and the fallback reason (Driveway moved after 5 failed LAN tries)", async () => {
+    const { camera, stream } = await load(demoEngine(), DEMO_IDS.driveway);
+    expect(stream).toMatchObject({ path: "webrtc", reason: "fallback" });
+    const rows = Object.fromEntries(detailRows(camera, stream).map((r) => [r.label, r]));
+    expect(rows["Stream path"]?.value).toBe("Wyze cloud, LAN");
+    expect(rows.Why).toMatchObject({ value: "Switched to Wyze cloud after 5 failed LAN tries; LAN again after a restart", wrap: true });
+    const out = html(createElement(DetailsSection, { camera, stream }));
+    expect(out).toContain(">Why<");
+    expect(out).toContain("Switched to Wyze cloud after 5 failed LAN tries");
+    // Its badge and subtitle say Cloud.
+    expect(cameraSubtitle(tileLook(camera, stream, NOW), stream)).toMatch(/^Live · Cloud · /);
+  });
+
+  it("names a route over the internet and a relay", () => {
+    const base = { camera: "x", state: "live", path: "webrtc", reason: "model", route: "direct", codec: "h264", width: 1920, height: 1080, fps: 20, kbps: 900, viewers: 1, since: null, lastError: null } as const;
+    expect(streamPathText(base)).toBe("Wyze cloud, direct");
+    expect(streamPathText({ ...base, route: "relay" })).toBe("Wyze cloud, relay");
+    expect(streamPathText({ ...base, path: "tutk", route: "relay" })).toBe("LAN, relay");
   });
 
   it("turns dBm into bars", () => {

@@ -45,8 +45,10 @@ it gets the whole window: no hero, no sections, no 1000px column.
   on or off, toggled with `camera.spotlight.set` or
   `camera.floodlight.set`), Open. Nothing disruptive is one click away on a
   tile; the siren and power off are on Camera.
-- **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
-  `text-2xs` mono, so a slow tile explains itself.
+- **Stream badge**, top left on hover: "HD · LAN", "SD · Relay",
+  "HD · Direct" or "HD · Cloud" (any camera on the Wyze cloud path) in
+  `text-2xs` mono, so a slow tile explains itself. The words are in
+  [camera.md, Paths and routes](camera.md#paths-and-routes).
 - **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
   the SDP goes through `stream.connect`, so the window never sees the stream
   server's port or token. Until the first frame the tile is blank; a camera
@@ -71,6 +73,8 @@ it gets the whole window: no hero, no sections, no 1000px column.
   again first) and shows Connecting at once; the tile says why it is
   offline in `text-2xs` under "Last seen" (the reasons are in
   [../overview.md#camera-states](../overview.md#camera-states)).
+  **Try Wyze cloud** is on the Camera view's control bar, not the tile:
+  pinning a path is a choice made with the camera open.
 - Settings, Wall applies here: Default layout (until a layout is picked for
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.

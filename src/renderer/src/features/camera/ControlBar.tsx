@@ -3,17 +3,23 @@
  * one 32px row. The state dot and word; then Mute and a volume slider; then
  * on the right the Quality dropdown (HD, SD, for cameras with `quality`),
  * Snapshot (cameras with `snapshot`; disabled until its command lands) and
- * Full screen. Outline and ghost buttons only. Talk comes later.
+ * Full screen. Outline and ghost buttons only. Talk comes later. An offline
+ * camera that offers the cloud path and is not on it gets **Try Wyze cloud**
+ * beside the state (`stream.path.set`, a write: the same pin as Settings,
+ * Cameras, Stream path).
  *
- * `cameraSubtitle` is the topbar subtitle: "Live · LAN · 720p, 15 fps", or
- * the camera's state ("Camera off").
+ * `cameraSubtitle` is the topbar subtitle: "Live · LAN · 720p, 15 fps",
+ * "Live · Cloud · 1080p, 20 fps", or the camera's state ("Camera off").
  */
-import { Camera, Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
+import { Camera, Cloud, Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
+import { useState } from "react";
 
+import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
-import { CameraStatus, cameraStatus } from "~/components/ui/status";
+import { CameraStatus, cameraStatus, trackWrite } from "~/components/ui/status";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
-import type { TileLook } from "~/features/wall/cameraState";
+import { toast } from "~/components/ui/toast";
+import { pathName, streamPlace, type TileLook, tryPathLabel } from "~/features/wall/cameraState";
 import { formatVideo, MISSING } from "../../../../core/format";
 import type { Quality, StreamStatus } from "../../../../core/model";
 
@@ -22,7 +28,8 @@ export function cameraSubtitle(look: TileLook, stream: StreamStatus | undefined)
   if (look.look !== "live" && look.look !== "motion") return cameraStatus(look.look).label;
   const parts = ["Live"];
   if (stream?.state === "live") {
-    if (stream.route) parts.push(stream.route === "lan" ? "LAN" : "Relay");
+    const place = streamPlace(stream);
+    if (place) parts.push(place);
     const video = formatVideo(stream.height, stream.fps);
     if (video !== MISSING) parts.push(video);
   }
@@ -57,6 +64,7 @@ export function ControlBar({ look, playing, muted, onToggleMute, volume, onVolum
   return (
     <div data-slot="control-bar" className="flex h-8 shrink-0 items-center gap-1.5">
       <CameraStatus state={look.look} className="text-foreground" />
+      {look.tryPath && <TryPathButton camera={look.tryPath.camera} path={look.tryPath.path} />}
       <div aria-hidden className="mx-1 h-[18px] w-px bg-border" />
       <Button variant="ghost" size="icon-sm" aria-label={silent ? "Unmute" : "Mute"} aria-pressed={!silent} title={silent ? "Unmute (M)" : "Mute (M)"} onClick={onToggleMute} disabled={!playing}>
         {silent ? <VolumeX /> : <Volume2 />}
@@ -99,5 +107,28 @@ export function ControlBar({ look, playing, muted, onToggleMute, volume, onVolum
         </Button>
       </div>
     </div>
+  );
+}
+
+/** The tooltip on Try Wyze cloud: what pinning means, in plain words. */
+export const tryPathTitle = (path: string): string =>
+  `Stream over ${pathName(path)} from now on. Its video goes through the internet. Change it back in Settings, Cameras.`;
+
+/** Try Wyze cloud: pins the camera to the path (`stream.path.set`); the next status poll shows it connecting there. */
+function TryPathButton({ camera, path }: { camera: string; path: string }) {
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    setRunning(true);
+    const res = await trackWrite(execute("stream.path.set", { camera, path }));
+    setRunning(false);
+    if (!res.ok) return toast.error(`Couldn't switch to ${pathName(path)}`, { detail: res.error.message });
+    invalidate(affectedBy("stream.path.set"));
+    toast.success(`Stream path set to ${pathName(path)}`);
+  };
+  return (
+    <Button variant="outline" size="tool" className="ms-2" onClick={() => void run()} disabled={running} title={tryPathTitle(path)}>
+      <Cloud />
+      {tryPathLabel(path)}
+    </Button>
   );
 }

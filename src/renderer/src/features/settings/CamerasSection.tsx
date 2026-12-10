@@ -12,8 +12,9 @@
  * the brand): group, hidden, a local name, and the wall order. A drag (or
  * Move up and down) gives every camera whose place changed its new index as
  * `order`, so the order is explicit from then on and survives a restart.
- * Stream path (`stream.path.set`: Auto or a path the camera offers, kept on
- * this computer) shows only for cameras with `stream_path`; Reconnect
+ * Stream path (`stream.path.set`: Auto or a path the camera offers, in
+ * people's words, the cloud path noting it goes through the internet; kept
+ * on this computer) shows only for cameras with `stream_path`; Reconnect
  * (`stream.restart`) is disabled while the camera is off or offline.
  */
 import { Check, Download, Ellipsis, GripVertical, Layers } from "lucide-react";
@@ -30,14 +31,10 @@ import { toast } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import type { AccountSummary, AppSettings, CameraView } from "../../../../core/model";
 import { GroupsDialog } from "./GroupsDialog";
-import { camerasSummary, LATER, moveItem, orderWrites } from "./logic";
+import { camerasSummary, LATER, moveItem, orderWrites, pathChoiceLabel, pathChoices } from "./logic";
 import { ChoiceSelect, FormDialog, useSettingsWrite } from "./parts";
 
 const NO_GROUP = "__none";
-
-/** How stream path names read in the menu; an unknown name shows as it is. */
-const PATH_LABELS: Record<string, string> = { tutk: "TUTK", webrtc: "WebRTC", rtsp: "RTSP" };
-const pathLabel = (path: string | null): string => (path === null ? "Auto" : (PATH_LABELS[path] ?? path));
 
 /** Saves a new wall order: one `app.cameras.set` per camera that moved, then one refetch. */
 async function saveOrder(cameras: ReadonlyArray<CameraView>, ids: ReadonlyArray<string>): Promise<void> {
@@ -221,7 +218,7 @@ function CameraRow({
   const write = useSettingsWrite<{ camera: string; group?: string | null; hidden?: boolean }>("app.cameras.set", `Couldn't change ${camera.displayName}`);
   const setPath = useSettingsWrite<{ camera: string; path: string }>("stream.path.set", `Couldn't change ${camera.displayName}'s stream path`);
   const reconnect = useSettingsWrite<{ camera: string }>("stream.restart", `Couldn't reconnect ${camera.displayName}`);
-  const paths = camera.capabilities.includes("stream_path") ? (camera.path.offered ?? []) : null;
+  const paths = pathChoices(camera);
   const override = camera.path.override;
   const idle = camera.state === "off" || camera.state === "offline";
   const look = cameraStatus(camera.state);
@@ -290,17 +287,20 @@ function CameraRow({
           <MenuSeparator />
           {paths && (
             <MenuSub>
-              <MenuSubTrigger disabled={setPath.running}>Stream path: {pathLabel(override)}</MenuSubTrigger>
+              <MenuSubTrigger disabled={setPath.running}>{pathChoiceLabel(override)}</MenuSubTrigger>
               <MenuSubPopup>
-                {[null, ...paths].map((p) => (
+                {paths.map(({ path: p, label, note }) => (
                   <MenuItem
                     key={p ?? "auto"}
                     onClick={() => {
-                      if (p !== override) void setPath.run({ camera: camera.id, path: p ?? "auto" }, `${camera.displayName} streams over ${pathLabel(p)}`);
+                      if (p !== override) void setPath.run({ camera: camera.id, path: p ?? "auto" }, p === null ? `${camera.displayName} streams over its usual path` : `${camera.displayName} streams over ${label}`);
                     }}
                   >
-                    <Check className={cn(p === override ? "opacity-100" : "opacity-0")} />
-                    {pathLabel(p)}
+                    <Check className={cn("self-start", p === override ? "opacity-100" : "opacity-0")} />
+                    <span className="flex flex-col">
+                      <span>{label}</span>
+                      {note && <span className="text-muted-foreground text-xs">{note}</span>}
+                    </span>
                   </MenuItem>
                 ))}
               </MenuSubPopup>

@@ -5,7 +5,29 @@ import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../../../../core
 import { LIVE_EVENT_MS } from "../../../../core/demo/backend";
 import { CAMERA_STATES, type CameraState, type CameraView, type EventView, type StreamStatus } from "../../../../core/model";
 import { EVENT_LIST_PARAMS } from "~/lib/events";
-import { inMotion, lookWithEvents, MOTION_MS, motionTimes, OFFLINE_REASONS, offlineReason, retryingLook, stateOf, streamBadge, tileLook, wallSubtitle, withMotion } from "./cameraState";
+import { pathChoiceLabel, pathChoices } from "../settings/logic";
+import {
+  CLOUD_PATH,
+  inMotion,
+  lookWithEvents,
+  MOTION_MS,
+  motionTimes,
+  OFFLINE_REASONS,
+  offlineReason,
+  pathName,
+  pathReason,
+  pathRouteText,
+  retryingLook,
+  ROUTE_NAMES,
+  stateOf,
+  streamBadge,
+  streamPlace,
+  tileLook,
+  tryPathFor,
+  tryPathLabel,
+  wallSubtitle,
+  withMotion,
+} from "./cameraState";
 
 const NOW = Date.parse("2026-12-04T16:42:07Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -149,11 +171,97 @@ describe("stream badge", () => {
     expect(streamBadge(stream())).toBe("HD · LAN");
     expect(streamBadge(stream({ height: 360, route: "relay" }))).toBe("SD · Relay");
     expect(streamBadge(stream({ route: null }))).toBe("HD");
+    expect(streamBadge(stream({ route: "direct" }))).toBe("HD · Direct");
+  });
+
+  it("says Cloud for a camera on the cloud path, whatever its route", () => {
+    for (const route of ["lan", "direct", "relay", null] as const) expect(streamBadge(stream({ path: "webrtc", route }))).toBe("HD · Cloud");
+    expect(streamBadge(stream({ path: "webrtc", height: 360 }))).toBe("SD · Cloud");
   });
 
   it("shows nothing while nothing plays", () => {
     expect(streamBadge(undefined)).toBeNull();
     expect(streamBadge(stream({ state: "connecting", height: null }))).toBeNull();
+  });
+});
+
+describe("paths and routes in people's words", () => {
+  it("names each path and route", () => {
+    expect(pathName("tutk")).toBe("LAN");
+    expect(pathName("webrtc")).toBe("Wyze cloud");
+    expect(pathName("rtsp")).toBe("RTSP");
+    expect(pathName("something_new")).toBe("something_new");
+    expect(ROUTE_NAMES).toEqual({ lan: "LAN", direct: "Direct", relay: "Relay" });
+    expect(CLOUD_PATH).toBe("webrtc");
+  });
+
+  it("puts the path then the route, leaving out a route that says nothing more", () => {
+    expect(pathRouteText("tutk", "lan")).toBe("LAN");
+    expect(pathRouteText("tutk", "relay")).toBe("LAN, relay");
+    expect(pathRouteText("tutk", null)).toBe("LAN");
+    expect(pathRouteText("webrtc", "direct")).toBe("Wyze cloud, direct");
+    expect(pathRouteText("webrtc", "relay")).toBe("Wyze cloud, relay");
+    expect(pathRouteText("webrtc", "lan")).toBe("Wyze cloud, LAN");
+  });
+
+  it("a one-word place for the badge and subtitle, none while nothing plays", () => {
+    expect(streamPlace(stream())).toBe("LAN");
+    expect(streamPlace(stream({ route: "relay" }))).toBe("Relay");
+    expect(streamPlace(stream({ path: "webrtc", route: "direct" }))).toBe("Cloud");
+    expect(streamPlace(stream({ state: "offline" }))).toBeNull();
+  });
+
+  it("says why the camera is on its path", () => {
+    const tutk = camera({ path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } });
+    expect(pathReason(tutk, stream({ path: "webrtc", reason: "fallback" }))).toBe("Switched to Wyze cloud after 5 failed LAN tries; LAN again after a restart");
+    expect(pathReason(tutk, stream({ path: "webrtc", reason: "override" }))).toBe("Chosen in Settings, Cameras");
+    expect(pathReason(tutk, stream({ reason: "model" }))).toBe("The usual path for Doorbell v2");
+    // Kept while the camera is not playing: why it is on that path still holds.
+    expect(pathReason(tutk, stream({ state: "offline", path: "webrtc", reason: "fallback" }))).toMatch(/^Switched to Wyze cloud/);
+    expect(pathReason(tutk, stream())).toBeNull();
+    expect(pathReason(tutk, undefined)).toBeNull();
+  });
+});
+
+describe("Try Wyze cloud", () => {
+  const offers = { capabilities: ["stream_path" as const], path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } };
+  const offline = stream({ state: "offline", path: "tutk", route: null, height: null, lastError: { code: "timeout", message: "x", at: iso(NOW) } });
+
+  it("shows on an offline camera that offers the cloud path and is not on it", () => {
+    const look = tileLook(camera({ ...offers, state: "offline" }), offline, NOW);
+    expect(look.action).toBe("retry");
+    expect(look.tryPath).toEqual({ camera: "demo:1", path: "webrtc" });
+    expect(tryPathLabel("webrtc")).toBe("Try Wyze cloud");
+  });
+
+  it("is hidden without stream_path, without the cloud path offered, when pinned to it or already on it, and when not offline", () => {
+    expect(tryPathFor(camera({ ...offers, capabilities: [] }), offline)).toBeNull();
+    expect(tryPathFor(camera({ ...offers, path: { preferred: "tutk", override: null, offered: ["tutk"] } }), offline)).toBeNull();
+    expect(tryPathFor(camera({ ...offers, path: { preferred: "tutk", override: null } }), offline)).toBeNull();
+    expect(tryPathFor(camera({ ...offers, path: { preferred: "tutk", override: "webrtc", offered: ["tutk", "webrtc"] } }), offline)).toBeNull();
+    expect(tryPathFor(camera(offers), { ...offline, path: "webrtc" })).toBeNull();
+    expect(tileLook(camera({ ...offers, state: "live" }), stream(), NOW).tryPath).toBeUndefined();
+    // While Retry runs it is gone with the watermark.
+    const look = tileLook(camera({ ...offers, state: "offline" }), offline, NOW);
+    expect(retryingLook(look, "Front door").tryPath).toBeNull();
+  });
+});
+
+describe("the Settings path choice", () => {
+  it("lists Auto and each offered path, the cloud path noting the internet", () => {
+    const choices = pathChoices(camera({ capabilities: ["stream_path"], path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } }));
+    expect(choices).toEqual([
+      { path: null, label: "Auto", note: "The usual path for this model" },
+      { path: "tutk", label: "LAN", note: null },
+      { path: "webrtc", label: "Wyze cloud", note: "Goes through the internet" },
+    ]);
+    expect(pathChoiceLabel(null)).toBe("Stream path: Auto");
+    expect(pathChoiceLabel("webrtc")).toBe("Stream path: Wyze cloud");
+  });
+
+  it("is hidden for a camera without stream_path, and is just Auto when nothing is offered", () => {
+    expect(pathChoices(camera({ path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } }))).toBeNull();
+    expect(pathChoices(camera({ capabilities: ["stream_path"] }))?.map((c) => c.label)).toEqual(["Auto"]);
   });
 });
 
