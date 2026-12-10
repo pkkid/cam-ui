@@ -17,12 +17,17 @@ import (
 // changes.
 type camera struct {
 	cfg     CameraConfig
-	clip    string      // demo clip name; "" unless a demo source
-	wyze    *wyzeSource // nil unless a Wyze source
-	canPTZ  bool        // the source says "ptz=true" (ptz.go)
-	ptz     ptzState    // the Wyze session pan and tilt go over
-	status  CameraStatus
-	viewers map[*webrtc.Conn]struct{}
+	clip    string        // demo clip name; "" unless a demo source
+	wyze    *wyzeSource   // nil unless a Wyze source
+	canPTZ  bool          // the source says "ptz=true" (ptz.go)
+	session sessionHolder // the Wyze session pan, tilt and settings go over (wyze.go)
+	// offers is the settings the source lists ("settings=night_vision,flip",
+	// settings.go); demoSettings keeps a demo camera's values, as its
+	// virtual pan position, across restarts and quality switches.
+	offers       map[string]bool
+	demoSettings map[string]any
+	status       CameraStatus
+	viewers      map[*webrtc.Conn]struct{}
 
 	recv *core.Receiver
 	// feed serializes frames into recv with viewers attaching to and
@@ -127,6 +132,7 @@ func (s *Server) accept(cam *camera) error {
 			return err
 		}
 		cam.canPTZ = sourcePTZ(cam.cfg.Source)
+		cam.offers = sourceSettings(cam.cfg.Source)
 		return nil
 	}
 	name, err := demoClipName(cam.cfg.Source)
@@ -134,6 +140,7 @@ func (s *Server) accept(cam *camera) error {
 		return err
 	}
 	cam.clip = name
+	cam.offers, cam.demoSettings = sourceSettings(cam.cfg.Source), map[string]any{}
 	if cam.canPTZ = sourcePTZ(cam.cfg.Source); cam.canPTZ {
 		cam.status.PTZ = &PTZPosition{}
 	}
@@ -272,6 +279,7 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /cameras/{id}/ptz", s.handlePTZ)
+	mux.HandleFunc("POST /cameras/{id}/settings", s.handleSetting)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})

@@ -936,7 +936,7 @@ stream server).
 - scope: A written spike; no product code and no real camera. Compare (a) LAN search by broadcasting the UID on the local subnet (fixes stale IPs on the same subnet, not VLANs), (b) server-assisted P2P through the TUTK master servers as go2rtc's classic `pkg/tutk` does for Xiaomi on port 10001, ported to the DTLS stack Wyze uses, and (c) true relay through TUTK relay servers (no MIT or Unlicense description found while planning). For each: what go2rtc has, what public non-AGPL sources describe, the protocol work and fork patch it needs, what only a real camera can prove, and one maintainer runbook step that would prove it without an agent touching a camera. End with a recommendation and its size.
 - done when: the doc is merged with a recommendation; the maintainer's choice is written into M6.9 (its scope, or "moved to M7").
 
-### M6.4 Settings over the camera session: plumbing ☐
+### M6.4 Settings over the camera session: plumbing ✅ (#166)
 - after: M6.2
 - docs: architecture/stream-server.md (Pan and tilt), architecture/commands.md (camera), architecture/backends.md, reviews/M5.md (question 2)
 - files: streamd/settings.go, streamd/settings_test.go, streamd/api.go, streamd/ptz.go, streamd/wyze.go, streamd/demo.go, streamd/demo_test.go, src/core/streams/client.ts, src/core/streams/client.test.ts, src/core/streams.ts, src/core/demo/streams.ts, src/main/streamd.ts, src/main/streamd.test.ts, src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/model.ts (small: `logo`), src/core/backend.ts (small: the session route in `CAPABILITY_METHODS`), test/fake-streamd/server.ts, src/cli/format.ts, docs/architecture/stream-server.md (a Settings section), docs/architecture/commands.md (small)

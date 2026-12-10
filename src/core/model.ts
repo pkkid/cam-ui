@@ -42,6 +42,7 @@ export const CAPABILITIES = [
   "night_vision",
   "status_light",
   "flip",
+  "logo",
   "spotlight",
   "floodlight",
   "siren",
@@ -108,6 +109,8 @@ export type Camera = {
     nightVision: NightVision | null;
     statusLight: boolean | null;
     flipped: boolean | null;
+    /** The brand's logo watermark shown on the picture, for a camera with `logo`. Absent or null when not known. */
+    logo?: boolean | null;
     /** On, for a camera with `spotlight`. Absent or null when the brand does not report it. */
     spotlight?: boolean | null;
     /** On, for a camera with `floodlight`. Absent or null when the brand does not report it. */

@@ -192,9 +192,10 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
 | `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
 | `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
-| `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | | v1 |
-| `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | | v1 |
-| `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees | v1 |
+| `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
+| `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | Routed as night vision | v1 |
+| `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
+| `camera.logo.set` | write | `camera`, `enabled` | `logo` | Shows or hides the brand's logo on the picture; always over the camera session. `settings.logo` | v1 |
 | `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight (which models: M4.2's property map). `settings.spotlight` | v1 |
 | `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | `settings.floodlight` | v1 |
 | `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze (and the demo) stop it after about 30s | v1 |
