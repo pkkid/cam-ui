@@ -162,17 +162,23 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
   /** Sources read with `streamSource` (secret): a path other than the brand's own, or a fresher signaling source. */
   const extra = new Map<CameraId, StreamSource>();
   /** `streamSource` calls in flight, one per camera. */
-  const asking = new Map<CameraId, Promise<StreamSource | null>>();
+  const asking = new Map<string, Promise<StreamSource | null>>();
   /** Signaling refreshes in flight, one per camera (the brand read and the resend). */
   const refreshing = new Map<CameraId, Promise<void>>();
 
-  /** One `streamSource` call per camera at a time; callers that arrive meanwhile share it. Null without the method. */
+  /**
+   * One `streamSource` call per camera and path at a time; callers that arrive meanwhile share it. Null without the
+   * method, or when the brand answers for another camera or path.
+   */
   const askSource = (backend: Backend, camera: CameraId, path: StreamPath): Promise<StreamSource | null> => {
     if (!backend.streamSource) return Promise.resolve(null);
-    const inFlight = asking.get(camera);
+    const key = `${camera}|${path}`;
+    const inFlight = asking.get(key);
     if (inFlight) return inFlight;
-    const p = (backend.streamSource as NonNullable<Backend["streamSource"]>)(camera, path).finally(() => asking.delete(camera));
-    asking.set(camera, p);
+    const p = (backend.streamSource as NonNullable<Backend["streamSource"]>)(camera, path)
+      .then((got) => (got && got.camera === camera && got.path === path ? got : null))
+      .finally(() => asking.delete(key));
+    asking.set(key, p);
     return p;
   };
 
@@ -187,7 +193,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
     if (want === null || want === s.path) return s;
     try {
       const fresh = await askSource(backend, s.camera, want);
-      if (!fresh || fresh.camera !== s.camera) return undefined;
+      if (!fresh) return undefined;
       extra.set(s.camera, fresh);
       return fresh;
     } catch {
@@ -350,7 +356,7 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       }
       const path = current?.cameras.find((c) => c.id === camera)?.path ?? FALLBACK_PATH;
       const fresh = await askSource(backend, camera, path);
-      if (fresh && fresh.camera === camera) extra.set(camera, { ...fresh, path });
+      if (fresh) extra.set(camera, fresh);
       dirty = true;
       await sync();
     })().finally(() => refreshing.delete(camera));
@@ -505,11 +511,13 @@ export function createLiveStreams(opts: LiveStreamsOptions): LiveStreams {
       if (backend) {
         // A source installed by streamSource (a fallback's, a pin's, a refreshed signaling one) is asked for again;
         // when that fails the camera keeps the one it has (a fallback stays a fallback).
+        // Only one on the path the camera is sent on: a source left from an ended fallback or pin is not asked for.
         const installed = extra.get(camera);
-        if (installed) {
+        const applied = current?.cameras.find((c) => c.id === camera)?.path;
+        if (installed?.path && installed.path === applied) {
           try {
-            const fresh = await askSource(backend, camera, installed.path ?? FALLBACK_PATH);
-            if (fresh && fresh.camera === camera) extra.set(camera, { ...fresh, path: installed.path });
+            const fresh = await askSource(backend, camera, installed.path);
+            if (fresh) extra.set(camera, fresh);
           } catch {
             log("[cam-ui] a camera refresh failed");
           }

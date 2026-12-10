@@ -682,6 +682,21 @@ describe("fallback and signaling refresh", () => {
     expect((await live.status("wyze:A"))[0]?.reason).toBe("fallback");
   });
 
+  it("Retry after a pin to tutk ended the fallback asks for no webrtc source, and a source for another path is ignored", async () => {
+    const { b, live, fail, sent, settings } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    await settings.update({ cameras: { "wyze:A": { path: "tutk" } } });
+    await live.resync();
+    await live.restart("wyze:A");
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.path).toBe("tutk");
+
+    const other = setup();
+    (other.b.backend as { streamSource: unknown }).streamSource = async () => src("wyze:A", "192.0.2.99");
+    for (let i = 0; i < 5; i++) await other.fail();
+    expect(other.sent()).toMatchObject({ path: "tutk", source: src("wyze:A", "192.0.2.10").url });
+  });
+
   it("an unrelated rebuild keeps an aging fallback source, so a healthy session is not redialed", async () => {
     const { b, live, fail, sent, tick } = setup({ ttl: 60_000 });
     for (let i = 0; i < 5; i++) await fail();
