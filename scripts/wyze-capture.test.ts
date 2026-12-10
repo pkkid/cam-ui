@@ -609,6 +609,72 @@ describe("wyze-capture terminal input", () => {
   });
 });
 
+describe("wyze-capture sign-in from the environment", () => {
+  const ENV = { WYZE_EMAIL: PLANTED.email, WYZE_PASSWORD: PLANTED.password, WYZE_KEY_ID: PLANTED.keyId, WYZE_API_KEY: PLANTED.apiKey };
+
+  async function envRun(env: Record<string, string> | undefined, mfa: "none" | "totp" | "sms" = "sms") {
+    const wyze = fakeWyze({ mfa });
+    const { ask, asked } = answers();
+    const logs: string[] = [];
+    const opts = { ask, post: wyze.post, log: (m: string) => logs.push(m), wait: async () => {}, ...(env ? { env } : {}) };
+    const files: { name: string; text: string }[] = await cap.capture(opts);
+    return { files, calls: wyze.calls, asked, logs, all: files.map((f) => f.text).join("\n") };
+  }
+
+  it("uses all four values from the environment and asks only for the code", async () => {
+    const r = await envRun(ENV);
+    expect(r.asked).toEqual(["Code: "]);
+    const login = r.calls[0];
+    expect(login.body).toMatchObject({ email: PLANTED.email, password: cap.hashPassword(PLANTED.password) });
+    expect(login.headers).toMatchObject({ keyid: PLANTED.keyId, apikey: PLANTED.apiKey });
+    expect(r.logs).toEqual(expect.arrayContaining(cap.ENV_NAMES.map((n: string) => `Using ${n} from the environment.`)));
+    expectNoPlanted(r.all);
+    expectNoPlanted(r.logs.join("\n"));
+  });
+
+  it("asks only for the values the environment lacks (empty counts as missing)", async () => {
+    const r = await envRun({ WYZE_EMAIL: PLANTED.email, WYZE_KEY_ID: PLANTED.keyId, WYZE_PASSWORD: "" }, "none");
+    expect(r.asked).toEqual(["Wyze password: ", "API Key: "]);
+    expect(r.calls[0].body).toMatchObject({ email: PLANTED.email, password: cap.hashPassword(PLANTED.password) });
+    expect(r.logs.filter((l) => l.startsWith("Using "))).toEqual(["Using WYZE_EMAIL from the environment.", "Using WYZE_KEY_ID from the environment."]);
+    expectNoPlanted(r.logs.join("\n"));
+  });
+
+  it("reads nothing from process.env unless main passes it", async () => {
+    const saved = Object.fromEntries(cap.ENV_NAMES.map((n: string) => [n, process.env[n]]));
+    Object.assign(process.env, ENV);
+    try {
+      const r = await envRun(undefined, "none");
+      expect(r.asked).toEqual(["Wyze email: ", "Wyze password: ", "Key ID: ", "API Key: "]);
+    } finally {
+      for (const [n, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[n];
+        else process.env[n] = v;
+      }
+    }
+  });
+
+  it("still refuses without a TTY or under tests and CI with every value set, printing none", () => {
+    const base = { ...process.env, ...ENV };
+    delete base.VITEST;
+    delete base.CI;
+    const cases: [Record<string, string | undefined>, RegExp][] = [
+      [base, /needs a terminal/],
+      [{ PATH: process.env.PATH, ...ENV, VITEST: "true" }, /never runs/],
+      [{ PATH: process.env.PATH, ...ENV, CI: "1" }, /never runs/],
+    ];
+    for (const [env, reason] of cases) {
+      for (const args of [[], ["--paths"]]) {
+        const res = spawnSync(process.execPath, [SCRIPT, ...args], { env, input: "", encoding: "utf8", timeout: 20_000 });
+        expect(res.status).toBe(2);
+        expect(res.stderr).toMatch(reason);
+        expectNoPlanted(`${res.stdout}\n${res.stderr}`);
+        expect(`${res.stdout}${res.stderr}`).not.toMatch(/WYZE_/);
+      }
+    }
+  });
+});
+
 describe("wyze-capture against the fake Wyze", () => {
   /**
    * The capture's requests, sent over loopback to test/fake-wyze. The fake
