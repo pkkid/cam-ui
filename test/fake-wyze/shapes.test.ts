@@ -95,6 +95,10 @@ afterAll(async () => {
 });
 
 const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
+/** The paths capture (2026-12-10): `<model label>.get-streams.<form>.json` and `summary.json`. */
+const PATHS_DIR = join(DIR, "paths");
+const pathFiles = readdirSync(PATHS_DIR).filter((f) => f.endsWith(".json") && f !== "summary.json").sort();
+const loadPaths = (file: string): Capture => JSON.parse(readFileSync(join(PATHS_DIR, file), "utf8")) as Capture;
 
 describe("fake Wyze shapes match the capture", () => {
   it("has a capture for every endpoint the capture script calls", () => {
@@ -159,6 +163,39 @@ describe("fake Wyze shapes match the capture", () => {
       throw new Error(`no fake request for ${file}: add one here`);
     }
     expect(shapeOf(fake)).toEqual(capturedShape(cap.response));
+  });
+
+  it("has a get-streams capture for each model of the paths summary, answered on the Android form", () => {
+    const summary = loadPaths("summary.json") as unknown as { models: Record<string, { product_model: string; streams: { form: string | null } }> };
+    expect(Object.keys(summary.models).length).toBeGreaterThan(0);
+    for (const [label, m] of Object.entries(summary.models)) {
+      expect(m.streams.form, label).toBe("android");
+      expect(pathFiles).toContain(`${label}.get-streams.android.json`);
+    }
+  });
+
+  it.each(pathFiles)("paths/%s", async (file) => {
+    const cap = loadPaths(file);
+    const label = file.split(".")[0] as string;
+    const summary = loadPaths("summary.json") as unknown as { models: Record<string, { product_model: string }> };
+    const model = summary.models[label]?.product_model;
+    if (!model) throw new Error(`no model for ${file} in paths/summary.json`);
+    expect(cap.endpoint).toBe(`POST app-core ${PATHS.getStreams} (android signed)`);
+    const d = deviceOf(model);
+    // The capture's request: one device, provider webrtc, trickle ICE.
+    const fake = await postSigned(PATHS.getStreams, { device_list: [{ device_id: d.mac, device_model: d.product_model, provider: "webrtc", parameters: { use_trickle: true } }] });
+    expect(fake.code).toBe("1");
+    expect(shapeOf(fake)).toEqual(capturedShape(cap.response));
+    // The same IoT keys, an AWS-style signed URL (loopback here), and the captured mix of TURN and STUN.
+    const entry = (fake.data as { property: Record<string, number>; params: { signaling_url: string; ice_servers: { url: string; username: string }[] } }[])[0];
+    const captured = (cap.response as { data: { property: Record<string, number> }[] }).data[0];
+    expect(Object.keys(entry?.property ?? {}).sort()).toEqual(Object.keys(captured?.property ?? {}).sort());
+    const u = new URL(entry?.params.signaling_url ?? "");
+    const keys = (loadPaths("summary.json") as unknown as { models: Record<string, { streams: { amzQueryKeys: string[]; iceSchemes: Record<string, number> } }> }).models[label]?.streams;
+    expect([...u.searchParams.keys()].sort()).toEqual(keys?.amzQueryKeys);
+    const schemes = entry?.params.ice_servers.map((x) => x.url.split(":")[0]) ?? [];
+    expect({ turn: schemes.filter((x) => x === "turn").length, stun: schemes.filter((x) => x === "stun").length }).toEqual(keys?.iceSchemes);
+    expect(entry?.params.ice_servers.filter((x) => x.url.startsWith("stun:")).every((x) => x.username === "")).toBe(true);
   });
 
   it("the shape helpers tell different shapes apart", () => {

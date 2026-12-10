@@ -84,7 +84,8 @@ describe("Wyze cameras", () => {
       expect(cam?.firmware).toBe(d?.firmware_ver);
       if (e.supported) {
         expect(cam?.capabilities.slice(0, 3)).toEqual(["quality", "stream_path", "snapshot"]);
-        expect(cam?.path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
+        // WebRTC is offered beside TUTK for the models the path capture shows answering get-streams (models.ts).
+        expect(cam?.path).toEqual({ preferred: "tutk", override: null, offered: ["HL_CAM4", "WYZE_CAKP2JFUS"].includes(d?.product_model ?? "") ? ["tutk", "webrtc"] : ["tutk"] });
       } else {
         expect(cam?.capabilities).toEqual(["snapshot"]);
         expect(cam?.path.preferred).toBeNull();

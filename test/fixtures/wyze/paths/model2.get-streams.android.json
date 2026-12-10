@@ -1,0 +1,36 @@
+{
+  "endpoint": "POST app-core /app/v4/camera/get-streams (android signed)",
+  "captured": "2026-12-10",
+  "response": {
+    "code": "1",
+    "ts": "integer",
+    "msg": "string",
+    "data": [
+      {
+        "property": {
+          "iot-device::iot-state": 1,
+          "iot-device::iot-power": 1
+        },
+        "device_id": "string:hex",
+        "provider": "string",
+        "params": {
+          "signaling_url": "string:url:wss:kinesisvideo.us-west-2.amazonaws.com",
+          "auth_token": "string",
+          "ice_servers": [
+            {
+              "url": "string:ice:turn:udp",
+              "username": "string",
+              "credential": "string"
+            },
+            {
+              "url": "string:ice:stun",
+              "username": "string:empty",
+              "credential": "string:empty"
+            }
+          ]
+        }
+      }
+    ],
+    "traceId": "string:hex"
+  }
+}

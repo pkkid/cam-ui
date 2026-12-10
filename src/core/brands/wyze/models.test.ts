@@ -28,7 +28,8 @@ describe("Wyze models", () => {
         expect(WYZE_CAPABILITIES).toContain(c);
       }
       if (info.path) {
-        expect(path).toEqual({ preferred: "tutk", override: null, offered: ["tutk"] });
+        // WebRTC beside TUTK only where the path capture (2026-12-10) shows get-streams answering; TUTK stays preferred.
+        expect(path).toEqual({ preferred: "tutk", override: null, offered: info.webrtc ? ["tutk", "webrtc"] : ["tutk"] });
         // The stream's capabilities, plus exactly the property map's controls: none without an entry.
         expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : []), ...(info.events ? ["events", "event_clips"] : [])]);
       }
@@ -37,6 +38,13 @@ describe("Wyze models", () => {
         expect(path).toEqual({ preferred: null, override: null, offered: [] });
       }
     }
+  });
+
+  it("offers webrtc only for HL_CAM4 and WYZE_CAKP2JFUS (path capture 2026-12-10), prefers it for none, and keeps Gwell models unsupported", () => {
+    const webrtc = Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).path.offered?.includes("webrtc"));
+    expect(webrtc.sort()).toEqual(["HL_CAM4", "WYZE_CAKP2JFUS"]);
+    expect(Object.keys(WYZE_MODELS).filter((m) => modelCapabilities(m).path.preferred === "webrtc")).toEqual([]);
+    for (const m of ["HL_PAN4", "GW_GC1", "GW_GC2", "GW_BE1", "GW_DBD"]) expect(modelInfo(m).path, m).toBeNull();
   });
 
   it("gives pan and tilt to Cam Pan v3 only (go2rtc PR #2761), not Pan v1, v2, Pro or v4", () => {
