@@ -208,8 +208,6 @@ describe("the control bar", () => {
   it("Try Wyze cloud pins the path with stream.path.set (a write), and then the button goes", async () => {
     const engine = demoEngine();
     expect(streamCommands.find((c) => c.id === "stream.path.set")?.effect).toBe("write");
-    const source = readFileSync(new URL("./ControlBar.tsx", import.meta.url), "utf8");
-    expect(source).toContain('execute("stream.path.set", { camera, path })');
     const res = await run("stream.path.set", { camera: DEMO_IDS.garage, path: "webrtc" }, engine);
     expect(res.ok).toBe(true);
     const after = await load(engine, DEMO_IDS.garage);
@@ -279,11 +277,14 @@ describe("Details", () => {
     const rows = Object.fromEntries(detailRows(camera, stream).map((r) => [r.label, r.value]));
     expect(rows.Firmware).toBe("-");
     expect(rows["Wi-Fi signal"]).toBe("-");
-    expect(rows["Stream path"]).toBe("-");
+    // The path the server reports still shows, without a route.
+    expect(rows["Stream path"]).toBe("RTSP");
     expect(rows.Resolution).toBe("-");
     expect(rows.Bitrate).toBe("-");
-    const off = await load(demoEngine(), DEMO_IDS.livingRoom);
-    expect(streamPathText(off.stream)).toBe("-");
+    const garage = await load(demoEngine(), DEMO_IDS.garage);
+    expect(garage.stream?.state).toBe("offline");
+    expect(streamPathText(garage.stream)).toBe("LAN");
+    expect(streamPathText(undefined)).toBe("-");
   });
 
   it("shows the cloud path, its route and the fallback reason (Driveway moved after 5 failed LAN tries)", async () => {

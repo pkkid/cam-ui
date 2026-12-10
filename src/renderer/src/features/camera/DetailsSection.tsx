@@ -25,10 +25,10 @@ export function signalBars(dbm: number | null): number {
   return 0;
 }
 
-/** "LAN", "LAN, relay", "Wyze cloud, direct"; "-" while nothing plays. */
+/** "LAN", "LAN, relay", "Wyze cloud, direct": the route only while playing; "-" with no path. */
 export function streamPathText(stream: StreamStatus | undefined): string {
-  if (!stream?.path || stream.state !== "live") return MISSING;
-  return pathRouteText(stream.path, stream.route);
+  if (!stream?.path) return MISSING;
+  return pathRouteText(stream.path, stream.state === "live" ? stream.route : null);
 }
 
 export type DetailRow = {

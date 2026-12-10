@@ -123,7 +123,7 @@ function TryPathButton({ camera, path }: { camera: string; path: string }) {
     setRunning(false);
     if (!res.ok) return toast.error(`Couldn't switch to ${pathName(path)}`, { detail: res.error.message });
     invalidate(affectedBy("stream.path.set"));
-    toast.success(`Streaming over ${pathName(path)}`);
+    toast.success(`Stream path set to ${pathName(path)}`);
   };
   return (
     <Button variant="outline" size="tool" className="ms-2" onClick={() => void run()} disabled={running} title={tryPathTitle(path)}>
