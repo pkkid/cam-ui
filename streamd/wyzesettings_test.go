@@ -13,11 +13,6 @@ import (
 // empty and a Wyze camera sends nothing for any setting, even when its
 // source lists them all.
 func TestWyzeSettingFramesEmpty(t *testing.T) {
-	for name := range settingValues {
-		if wyzeSettingFrames[name] != nil {
-			t.Errorf("%s has a Wyze frame with no recorded source", name)
-		}
-	}
 	if len(wyzeSettingFrames) != 0 {
 		t.Errorf("wyzeSettingFrames has %d entries, want 0", len(wyzeSettingFrames))
 	}

@@ -56,8 +56,9 @@ into the docs they affect.
    session, but no public, non-AGPL source shows their K-commands and
    payloads (the search and every source checked:
    [endpoints.md](wyze-api/endpoints.md#camera-session-settings)). They
-   stay hidden on Wyze cameras; streamd's route and the commands are ready
-   for an entry. Open: a permissive source, or a capture the maintainer
+   stay hidden on Wyze cameras. streamd's route and the commands are
+   ready; a future entry also needs the Wyze backend to list it in
+   `sessionSettings`. Open: a permissive source, or a capture the maintainer
    decides may serve as the source.
 6. **Two-way audio:** go2rtc supports the Wyze backchannel; how does the
    renderer's microphone track reach it over our WebRTC session?
