@@ -14,6 +14,7 @@ import (
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/h264"
+	"github.com/AlexxIT/go2rtc/pkg/tutk/dtls"
 	"github.com/AlexxIT/go2rtc/pkg/wyze"
 	"github.com/pion/rtp"
 )
@@ -21,6 +22,9 @@ import (
 // The Wyze source, "wyze://<ip>[:port]?uid=..&enr=..&mac=..&model=..&dtls=true",
 // is the URL shape go2rtc v1.10.0's pkg/wyze takes, built by the Wyze
 // backend. It plays over go2rtc's LAN TUTK producer only: no relay, no KVS.
+// When the camera does not answer at that IP, streamd searches the LAN for
+// its UID once (the pkkid/go2rtc search patch in PATCHES.md) and plays the
+// camera it finds there, still on the LAN.
 // The URL carries the camera's keys, so no part of it is ever logged or
 // put in an error; failures become fixed messages with a code the engine
 // can act on (docs/architecture/stream-server.md#wyze-paths-per-camera).
@@ -226,6 +230,56 @@ func init() {
 	dialWyze.Store(&d)
 }
 
+// wyzeSearcher dials a camera found by a LAN search for its UID, and
+// returns the address ("ip:port") it was found at. The URL's host is not
+// used.
+type wyzeSearcher func(rawURL string) (wyzeProducer, string, error)
+
+// searchWyze holds the searcher; atomic so a test can swap it.
+var searchWyze atomic.Pointer[wyzeSearcher]
+
+// searchTargets lists where a search is sent: the directed broadcast
+// address of each up IPv4 interface. Tests point it at loopback, so no
+// test ever broadcasts on a real interface.
+var searchTargets atomic.Pointer[func() ([]dtls.SearchTarget, error)]
+
+func init() {
+	t := dtls.SearchTargets
+	searchTargets.Store(&t)
+	s := wyzeSearcher(func(rawURL string) (wyzeProducer, string, error) {
+		targets, err := (*searchTargets.Load())()
+		if err != nil || len(targets) == 0 {
+			return nil, "", errWyzeTimeout
+		}
+		p, err := wyze.NewSearchProducer(rawURL, targets)
+		if err != nil {
+			return nil, "", err
+		}
+		found, ok := foundHost(p.RemoteAddr)
+		if !ok {
+			_ = p.Stop()
+			return nil, "", errWyzeFailed
+		}
+		return p, found, nil
+	})
+	searchWyze.Store(&s)
+}
+
+// foundHost is a search's "ip:port" when it is an IPv4 address and a port,
+// as a wyze:// source holds them.
+func foundHost(addr string) (string, bool) {
+	h, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", false
+	}
+	ip := net.ParseIP(h).To4()
+	n, err := strconv.Atoi(p)
+	if ip == nil || err != nil || n < 1 || n > 65535 {
+		return "", false
+	}
+	return ip.String() + ":" + strconv.Itoa(n), true
+}
+
 // classifyWyze maps a go2rtc dial error to a coded one. It reads go2rtc's
 // wrapping text (pinned at v1.10.0) and never keeps it.
 func classifyWyze(err error) error {
@@ -246,7 +300,8 @@ func classifyWyze(err error) error {
 	case strings.Contains(s, "handshake failed"), strings.Contains(s, "av login"),
 		strings.Contains(s, "K10001"), strings.Contains(s, "K10002"), strings.Contains(s, "K10003"):
 		return errWyzeAuth
-	case strings.Contains(s, "discovery timeout"), strings.Contains(s, "wyze: probe"),
+	case errors.Is(err, dtls.ErrSearchTimeout),
+		strings.Contains(s, "discovery timeout"), strings.Contains(s, "wyze: probe"),
 		errors.As(err, &ne) && ne.Timeout():
 		return errWyzeTimeout
 	}
@@ -331,10 +386,11 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 	defer close(done)
 	report := s.reporter(cam, gen)
 	defer close(report)
-	dial := *dialWyze.Load()
+	dial, search := *dialWyze.Load(), *searchWyze.Load()
 	type dialed struct {
-		prod wyzeProducer
-		err  error
+		prod  wyzeProducer
+		found string // the address a LAN search found the camera at, if one did
+		err   error
 	}
 	ch := make(chan dialed) // unbuffered: the player or the dial owns the producer, never both
 	go func() {
@@ -353,8 +409,18 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		default:
 		}
 		p, err := dial(src)
+		found := ""
+		if err != nil && classifyWyze(err) == errWyzeTimeout {
+			// Not at the IP Wyze reported: search the LAN for it once.
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			p, found, err = search(src)
+		}
 		select {
-		case ch <- dialed{p, err}:
+		case ch <- dialed{p, found, err}:
 			handed = true
 		case <-stop:
 			if p != nil {
@@ -397,7 +463,12 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		}
 		cam.feed.Unlock()
 		cam.status.setLive("h264", width, height, 0)
-		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only
+		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only, searched or not
+		if d.found != "" {
+			// Redials go to the found address until the source changes.
+			cam.wyze.host = d.found
+			s.log.Info("lan_search", Entry{Camera: cam.cfg.ID, Msg: "found the camera by a LAN search"})
+		}
 		s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
 	}
 

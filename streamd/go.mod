@@ -34,4 +34,4 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 )
 
-replace github.com/AlexxIT/go2rtc => github.com/pkkid/go2rtc v0.0.0-20261210001252-60f2f01c90af
+replace github.com/AlexxIT/go2rtc => github.com/pkkid/go2rtc v0.0.0-20261210013016-57103efe0a99

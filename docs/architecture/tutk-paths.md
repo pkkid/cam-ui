@@ -282,5 +282,13 @@ whose Wyze-reported IP is stale on the same subnet", and the route stays
 
 ## Maintainer's choice
 
-Pending. The lead records the choice here and in M6.9's block in
-[roadmap.md](../roadmap.md).
+**Option a**, chosen by the maintainer after M6.3 (#163), and built in
+M6.9 (#156): the fork branch `cam-ui/lan-search` in `streamd/PATCHES.md`,
+and [stream-server.md](stream-server.md#wyze-source). As built, the
+search never sends the auth key (no camera has yet been shown to need
+it, so security.md has nothing new to say); the empty auth field and the
+handshake after a search are M6.9's MANUAL lines.
+
+**Option b** moves to M7, to start only if the M6.1 capture shows a TUTK
+model that plays remotely in the Wyze app but has no `get-streams`
+answer. **Option c** is not planned.

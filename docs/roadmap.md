@@ -971,13 +971,13 @@ stream server).
 - scope: Fill M6.4's frame table for night vision, status light, flip and the logo, per model, only where a public non-AGPL source shows the K-command and its payload, cited beside it. While planning none was found: go2rtc has no settings K-commands; kroo/wyzecam (MIT) has only reads (K10620 night mode, K10640 spotlight); wyze-sdk has none; wyzeapy (GPL-3.0) and docker-wyze-bridge (AGPL) are read-only references. Read back state through K10020 or K10620 where an MIT description makes the reply parseable; otherwise the setting reads `null`. `properties.ts` marks those controls' route as the session, so the capability is granted only from a map entry. If no source is found by the time wave 3 starts, the story closes with the search recorded in endpoints.md and the controls hidden (decided at M5.R).
 - done when: Go tests show the exact frame bytes per mapped setting against a stub session; core tests grant only mapped controls; endpoints.md lists each id with its source, or the search; MANUAL lines cover each mapped write.
 
-### M6.9 TUTK remote path ☐
+### M6.9 TUTK remote path: LAN search ☐
 - after: M6.3, M6.4, M6.5, M6.6
-- blocked: the maintainer's choice after M6.3 (build option a, b or c, or move to M7)
+- decided: option a of tutk-paths.md, LAN search by UID broadcast (maintainer, after M6.3 #163). Option b moves to M7, only if the capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer; c is not planned.
 - docs: architecture/tutk-paths.md, architecture/stream-server.md
-- files: streamd/wyze.go, streamd/wyze_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, docs/architecture/stream-server.md (small)
-- scope: As decided after M6.3, with any protocol change carried as a fork patch listed in PATCHES.md and offered upstream. Status reports `route: "relay"` or `direct` as the path really runs.
-- done when: Go tests against a stub master or relay server inside the test; no address, UID or key in the logs; a MANUAL line covers a camera on another VLAN.
+- files: streamd/wyze.go, streamd/wyze_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, docs/architecture/stream-server.md (small)
+- scope: A fork patch in `pkkid/go2rtc` (listed in PATCHES.md, not yet offered upstream) adds a search mode to go2rtc's DTLS dial: IOTC framing only, the stage 1 discovery with the auth key field empty sent to the directed broadcast address of each up IPv4 interface on port 32761; answers from inside those subnets are candidates that only the DTLS handshake authenticates. `streamd/wyze.go` searches once after unicast discovery times out; a found camera plays with `route: "lan"` and keeps its found address until the source changes. No address or UID is logged.
+- done when: Go tests with a stub camera on loopback and an injectable broadcast target (never a real interface) cover a found camera, a failed handshake skipped for the next candidate, answers from outside the subnet or naming another UID ignored, and the empty auth key field; streamd tests cover a search after a timeout, redials to the found address, a failed search reporting `timeout`, no search after `auth`, and no address, UID or key in the logs; MANUAL lines cover a camera whose Wyze-reported IP is stale on the same subnet playing after a search, the camera answering with the auth key field empty, and the handshake after a search.
 
 ### M6.10 Paths in the window ✅ (#165)
 - after: M6.2, M6.4
