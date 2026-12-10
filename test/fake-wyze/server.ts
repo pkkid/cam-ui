@@ -13,6 +13,7 @@
  *   POST /app/v2/device/set_property        sets one property (`pid`, `pvalue`) of a device
  *   POST /app/v2/auto/run_action            power, restart and siren actions
  *   POST /app/v4/device/get_event_list      app-core: events, signed (signature2 checked), paged
+ *   POST /app/v4/camera/get-streams         app-core: WebRTC (KVS) stream info, signed, a loopback signaling URL
  *   GET  /media/<file>?sig=...              an event's invented thumbnail or clip (the URL the list gives)
  *
  * Keys and types follow the read-only capture in test/fixtures/wyze/
@@ -57,12 +58,17 @@ export const PATHS = {
   runAction: "/app/v2/auto/run_action",
   /** On the app-core host: a signed request. */
   eventList: "/app/v4/device/get_event_list",
+  /** On the app-core host: a signed request. */
+  getStreams: "/app/v4/camera/get-streams",
   /** The fake's own media host: event thumbnails and clips (Wyze's are a CDN). */
   media: "/media/",
 } as const;
 
 /** Paths on the app-core host: the token comes in a header and every request must carry a good signature. */
-export const SIGNED_PATHS: ReadonlySet<string> = new Set([PATHS.eventList]);
+export const SIGNED_PATHS: ReadonlySet<string> = new Set([PATHS.eventList, PATHS.getStreams]);
+
+/** How long the fake's signaling URLs last (`X-Amz-Expires`), as captured (2026-12-10). */
+export const FAKE_STREAM_TTL_SEC = 1800;
 
 /** The Wyze app's public signing id and secret, as public clients ship them (written separately from the client's signing.ts on purpose). */
 export const FAKE_SIGNING = { appId: "9319141212m2ik", secret: "wyze_app_secret_key_132" } as const;
@@ -128,6 +134,12 @@ export type FakeWyzeOptions = {
   port?: number;
   /** Epoch ms for rate-limit windows and reset times; tests pass the client's clock. */
   clock?: () => number;
+  /**
+   * Where `get-streams` points signaling: a loopback `ws://` origin (the fake
+   * KVS peer). Default: this fake's own origin as `ws://`, which serves no
+   * websocket, so a dial there fails.
+   */
+  signalingOrigin?: string;
 };
 
 export type FakeWyze = {
@@ -170,6 +182,8 @@ export type FakeWyze = {
   refreshDelayMs: number;
   /** The device list of an account, mutable (rename, go offline). */
   devicesOf(email: string): FakeDevice[];
+  /** `X-Amz-Expires` for the next `get-streams` answers, one per answer; then `FAKE_STREAM_TTL_SEC`. */
+  streamTtlSec: number[];
   close(): Promise<void>;
 };
 
@@ -241,6 +255,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       const a = accounts.find((x) => x.email === email);
       return a ? devicesOf(a) : [];
     },
+    streamTtlSec: [],
     close: async () => {},
   };
 
@@ -508,7 +523,56 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       const list = all.slice(0, count).map((e) => ({ ...e, file_list: e.file_list.map((f) => ({ type: f.type, url: signedUrl(f.url) })) }));
       return ok({ event_list: list, next_page: all.length > count });
     }
+    if (path === PATHS.getStreams) {
+      // The capture's request: one device_list entry per camera, provider "webrtc".
+      const asked = Array.isArray(body.device_list) ? (body.device_list as Record<string, unknown>[]) : [];
+      if (!asked.length || asked.some((x) => !x || typeof x.device_id !== "string")) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
+      const mine = devicesOf(account);
+      const found = asked.map((x) => mine.find((d) => d.mac === x.device_id && d.product_type === "Camera" && (!x.device_model || d.product_model === x.device_model)));
+      if (found.some((d) => !d)) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      const ttl = fake.streamTtlSec.shift() ?? FAKE_STREAM_TTL_SEC;
+      return ok((found as FakeDevice[]).map((d) => streamInfo(d, now, ttl)));
+    }
     return send(res, 404, { code: "404", msg: "not found" });
+  };
+
+  /** One camera's `get-streams` entry, keys as captured (2026-12-10); every secret-looking value invented and fresh. */
+  const streamInfo = (d: FakeDevice, now: number, ttlSec: number): Record<string, unknown> => {
+    const rand = (n: number) => randomBytes(n).toString("hex");
+    const clientId = `fake-viewer-${rand(8)}`;
+    const date = new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+    const q = new URLSearchParams({
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-ChannelARN": `arn:aws:kinesisvideo:us-west-2:000000000000:channel/fake-${d.mac}/1`,
+      "X-Amz-ClientId": clientId,
+      "X-Amz-Credential": `FAKEKEY${rand(6).toUpperCase()}/${date.slice(0, 8)}/us-west-2/kinesisvideo/aws4_request`,
+      "X-Amz-Date": date,
+      "X-Amz-Expires": String(ttlSec),
+      "X-Amz-Security-Token": `fake-session-${rand(24)}`,
+      "X-Amz-SignedHeaders": "host",
+      "X-Amz-Signature": rand(32),
+    });
+    const signaling = `${(options.signalingOrigin ?? fake.origin.replace(/^http/, "ws")).replace(/\/$/, "")}/kvs/?${q.toString()}`;
+    const turnUser = `${Math.floor(now / 1000) + ttlSec}:fake-${rand(6)}`;
+    const turnCredential = rand(16);
+    const authToken = `fake-kvs-${rand(16)}`;
+    fake.issued.push(signaling, clientId, turnUser, turnCredential, authToken);
+    return {
+      property: { "iot-device::iot-state": d.conn_state === 1 ? 1 : 0, "iot-device::iot-power": d.device_params.power_switch === 2 ? 0 : 1 },
+      device_id: d.mac,
+      provider: "webrtc",
+      params: {
+        signaling_url: signaling,
+        auth_token: authToken,
+        ice_servers: [
+          { url: "turn:127.0.0.1:3478?transport=udp", username: turnUser, credential: turnCredential },
+          { url: "turn:127.0.0.1:3478?transport=tcp", username: turnUser, credential: turnCredential },
+          { url: "stun:127.0.0.1:3478", username: "", credential: "" },
+          { url: "stun:127.0.0.1:3479", username: "", credential: "" },
+          { url: "stun:127.0.0.1:3480", username: "", credential: "" },
+        ],
+      },
+    };
   };
 
   const server: Server = createServer((req, res) => {

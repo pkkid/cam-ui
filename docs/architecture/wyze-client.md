@@ -142,6 +142,31 @@ checked against the live API by us yet.
   range request and seek, costs one lookup and one media fetch while it is
   cached; a thumbnail the same. Requests that arrive together share one.
 
+## WebRTC sources
+
+- `Backend.streamSource(camera, "webrtc")` (`sources.ts`, `kvs.ts`) asks
+  `get-streams` on app-core, signed, for one camera of a model that offers
+  WebRTC (`models.ts` `webrtc`: `HL_CAM4` and `WYZE_CAKP2JFUS`, from the
+  path capture of 2026-12-10), and maps the answer to a `kvs:` source
+  (docs/wyze-api/endpoints.md#streaming). `"tutk"` answers the camera's
+  `wyze://` source; any other path, model or camera, null.
+- A `query` inside the one limiter: it counts against the shared budget,
+  is retried only as queries are, and fails at once while Wyze's pause
+  lasts. Calls for the same camera while one is in flight share it.
+  Nothing is cached after it answers, so a source is never handed out past
+  its expiry; the engine asks again when one expires
+  (stream-server.md#kvs-source).
+- Offline or off in the answer is `camera_offline`; a refusal or an
+  unusable answer is `brand_error`. The signaling URL, client id, ICE
+  servers and `auth_token` are secret like camera keys: they go only into
+  the source, never into a log line (host and path only), an error or a
+  result.
+- Every captured model plays on the LAN today, so all keep `tutk`
+  preferred and reach WebRTC only by a pin or the engine's fallback after
+  five failed TUTK tries. A model prefers `webrtc` only with the capture
+  or a named public report showing it KVS only. Gwell models stay
+  unsupported.
+
 ## Requests
 
 - An app-like `User-Agent` and the app's version headers, configurable, as

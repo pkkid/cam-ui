@@ -5,7 +5,9 @@
  *
  *   wyze://<ip>?uid=<p2pId>&enr=<enr>&mac=<mac>&model=<model>&dtls=true
  *
- * `&ptz=true` follows for models with the `ptz` capability.
+ * `&ptz=true` follows for models with the `ptz` capability, and
+ * `&settings=<names>` for the controls the property map routes over the
+ * camera session (stream-server.md#settings; none until M6.8 maps one).
  * `dtls=true` only when the camera wants DTLS; go2rtc plays DTLS firmware
  * only, so streamd reports the others as unsupported. Secret: only the
  * stream server client uses these. See docs/architecture/stream-server.md.
@@ -16,7 +18,9 @@ import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
 import { DEVICE_INFO_PATH, IOTC_INFO_PATH, isOpaqueId, listCameras, storedConnections, type WyzeConnection } from "./cameras";
 import type { WyzeClient } from "./client";
+import { fetchKvsSource } from "./kvs";
 import { modelCapabilities, modelInfo } from "./models";
+import { modelControls } from "./properties";
 
 /** How long details asked per camera are trusted before `sources()` asks again. */
 export const IOTC_TTL_MS = 60 * 60 * 1000;
@@ -28,7 +32,22 @@ export function sourceUrl(c: WyzeConnection): string | null {
   if (c.dtls) q.set("dtls", "true");
   // The stream server pans only a source that says it can: from the model's capabilities.
   if (modelCapabilities(c.model).capabilities.includes("ptz")) q.set("ptz", "true");
-  return `wyze://${c.ip}?${q.toString()}`;
+  const settings = sessionSettings(c.model);
+  // Commas stay literal: streamd splits the list on them.
+  return `wyze://${c.ip}?${q.toString()}${settings.length ? `&settings=${settings.join(",")}` : ""}`;
+}
+
+/** The settings streamd takes over the camera session, by name (stream-server.md#settings). */
+export const SESSION_SETTINGS: readonly M.Capability[] = ["night_vision", "status_light", "flip", "logo"];
+
+/**
+ * The model's controls whose route is the camera session, as the property
+ * map (properties.ts) marks them: `via: "session"`, which M6.8 adds where a
+ * public source shows the K-command. Empty until then.
+ */
+export function sessionSettings(model: string): M.Capability[] {
+  const controls = modelControls(model);
+  return SESSION_SETTINGS.filter((name) => (controls[name] as { via?: string } | undefined)?.via === "session");
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -112,4 +131,44 @@ export async function listSources(ctx: WyzeContext, fresh: readonly M.CameraId[]
     if (url) out.push({ camera, url, path });
   }
   return out;
+}
+
+/** True when the client is pointed at a loopback fake (dev and tests): only then may a signaling URL be loopback. */
+function fakeSignaling(ctx: WyzeContext): boolean {
+  const origin = ctx.deps.hosts?.appCore ?? ctx.deps.fakeOrigin ?? null;
+  if (!origin) return false;
+  const host = new URL(origin).hostname;
+  return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+}
+
+/**
+ * `Backend.streamSource`: one fresh source for one camera on one path.
+ * `webrtc`: `get-streams` (kvs.ts), for models that offer it; calls for the
+ * same camera while one is in flight share it, and nothing is kept after it
+ * answers, so a source is never handed out past its expiry. `tutk`: the
+ * camera's `wyze://` source from the stored details. Null for any other
+ * path, a camera that does not offer it, or one not in the account.
+ */
+export function createWyzeStreamSource(ctx: WyzeContext): (camera: M.CameraId, path: M.StreamPath) => Promise<M.StreamSource | null> {
+  const inFlight = new Map<M.CameraId, Promise<M.StreamSource | null>>();
+  const webrtc = (camera: M.CameraId): Promise<M.StreamSource | null> => {
+    const running = inFlight.get(camera);
+    if (running) return running;
+    const p = (async () => {
+      let c = (await storedConnections(ctx))[camera];
+      if (!c) {
+        await listCameras(ctx);
+        c = (await storedConnections(ctx))[camera];
+      }
+      if (!c || !modelInfo(c.model).webrtc) return null;
+      return fetchKvsSource(await ctx.client(), camera, c, ctx.clock, fakeSignaling(ctx));
+    })().finally(() => inFlight.delete(camera));
+    inFlight.set(camera, p);
+    return p;
+  };
+  return async (camera, path) => {
+    if (path === "webrtc") return webrtc(camera);
+    if (path !== "tutk") return null;
+    return (await listSources(ctx)).find((s) => s.camera === camera && s.path === "tutk") ?? null;
+  };
 }

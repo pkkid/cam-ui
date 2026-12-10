@@ -1,8 +1,9 @@
 /**
  * The Wyze models table: every camera model Cam UI knows, its name for
  * people, and the stream path it plays on. `tutk` models play over LAN TUTK
- * through streamd (go2rtc v1.10.0's `pkg/wyze`); `null` models are listed but
- * not supported yet (WebRTC/KVS, Gwell or battery cameras). Models not in the
+ * through streamd (go2rtc v1.10.0's `pkg/wyze`), and `webrtc` ones also over
+ * Wyze's KVS signaling (kvs.ts); `null` models are listed but not supported
+ * yet (KVS only, Gwell or battery cameras). Models not in the
  * table are not supported either. Each model's controls are in properties.ts.
  * See docs/architecture/stream-server.md#wyze-paths-per-camera.
  */
@@ -14,6 +15,14 @@ export type WyzeModel = {
   name: string;
   /** The path Cam UI plays it on, or null when no path is built for it yet. */
   path: "tutk" | null;
+  /**
+   * Also plays over Wyze's WebRTC (KVS) signaling (kvs.ts): offered as a pin
+   * and as the engine's fallback after five failed TUTK tries. Only models
+   * the path capture (2026-12-10) shows answering `get-streams`. None
+   * prefers it yet: that needs the capture or a named public report showing
+   * the model is KVS only.
+   */
+  webrtc?: true;
   /**
    * Pans and tilts over its stream session (streamd's K11000, K11018,
    * K11004). Only where a public client shows the model panning, with the
@@ -36,10 +45,10 @@ export type WyzeModel = {
 export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
   WYZEC1: { name: "Cam v1", path: null },
   "WYZEC1-JZ": { name: "Cam v2", path: "tutk" },
-  // get_event_list answered for both in the capture (2026-12-06).
-  WYZE_CAKP2JFUS: { name: "Cam v3", path: "tutk", events: true },
+  // get_event_list answered for both in the capture (2026-12-06); get-streams for both in the path capture (2026-12-10).
+  WYZE_CAKP2JFUS: { name: "Cam v3", path: "tutk", webrtc: true, events: true },
   HL_CAM3P: { name: "Cam v3 Pro", path: "tutk" },
-  HL_CAM4: { name: "Cam v4", path: "tutk", events: true },
+  HL_CAM4: { name: "Cam v4", path: "tutk", webrtc: true, events: true },
   WYZECP1_JEF: { name: "Cam Pan", path: "tutk" },
   HL_PAN2: { name: "Cam Pan v2", path: "tutk" },
   // go2rtc PR #2761 (open; the K11000 move streamd sends) was checked at runtime on a "Wyze Pan V3".
@@ -90,5 +99,6 @@ export function modelCapabilities(model: string): { capabilities: M.Capability[]
   const controls = Object.keys(modelControls(model)) as M.Capability[];
   const ptz: M.Capability[] = info.ptz ? ["ptz"] : [];
   const events: M.Capability[] = info.events ? ["events", "event_clips"] : [];
-  return { capabilities: [...STREAM_CAPABILITIES, ...controls, ...ptz, ...events], path: { preferred: info.path, override: null, offered: [info.path] } };
+  const offered: M.StreamPath[] = info.webrtc ? [info.path, "webrtc"] : [info.path];
+  return { capabilities: [...STREAM_CAPABILITIES, ...controls, ...ptz, ...events], path: { preferred: info.path, override: null, offered } };
 }

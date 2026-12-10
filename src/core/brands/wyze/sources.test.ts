@@ -13,7 +13,8 @@ import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backen
 import { cameraId, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { WYZE_MODELS } from "./models";
-import { IOTC_TTL_MS, listSources, sourceUrl } from "./sources";
+import { IOTC_TTL_MS, listSources, sessionSettings, sourceUrl } from "./sources";
+import { WYZE_PROPERTY_MAP } from "./properties";
 
 /** An invented id key, so the expected ids are known. */
 const ID_KEY = "00".repeat(32);
@@ -110,6 +111,23 @@ describe("Wyze sources", () => {
     const query = (model: string) => new URL(sourceUrl({ mac: "M", model, ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: true }) ?? "wyze://none").searchParams.get("ptz");
     expect(query("HL_PAN3")).toBe("true");
     for (const model of Object.keys(WYZE_MODELS).filter((m) => m !== "HL_PAN3")) expect(query(model), model).toBeNull();
+  });
+
+  it("adds settings= only for controls the property map routes over the session (none until M6.8)", () => {
+    for (const model of Object.keys(WYZE_MODELS)) {
+      expect(sessionSettings(model), model).toEqual([]);
+      expect(new URL(sourceUrl({ mac: "M", model, ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: true }) ?? "wyze://none").searchParams.get("settings"), model).toBeNull();
+    }
+    // A session-routed entry (as M6.8 will add) joins the list, in streamd's order, commas literal.
+    const map = WYZE_PROPERTY_MAP as Record<string, Record<string, unknown>>;
+    const saved = map.HL_CAM4;
+    try {
+      map.HL_CAM4 = { ...saved, flip: { via: "session", source: "test" }, night_vision: { via: "session", source: "test" }, power: { via: "action", on: "power_on", source: "test" } };
+      expect(sessionSettings("HL_CAM4")).toEqual(["night_vision", "flip"]);
+      expect(sourceUrl({ mac: "M", model: "HL_CAM4", ip: "192.0.2.1", p2pId: "P", enr: "E", dtls: true })).toMatch(/&settings=night_vision,flip$/);
+    } finally {
+      map.HL_CAM4 = saved as Record<string, unknown>;
+    }
   });
 
   it("reuses stored details, and asks get_iotc_info again after an hour", async () => {

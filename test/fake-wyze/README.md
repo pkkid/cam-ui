@@ -34,6 +34,7 @@ cover follow [docs/wyze-api/endpoints.md](../../docs/wyze-api/endpoints.md).
 | `POST /app/v2/auto/run_action` | `provider_key` (model), `instance_id` (MAC), `action_key`. `power_on` / `power_off` set `power_switch` (1, 2) and `P3`; `siren_on` / `siren_off` set `P1049` (1, 2) on devices that have it; `restart` is only recorded. Each key a device took is in `actions`. Any other key: 1001; unknown device: 3001 |
 | `POST /app/v2/device/get_iotc_info` | Always the gateway error the capture saw, HTTP 400 (the status is a guess): `{ timestamp, path, status, error, requestId }` |
 | `POST /app/v4/device/get_event_list` (app-core) | Signed (below). `device_mac_list` or `device_id_list` (empty: every camera), `begin_time`, `end_time` (epoch ms), `count`, `order_by` (1 oldest first, else newest). Answers as captured (2026-12-06): `data.event_list` from `events()` in `fixtures.ts`, dated once from the fake's start time (`fake.eventsAt`) so ids stay the same for its life, three per camera that is online and on (tags 103, 102 and 101, `event_value` "13"; the first with `file_list` types 1, 2 and 3, the second a thumbnail only, the third types 1 and 2), and `data.next_page` when more match than `count`. `device_id` is the MAC. Media URLs point at the fake's own `/media/` with a signature. A bad `count` or time: 1001 |
+| `POST /app/v4/camera/get-streams` (app-core) | Signed (below). `device_list` of `{ device_id, device_model }` (empty or without `device_id`: 1001; a device not a camera in the account: 3001). Answers as captured (2026-12-10): `data[]` per camera with `property` (`iot-device::iot-state` 0 when `conn_state` is 0, `iot-device::iot-power` 0 when `power_switch` is 2), `device_id`, `provider` "webrtc", and `params`: a `signaling_url` with the captured `X-Amz-*` keys and invented values, pointing at `signalingOrigin` (default the fake's own origin as `ws://`, which serves no websocket), an invented `auth_token`, and 2 `turn:` and 3 `stun:` servers on 127.0.0.1. `X-Amz-Date` is the fake's clock; `X-Amz-Expires` the next `streamTtlSec` entry, else 1800. Every URL, client id and credential handed out is in `issued` |
 | `GET /media/<file>?sig=...` | An event's invented thumbnail (`FAKE_MEDIA.jpg`) or clip (`FAKE_MEDIA.mp4`), as Wyze's CDN would serve it. Each request is in `mediaServed`. `expireMedia()` makes every URL handed out so far answer 403 (expired); `expireMedia({ status, times })` refuses the next requests with that status |
 
 App-core requests (`SIGNED_PATHS`) are checked first: `appid` must be the
@@ -85,9 +86,12 @@ and a lock). Properties follow the capture's ids: `P1`, `P3`, `P5`,
 | `devicesOf(email)` | The account's devices, mutable |
 | `requests`, `count(path)`, `smsSent`, `issued`, `actions` | What the client sent, and every token issued (for secret scans) |
 | `eventsAt` | Epoch ms the events are dated from: the clock at start, fixed for the fake's life |
+| `streamTtlSec` | `X-Amz-Expires` for the next `get-streams` answers, one entry per answer (a short one is expired on arrival) |
 
-Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`, and
-`clock` (pass the client's, so reset times line up).
+Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`,
+`clock` (pass the client's, so reset times line up), and
+`signalingOrigin` (a loopback `ws://` origin for `get-streams` URLs: the
+fake KVS peer).
 
 ## Codes not confirmed yet
 
