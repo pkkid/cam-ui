@@ -156,9 +156,12 @@ signing in as above, and before signing out, it:
    server's API for that camera. A real pan needs a real Pan v3 (a Manual
    check).
 
-Sign-in and the first camera list spend most of the Wyze client's budget
-(about 30 requests a minute), so the first writes can wait up to a minute;
-the run allows 75 seconds for each. About 80 seconds a run.
+Sign-in, the wall, the Camera view and the writes spend the Wyze client's
+budget (about 30 requests a minute) within a few seconds, so one Wyze step
+can wait up to a minute (the restart, or Den's tile redialing after it);
+the run allows 75 seconds for each. The snapshot waits until Den plays in
+the Camera view, since the fake's cloud thumbnail is unreachable. About 80
+seconds a run.
 
 It must fail once more with `--break-control` (the fake refuses every
 `set_property`), `--break-confirm` (the confirm is answered Cancel) and

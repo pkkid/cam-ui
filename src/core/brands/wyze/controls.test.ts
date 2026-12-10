@@ -327,6 +327,17 @@ describe("Wyze controls", () => {
     expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length * 2);
   });
 
+  it("shares one get_device_Info per camera between lists that run together", async () => {
+    // Sign-in lists cameras several times at once; each camera's settings are asked once, not once per list.
+    const { backend } = await signedIn();
+    const b = backend();
+    const [a, c] = await Promise.all([b.cameras(), b.cameras()]);
+    const mapped = a.filter((x) => Object.keys(modelControls(x.model)).length > 0);
+    expect(mapped.length).toBeGreaterThan(1);
+    expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);
+    expect(c.map((x) => x.settings)).toEqual(a.map((x) => x.settings));
+  });
+
   it("never caches a settings read that a write overtook", async () => {
     const { secrets } = await signedInSecrets();
     const mac = "02AA00000003";

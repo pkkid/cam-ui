@@ -417,7 +417,10 @@ async function signIn(session, account) {
     session,
     `(() => { const n = document.querySelectorAll('${DIALOG} [data-slot="found-cameras"] li').length; return n > 0 && !document.querySelector('${DIALOG} [role="alert"]') ? n : 0; })()`,
     "Cameras found listed no camera",
-  );
+  ).catch(async (err) => {
+    const shown = await evaluate(session, `document.querySelector('${DIALOG}')?.textContent ?? null`).catch(() => null);
+    throw new Error(`${err instanceof Error ? err.message : err} (the dialog shows ${JSON.stringify(shown)})`);
+  });
   await clickButton(session, "Open the wall", DIALOG);
   await waitFor(session, `!document.querySelector('${DIALOG}') && (location.hash === "" || location.hash === "#/")`, "Open the wall did not open the wall");
   return found;
@@ -589,9 +592,10 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
 /** The fake camera the Camera view checks change: wyze-sdk's Cam v2 (restart), motion detection off in the fixtures. */
 const CONTROL_CAMERA = "Den";
 /**
- * How long a Wyze write may take on the fake. Sign-in and the first camera
- * list spend most of the client's budget (about 30 requests a minute,
- * src/core/brands/wyze/limiter.ts), so the first writes wait for it.
+ * How long a step that calls Wyze may take on the fake. Sign-in, the wall,
+ * the Camera view and the writes spend the client's budget (about 30
+ * requests a minute, src/core/brands/wyze/limiter.ts) in a few seconds, so
+ * one step waits for it: the restart, or the tile's redial after it.
  */
 const WYZE_WAIT_MS = 75_000;
 
@@ -690,7 +694,18 @@ async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, bre
     else if (!shown) problems.push("control: the Motion detection switch did not show on after the write");
   }
 
-  // Snapshot, from the Camera view's control bar, into the run's temp folder.
+  // Snapshot, from the Camera view's control bar, into the run's temp folder. A live frame needs Den
+  // playing (src/main/snapshot.ts grabScript); the fake's cloud thumbnail is unreachable on purpose.
+  const playWait = Date.now();
+  await waitFor(
+    session,
+    `[...document.querySelectorAll("video[data-camera-video]")].some((v) => v.dataset.cameraVideo === ${JSON.stringify(cam.id)} && v.srcObject && !v.paused && v.readyState >= 2 && v.videoWidth > 0)`,
+    `${CONTROL_CAMERA} is not playing in the Camera view`,
+    30_000,
+  ).then(
+    () => log(`${CONTROL_CAMERA} playing in the Camera view after ${Date.now() - playWait} ms`),
+    (err) => problems.push(`snapshot: ${err.message}`),
+  );
   await clickButton(session, "Snapshot", '[data-slot="camera-video-column"]').catch((err) => problems.push(`snapshot: ${err.message}`));
   const saved = await waitFor(session, `(${TOASTS}).find((t) => t.title === "Saved snapshot" || t.title === ${JSON.stringify(`Couldn't take a snapshot of ${CONTROL_CAMERA}`)}) ?? null`, "", WYZE_WAIT_MS).catch(() => null);
   const files = existsSync(snapshotDir) && statSync(snapshotDir).isDirectory() ? readdirSync(snapshotDir) : [];
@@ -720,16 +735,18 @@ async function cameraChecks(session, { fake, PATHS, FAKE_CODES, snapshotDir, bre
   }
   log(`restart: ${JSON.stringify(out.restart)}`);
 
-  // The tile comes back: on the wall, playing and decoding new frames.
+  // The tile comes back: on the wall, playing and decoding new frames. Its redial reads the camera list,
+  // which can wait for the client's budget as the writes do.
   await evaluate(session, `location.hash = "#/"`);
   try {
-    await waitFor(session, `document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')?.getAttribute("data-rtc") === "live"`, `${CONTROL_CAMERA}'s tile did not play again`, 20_000);
+    await waitFor(session, `document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')?.getAttribute("data-rtc") === "live"`, `${CONTROL_CAMERA}'s tile did not play again`, WYZE_WAIT_MS);
     const first = await evaluate(session, framesOf(cam.id));
     await waitFor(session, `${framesOf(cam.id)} > ${first}`, `${CONTROL_CAMERA}'s tile decoded no new frame`, 10_000);
     out.tileBack = true;
   } catch (err) {
     out.tileBack = false;
-    problems.push(`restart: ${err instanceof Error ? err.message : err}`);
+    const tile = await evaluate(session, `(() => { const t = document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]'); return t ? { rtc: t.getAttribute("data-rtc"), text: t.textContent } : { hash: location.hash }; })()`).catch(() => null);
+    problems.push(`restart: ${err instanceof Error ? err.message : err} (the tile: ${JSON.stringify(tile)})`);
   }
 
   // Pan: the D-pad on the fake's Pan camera.
