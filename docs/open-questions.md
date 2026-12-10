@@ -8,11 +8,19 @@ into the docs they affect.
 1. **Which cameras does the maintainer own,** and which path does each
    take today (TUTK on the LAN, TUTK relay, WebRTC)? This sets demo
    fixtures and the first manual checks.
+   **M6:** the paths capture (`pnpm wyze:capture --paths`, [M0 part
+   C](m0-proof-of-concept.md#part-c-stream-paths-m6)) records, per model,
+   the P2P fields (`p2p_type`, `dtls`, whether `public_ip` is present,
+   `conn_state`, firmware) and whether Wyze offers WebRTC stream info.
 2. **The WebRTC (KVS) path.** go2rtc v1.10.0 has no Wyze KVS signaling of
    its own (only LAN TUTK; Gwell models like Pan v4 and OG are unsupported),
    so this path would be ours to write. Which of the maintainer's cameras
    need it, and does it work for a v4 on current firmware without Cam Plus?
    See [M0](m0-proof-of-concept.md), part B.
+   **M6:** the paths capture asks `get-streams` once per model (Android
+   form, then the web form only if refused) and keeps the signaling URL's
+   scheme and host suffix, the ICE server schemes and counts, expiry and
+   online and power. Whether a stream then plays is M6's manual check.
 3. **Snapshots:** take a JPEG from a keyframe in Go (decoding H.264 needs
    a decoder, so likely bundling ffmpeg or using Wyze's cloud thumbnail),
    or grab a frame in the renderer from the `<video>` element when the app
@@ -98,6 +106,8 @@ into the docs they affect.
     (`auth`), Cam UI asks that camera again (`get_iotc_info`, then
     `get_device_Info`, which the capture shows working). Whether `enr`
     changes on a firmware update needs a manual check across one.
+    The paths capture keeps firmware to three parts per model, so two runs
+    either side of an update show it changed; `enr` itself is never kept.
 
 ## App
 

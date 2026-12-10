@@ -672,3 +672,298 @@ describe("wyze-capture against the fake Wyze", () => {
     });
   }
 });
+
+describe("wyze-capture --paths against a stub server", () => {
+  /** Values the paths capture must never write. All invented. */
+  const P = {
+    email: "planted.paths@example.test",
+    password: "PlantedPathsPassw0rd!",
+    keyId: "planted-paths-keyid-91ab",
+    apiKey: "PLANTEDpathsApiKey7Qz81vXk2LmN0",
+    accessToken: "planted.paths.access.eyJhbGciOiJIUzI1NiJ9",
+    userId: "planted-paths-user-4c3d",
+    mac1: "D03F27A1B2C3",
+    mac2: "2CAA8E0F1E2D",
+    mac3: "7C78B2445566",
+    mac4: "A4DA22AABBCC",
+    mac5: "E8D1FB010203",
+    nickname1: "Planted Back Door",
+    nickname2: "PlantedBabyRoom",
+    ip: "192.168.77.41",
+    publicIp: "203.0.113.77",
+    p2p: "PLNTD8ZXKQ4M7R2VW1EY",
+    enr: "PlantedEnrPaths1b2C3d4==",
+    endpointPrefix: "v-1a2b3c4d",
+    channelArn: "arn:aws:kinesisvideo:us-west-2:123456789012:channel/PlantedChannel/1764900000000",
+    credential: "ASIAPLANTEDCREDENTIAL7",
+    amzSignature: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    securityToken: "PlantedSecurityTokenFwoGZXIvYXdzEJr",
+    clientId: "planted-viewer-client-77aa",
+    turnHost: "35-90-12-34.t-4f5e6d7c.kinesisvideo.us-west-2.amazonaws.com",
+    turnUser: "1764999999:planted-turn-user-aabbcc",
+    turnPass: "PlantedTurnPasswordZZ9+/=",
+    authToken: "planted-signaling-auth-token-55",
+    firmwareBuild: "9001",
+  };
+  const now = Date.now();
+  const signalingUrl =
+    `wss://${P.endpointPrefix}.kinesisvideo.us-west-2.amazonaws.com/?X-Amz-Algorithm=AWS4-HMAC-SHA256` +
+    `&X-Amz-ChannelARN=${encodeURIComponent(P.channelArn)}&X-Amz-ClientId=${P.clientId}` +
+    `&X-Amz-Credential=${P.credential}%2F20261209%2Fus-west-2%2Fkinesisvideo%2Faws4_request&X-Amz-Date=20261209T120000Z` +
+    `&X-Amz-Expires=300&X-Amz-Security-Token=${P.securityToken}&X-Amz-SignedHeaders=host&X-Amz-Signature=${P.amzSignature}`;
+  const streamInfo = (mac: string, model: string, state = 1) => ({
+    code: "1",
+    msg: "SUCCESS",
+    data: [
+      {
+        device_id: mac,
+        device_model: model,
+        provider: "webrtc",
+        property: { "iot-device::iot-state": state, "iot-device::iot-power": 1, "iot-device::iot-plantedbabyroom": 1 },
+        params: {
+          signaling_url: `${signalingUrl}&X-Amz-PlantedBabyRoom=1`,
+          client_id: P.clientId,
+          auth_token: P.authToken,
+          signal_expire_time: Math.floor(now / 1000) + 300,
+          ice_servers: [
+            { url: `stun:stun.kinesisvideo.us-west-2.amazonaws.com:443`, username: "", credential: "" },
+            { url: `turn:${P.turnHost}:443?transport=udp`, username: P.turnUser, credential: P.turnPass },
+            { url: `turns:${P.turnHost}:443?transport=tcp`, username: P.turnUser, credential: P.turnPass },
+          ],
+        },
+      },
+    ],
+  });
+
+  const md5 = (t: string) => createHash("md5").update(t).digest("hex");
+  const sig = (body: string, secret: string) => createHmac("md5", md5(`${P.accessToken}${secret}`)).update(body).digest("hex");
+
+  function cam(mac: string, model: string, name: string, conn = 1) {
+    return {
+      mac,
+      nickname: name,
+      product_model: model,
+      product_type: model === "WYZEDB3" ? "Doorbell" : "Camera",
+      firmware_ver: `4.36.11.${P.firmwareBuild}`,
+      conn_state: conn,
+      enr: P.enr,
+      device_params: { ip: P.ip, p2p_id: P.p2p, p2p_type: 4, dtls: 1, main_device_dtls: 0, public_ip: model === "HL_CAM4" ? P.publicIp : "" },
+    };
+  }
+
+  async function runPaths(opts: { rateLimitAndroid?: boolean; http429Android?: boolean | "null"; listFails?: boolean } = {}) {
+    const calls: { host: string; path: string; headers: Record<string, string>; body: string }[] = [];
+    let upgrades = 0;
+    const answer = (host: string, path: string, headers: Record<string, string>, raw: string): unknown => {
+      if (path === "/api/user/login") return { access_token: P.accessToken, refresh_token: "", user_id: P.userId, mfa_options: null };
+      if (path === "/app/v2/home_page/get_object_list") {
+        if (opts.listFails) return { code: "1015", msg: P.nickname1, data: {} };
+        return {
+          code: "1",
+          data: {
+            device_list: [
+              cam(P.mac1, "HL_CAM4", P.nickname1, 0),
+              cam(P.mac2, "HL_CAM4", P.nickname2),
+              cam(P.mac3, "WYZE_CAKP2JFUS", P.nickname1),
+              cam(P.mac4, "WYZEDB3", P.nickname2),
+              cam(P.mac5, "GW_BE1", P.nickname1),
+            ],
+          },
+        };
+      }
+      if (path === "/app/v2/device/get_device_Info") {
+        const b = JSON.parse(raw);
+        return { code: "1", data: { mac: b.device_mac, nickname: P.nickname1, ip: P.ip, p2p_id: P.p2p, dtls: 1, public_ip: b.device_model === "HL_CAM4" ? P.publicIp : "", property_list: [] } };
+      }
+      if (path === "/app/v4/camera/get-streams") {
+        const b = JSON.parse(raw);
+        const { device_id: mac, device_model: model } = b.device_list[0];
+        const android = host === "app-core.cloud.wyze.com";
+        const web = host === "app.wyzecam.com";
+        // The stub checks each form's signature as Wyze would, with the secrets written here independently.
+        if (android && headers.signature2 !== sig(raw, "wyze_app_secret_key_132")) return { code: "1001", msg: P.nickname1 };
+        if (web && headers.signature2 !== sig(raw, "gbJojEBViLklgwyyDikx5ztSvKBXI5oU")) return { code: "1001", msg: P.nickname1 };
+        if (!android && !web) throw new Error(`unexpected host ${host}`);
+        if (opts.rateLimitAndroid && android) return { code: "1015", msg: "rate limited" };
+        if (opts.http429Android && android) return { status: 429, body: opts.http429Android === "null" ? null : { message: "Too Many Requests" } };
+        // WYZE_CAKP2JFUS refuses the Android form; GW_BE1 refuses both.
+        if (model === "GW_BE1" || (model === "WYZE_CAKP2JFUS" && android)) return { code: "1003", msg: `refused ${P.nickname2}`, data: {} };
+        return streamInfo(mac, model, model === "WYZEDB3" ? 0 : 1);
+      }
+      throw new Error(`unexpected call ${path}`);
+    };
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const host = String(req.headers["x-stub-host"]);
+        const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)]));
+        calls.push({ host, path: String(req.url).split("?")[0], headers, body: raw });
+        const a = answer(host, String(req.url).split("?")[0], headers, raw) as { status?: number; body?: unknown };
+        res.statusCode = a.status ?? 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(a.status ? a.body : a));
+      });
+    });
+    // A websocket would arrive as an upgrade: count it and refuse it.
+    server.on("upgrade", (_req, socket) => {
+      upgrades++;
+      socket.destroy();
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const logs: string[] = [];
+    try {
+      const post = (url: string, body: unknown, headers: Record<string, string> = {}) => {
+        const u = new URL(url);
+        return cap.httpPost(`${origin}${u.pathname}${u.search}`, body, { ...headers, "x-stub-host": u.hostname });
+      };
+      const map: Record<string, string> = { "Wyze email: ": P.email, "Wyze password: ": P.password, "Key ID: ": P.keyId, "API Key: ": P.apiKey };
+      const files: { name: string; text: string }[] = await cap.capturePaths({ ask: async (q: string) => map[q], post, log: (m: string) => logs.push(m), wait: async () => {} });
+      return { files, calls, logs, upgrades, all: files.map((f) => f.text).join("\n") };
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }
+
+  it("writes no planted signaling URL, AWS credential, TURN secret, client id, MAC, IP or name", async () => {
+    const { all, logs } = await runPaths();
+    const out = `${all}\n${logs.join("\n")}`.toLowerCase();
+    for (const [field, value] of Object.entries(P)) expect(out.includes(value.toLowerCase()), `planted ${field} leaked`).toBe(false);
+    for (const word of ["planted", "plntd", "arn:", "x-amz-signature=", "asia", "203.0.113", "192.168", "t-4f5e6d7c", "35-90-12-34", "example.test", "?"]) {
+      expect(out, word).not.toContain(word);
+    }
+    expect(out).not.toContain(md5(md5(P.password)));
+  });
+
+  it("keeps only the URL scheme and Kinesis suffix, ICE schemes and counts, expiry, online and power", async () => {
+    const { files } = await runPaths();
+    const summary = JSON.parse(files.find((f) => f.name === "summary.json")!.text);
+    const byModel = Object.fromEntries(Object.values(summary.models as Record<string, { product_model: string }>).map((m) => [m.product_model, m])) as Record<string, any>;
+    const cam4 = byModel.HL_CAM4;
+    expect(cam4).toMatchObject({ cameras: 2, online: 1, p2p: { p2p_type: 4, dtls: 1, main_device_dtls: 0, conn_state: 1, public_ip: true, firmware: "4.36.11" } });
+    expect(cam4.streams).toMatchObject({
+      form: "android",
+      tried: [{ form: "android", code: "1", answered: true }],
+      online: 1,
+      power: 1,
+      iceServers: 3,
+      iceSchemes: { stun: 1, turn: 1, turns: 1 },
+      signaling: ["wss:kinesisvideo.us-west-2.amazonaws.com"],
+      urlExpiresSeconds: 300,
+    });
+    expect(cam4.streams.expiresInMinutes).toBeGreaterThanOrEqual(4);
+    expect(cam4.streams.expiresInMinutes).toBeLessThanOrEqual(6);
+    expect(cam4.streams.amzQueryKeys).toEqual(expect.arrayContaining(["X-Amz-ChannelARN", "X-Amz-ClientId", "X-Amz-Credential", "X-Amz-Signature", "X-Amz-Expires"]));
+    expect(byModel.WYZE_CAKP2JFUS.p2p.public_ip).toBe(false);
+    expect(byModel.WYZE_CAKP2JFUS.streams.form).toBe("web");
+    expect(byModel.WYZE_CAKP2JFUS.streams.tried).toEqual([
+      { form: "android", code: "1003", answered: false },
+      { form: "web", code: "1", answered: true },
+    ]);
+    expect(byModel.WYZEDB3.streams).toMatchObject({ form: "android", online: 0 });
+    expect(byModel.GW_BE1.streams).toMatchObject({ form: null, iceServers: 0, signaling: [], online: null });
+    expect(byModel.GW_BE1.streams.tried.map((t: { form: string }) => t.form)).toEqual(["android", "web"]);
+
+    const shape = JSON.parse(files.find((f) => f.name === "model1.get-streams.android.json")!.text).response;
+    const params = shape.data[0].params;
+    expect(shape.data[0].property).toEqual({ "iot-device::iot-state": 1, "iot-device::iot-power": 1, "<key>": "integer" });
+    expect(params.signaling_url).toBe("string:url:wss:kinesisvideo.us-west-2.amazonaws.com");
+    expect(params.client_id).toBe("string");
+    expect(params.signal_expire_time).toBe("integer:epoch_s");
+    expect(params.ice_servers.map((s: { url: string }) => s.url)).toEqual(["string:ice:stun", "string:ice:turn:udp", "string:ice:turns:tcp"]);
+    expect(params.ice_servers[1]).toMatchObject({ username: "string", credential: "string" });
+  });
+
+  it("names files and progress lines by index, never by model", async () => {
+    const { files, logs } = await runPaths();
+    const names = files.map((f) => f.name);
+    expect(names).toContain("summary.json");
+    expect(names).toContain("model2.get-streams.web.json");
+    for (const n of names) expect(n).toMatch(/^(summary|model\d+\.get-streams\.(android|web))\.json$/);
+    for (const model of ["HL_CAM4", "WYZE_CAKP2JFUS", "WYZEDB3", "GW_BE1"]) {
+      for (const n of names) expect(n).not.toContain(model);
+      for (const l of logs) expect(l).not.toContain(model);
+    }
+  });
+
+  it("calls only sign-in, the list, get_device_Info and get-streams; never a websocket", async () => {
+    const { calls, upgrades } = await runPaths();
+    expect(upgrades).toBe(0);
+    expect(new Set(calls.map((c) => `${c.host}${c.path}`))).toEqual(
+      new Set([
+        "auth-prod.api.wyze.com/api/user/login",
+        "api.wyzecam.com/app/v2/home_page/get_object_list",
+        "api.wyzecam.com/app/v2/device/get_device_Info",
+        "app-core.cloud.wyze.com/app/v4/camera/get-streams",
+        "app.wyzecam.com/app/v4/camera/get-streams",
+      ]),
+    );
+    expect(calls.filter((c) => c.path === "/api/user/login")).toHaveLength(1);
+    const streams = calls.filter((c) => c.path === "/app/v4/camera/get-streams");
+    // One Android request per model, and a web request only after a refusal.
+    expect(streams.filter((c) => c.host === "app-core.cloud.wyze.com")).toHaveLength(4);
+    expect(streams.filter((c) => c.host === "app.wyzecam.com").map((c) => JSON.parse(c.body).device_list[0].device_model)).toEqual(["WYZE_CAKP2JFUS", "GW_BE1"]);
+    // The online HL_CAM4 is the one asked, and the body asks for trickle WebRTC only.
+    const first = JSON.parse(streams[0].body);
+    expect(first.device_list).toEqual([{ device_id: P.mac2, device_model: "HL_CAM4", parameters: { use_trickle: true }, provider: "webrtc" }]);
+    for (const c of streams) expect(c.body).not.toMatch(/sdp|offer/i);
+  });
+
+  it("refuses to write a planted value in a get-streams shape or the summary", () => {
+    const kept = new Map();
+    const shaped = cap.redactStreams({ "iot-device::iot-state": P.nickname1, region: "us-west-2", url: `https://${P.endpointPrefix}.example.test/x` }, "", [], kept);
+    expect(shaped).toEqual({ "iot-device::iot-state": "string", region: "string", url: "string:url:https:other" });
+    expect(() => cap.checkStreamsShape({ client_id: P.clientId }, new Map(), [])).toThrow(/Refusing/);
+    expect(() => cap.checkStreamsShape({ url: "string:url:wss:kinesisvideo.planted.amazonaws.com" }, new Map(), [])).toThrow(/Refusing/);
+    const ok = { models: { model1: { product_model: "HL_CAM4", cameras: 1, online: 1, p2p: { p2p_type: 4, dtls: 1, main_device_dtls: 0, conn_state: 1, public_ip: false, firmware: "4.36.11" }, streams: { form: null, tried: [], online: null, power: null, iceServers: 0, iceSchemes: {}, signaling: [], amzQueryKeys: [], urlExpiresSeconds: null, expiresInMinutes: null } } } };
+    expect(() => cap.checkPathsSummary(ok)).not.toThrow();
+    const bad = (patch: (m: any) => void) => {
+      const copy = structuredClone(ok);
+      patch(copy.models.model1);
+      return () => cap.checkPathsSummary(copy);
+    };
+    expect(bad((m) => (m.product_model = P.nickname2))).toThrow(/Refusing/);
+    expect(bad((m) => (m.p2p.firmware = `4.36.11.${P.firmwareBuild}`))).toThrow(/Refusing/);
+    expect(bad((m) => (m.streams.signaling = [`wss:${P.endpointPrefix}.kinesisvideo.us-west-2.amazonaws.com`]))).toThrow(/Refusing/);
+    expect(bad((m) => (m.streams.amzQueryKeys = [P.credential]))).toThrow(/Refusing/);
+    expect(bad((m) => (m.streams.iceSchemes = { [P.turnUser]: 1 }))).toThrow(/Refusing/);
+    expect(bad((m) => (m.p2p.public_ip = P.publicIp))).toThrow(/Refusing/);
+  });
+
+  it("stops on a rate limit instead of trying the other form, and writes nothing without a device list", async () => {
+    const { calls, files } = await runPaths({ rateLimitAndroid: true });
+    expect(calls.filter((c) => c.host === "app.wyzecam.com")).toHaveLength(0);
+    const summary = JSON.parse(files.find((f) => f.name === "summary.json")!.text);
+    for (const m of Object.values(summary.models) as { streams: { form: null; tried: unknown[] } }[]) {
+      expect(m.streams.form).toBeNull();
+      expect(m.streams.tried).toEqual([{ form: "android", code: "1015", answered: false }]);
+    }
+    // An HTTP 429 with a JSON body stops the same way.
+    const http = await runPaths({ http429Android: true });
+    expect(http.calls.filter((c) => c.host === "app.wyzecam.com")).toHaveLength(0);
+    expect(http.calls.filter((c) => c.host === "app-core.cloud.wyze.com")).toHaveLength(4);
+    const nullBody = await runPaths({ http429Android: "null" });
+    expect(nullBody.calls.filter((c) => c.host === "app.wyzecam.com")).toHaveLength(0);
+    await expect(runPaths({ listFails: true })).rejects.toThrow(/device list did not answer/);
+  });
+
+  it("still refuses without a TTY", () => {
+    const env = { ...process.env };
+    delete env.VITEST;
+    delete env.CI;
+    const res = spawnSync(process.execPath, [SCRIPT, "--paths"], { env, input: "", encoding: "utf8", timeout: 20_000 });
+    expect(res.status).toBe(2);
+    expect(res.stderr).toMatch(/needs a terminal/);
+    expect(res.stdout).not.toMatch(/email/i);
+  });
+
+  it("still refuses under tests or CI", () => {
+    for (const env of [{ VITEST: "true" }, { CI: "1" }]) {
+      const res = spawnSync(process.execPath, [SCRIPT, "--paths"], { env: { PATH: process.env.PATH, ...env }, input: "", encoding: "utf8", timeout: 20_000 });
+      expect(res.status).toBe(2);
+      expect(res.stderr).toMatch(/never runs/);
+    }
+  });
+});
