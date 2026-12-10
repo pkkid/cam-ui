@@ -20,6 +20,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/interceptor"
 	"github.com/pion/logging"
+	"github.com/pion/stun/v4"
 	pion "github.com/pion/webrtc/v4"
 )
 
@@ -111,8 +112,12 @@ func parseKVSSource(src string) (*kvsSource, error) {
 			return nil, errKVSSource
 		}
 		for _, u := range s.URLs {
-			if !kvsICEURL.MatchString(u) {
+			uri, err := stun.ParseURI(u)
+			if !kvsICEURL.MatchString(u) || err != nil {
 				return nil, errKVSSource
+			}
+			if uri.Scheme != stun.SchemeTypeSTUN && (s.Username == "" || s.Credential == "") {
+				return nil, errKVSSource // Pion refuses TURN without them
 			}
 		}
 		srv := pion.ICEServer{URLs: s.URLs, Username: s.Username}
@@ -151,6 +156,7 @@ type kvsCam struct {
 	ready *latch // fired when the current dial is live or has failed
 	wait  int    // viewers' offers waiting on the dial
 	idle  *time.Timer
+	idles uint64 // bumped per armIdle, so only the latest timer may close
 }
 
 // latch is a channel closed once.
@@ -184,7 +190,7 @@ func (s *Server) swapKVS(old *camera, c CameraConfig) bool {
 	if err != nil {
 		return false
 	}
-	old.cfg = c
+	old.cfg.Source, old.cfg.Quality = c.Source, c.Quality // id and path are unchanged
 	old.kvs.src = src
 	s.log.Info("source_changed", Entry{Camera: c.ID})
 	s.restart(old)
@@ -235,12 +241,14 @@ func (s *Server) openKVS(cam *camera) *latch {
 func (s *Server) armIdle(cam *camera) {
 	k := cam.kvs
 	if k.idle != nil {
-		k.idle.Stop()
+		k.idle.Stop() // a callback already waiting on s.mu sees idles moved on
 	}
+	k.idles++
+	mine := k.idles
 	k.idle = time.AfterFunc(time.Duration(kvsIdleClose.Load()), func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.cameras[cam.cfg.ID] != cam || len(cam.viewers) > 0 || !k.open {
+		if k.idles != mine || s.cameras[cam.cfg.ID] != cam || len(cam.viewers) > 0 || !k.open {
 			return
 		}
 		if k.wait > 0 { // an offer is about to become a viewer
