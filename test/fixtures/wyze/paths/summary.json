@@ -1,0 +1,98 @@
+{
+  "endpoint": "get_object_list, get_device_Info and get-streams, one camera per model",
+  "captured": "2026-12-10",
+  "models": {
+    "model1": {
+      "product_model": "HL_CAM4",
+      "cameras": 3,
+      "online": 3,
+      "p2p": {
+        "p2p_type": 3,
+        "dtls": 1,
+        "main_device_dtls": 0,
+        "conn_state": 1,
+        "public_ip": true,
+        "firmware": "4.52.17"
+      },
+      "streams": {
+        "form": "android",
+        "tried": [
+          {
+            "form": "android",
+            "code": "1",
+            "answered": true
+          }
+        ],
+        "iceServers": 5,
+        "iceSchemes": {
+          "turn": 2,
+          "stun": 3
+        },
+        "signaling": [
+          "wss:kinesisvideo.us-west-2.amazonaws.com"
+        ],
+        "amzQueryKeys": [
+          "X-Amz-Algorithm",
+          "X-Amz-ChannelARN",
+          "X-Amz-ClientId",
+          "X-Amz-Credential",
+          "X-Amz-Date",
+          "X-Amz-Expires",
+          "X-Amz-Security-Token",
+          "X-Amz-Signature",
+          "X-Amz-SignedHeaders"
+        ],
+        "urlExpiresSeconds": 1800,
+        "expiresInMinutes": null,
+        "online": 1,
+        "power": 1
+      }
+    },
+    "model2": {
+      "product_model": "WYZE_CAKP2JFUS",
+      "cameras": 5,
+      "online": 4,
+      "p2p": {
+        "p2p_type": 3,
+        "dtls": 1,
+        "main_device_dtls": 0,
+        "conn_state": 1,
+        "public_ip": true,
+        "firmware": "4.36.11"
+      },
+      "streams": {
+        "form": "android",
+        "tried": [
+          {
+            "form": "android",
+            "code": "1",
+            "answered": true
+          }
+        ],
+        "iceServers": 5,
+        "iceSchemes": {
+          "turn": 2,
+          "stun": 3
+        },
+        "signaling": [
+          "wss:kinesisvideo.us-west-2.amazonaws.com"
+        ],
+        "amzQueryKeys": [
+          "X-Amz-Algorithm",
+          "X-Amz-ChannelARN",
+          "X-Amz-ClientId",
+          "X-Amz-Credential",
+          "X-Amz-Date",
+          "X-Amz-Expires",
+          "X-Amz-Security-Token",
+          "X-Amz-Signature",
+          "X-Amz-SignedHeaders"
+        ],
+        "urlExpiresSeconds": 1800,
+        "expiresInMinutes": null,
+        "online": 1,
+        "power": 1
+      }
+    }
+  }
+}
