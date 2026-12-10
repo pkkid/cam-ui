@@ -54,6 +54,13 @@ it gets the whole window: no hero, no sections, no 1000px column.
   server's port or token. Until the first frame the tile is blank; a camera
   with no stream to play (no stream server, as in a dev checkout without Go)
   keeps M1's illustrated placeholder.
+- A camera on the WebRTC path that reports Connecting dials only when its
+  first viewer's offer arrives (the stream server's lazy connect,
+  [stream-server.md](../../architecture/stream-server.md#kvs-source)), so a
+  visible tile starts its player while Connecting. Offers refused while it
+  is still dialing (the stream server's 503 after 10 s) are offered again
+  after 1s and never count towards the placeholder. A TUTK camera keeps its
+  own connection and its tile still waits for Live.
 - Audio is muted on every tile by default. Unmuting one tile mutes the rest
   (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:

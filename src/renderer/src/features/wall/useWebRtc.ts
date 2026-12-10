@@ -16,11 +16,19 @@
  * - `withConnection`: a live camera whose connection is still coming up, or
  *   has dropped, shows Connecting or Reconnecting over its dimmed last frame.
  * - `retryDelay`: a failed connection tries again after 1s, 2s, 4s ... 15s.
+ * - `dialsOnViewer`: a camera on the WebRTC path that reports `connecting`
+ *   opens its camera leg only when a viewer's offer arrives (the `kvs:`
+ *   source's lazy connect), so its player starts while it is connecting.
+ *   TUTK cameras keep their connection open and still wait for `live`.
+ * - `afterFailure`: while such a camera is still dialing, a refused offer
+ *   (streamd answers 503 after holding it 10s) is a wait, not a failure: it
+ *   stays Connecting and offers again after 1s, joining the same dial, and
+ *   never counts towards Unavailable.
  */
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { execute } from "~/app/useCommand";
-import type { CameraId, Quality } from "../../../../core/model";
+import type { CameraId, Quality, StreamStatus } from "../../../../core/model";
 import type { TileLook } from "./cameraState";
 
 /** Tiles narrower than this get the small-tile quality. */
@@ -64,6 +72,32 @@ export function streamWanted({ live, inView, hiddenSince, now, keepStreams }: Wa
 
 /** The wait before connection attempt `attempt` (0 based) is retried. */
 export const retryDelay = (attempt: number): number => Math.min(15_000, 1_000 * 2 ** Math.max(0, attempt));
+
+/** The stream path whose camera leg dials on its first viewer (stream-server.md, kvs source, Lazy connect). */
+export const LAZY_PATH = "webrtc";
+/** The wait before offering again to a camera that is still dialing. */
+export const DIAL_RETRY_MS = 1_000;
+
+/**
+ * Whether the camera waits for a viewer's offer to dial: it is connecting on
+ * the WebRTC path. Its player starts while it connects, so the offer can
+ * open the camera leg. A path fact, never a brand check.
+ */
+export const dialsOnViewer = (stream: Pick<StreamStatus, "state" | "path"> | undefined): boolean => stream?.state === "connecting" && stream.path === LAZY_PATH;
+
+/** Whether a player should run for the camera: its picture is live, or it dials on its first viewer. */
+export const playerWanted = (picture: TileLook["picture"], stream: Pick<StreamStatus, "state" | "path"> | undefined): boolean => picture === "live" || dialsOnViewer(stream);
+
+/**
+ * What a failed connection attempt leads to: the state to show, the wait
+ * before the next offer and the attempt count after it. While the camera is
+ * still dialing (`dialing`) the attempt is not counted and the wait is short.
+ */
+export function afterFailure({ wasLive, attempt, dialing }: { wasLive: boolean; attempt: number; dialing: boolean }): { state: RtcState; delay: number; attempt: number } {
+  if (dialing) return { state: wasLive ? "reconnecting" : "connecting", delay: DIAL_RETRY_MS, attempt };
+  const state: RtcState = wasLive ? "reconnecting" : attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting";
+  return { state, delay: retryDelay(attempt), attempt: attempt + 1 };
+}
 
 /**
  * - `idle`: no connection (stopped, or not wanted); the last frame stays.
@@ -143,11 +177,21 @@ function gathered(pc: RTCPeerConnection, ms: number): Promise<void> {
  * Holds a WebRTC connection to `camera` while `active`, retrying with
  * backoff. `epoch` changes force a fresh connection (Reconnect).
  * `beforeStop` runs just before a connection closes, while its last frame
- * is still in the video element, so the tile can keep it.
+ * is still in the video element, so the tile can keep it. `dialing`
+ * (`dialsOnViewer`) makes failed offers wait for the dial (`afterFailure`).
  */
-export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeStop?: RefObject<(() => void) | null>): { stream: MediaStream | null; state: RtcState } {
+export function useWebRtc(
+  camera: CameraId,
+  active: boolean,
+  epoch = 0,
+  beforeStop?: RefObject<(() => void) | null>,
+  dialing = false,
+): { stream: MediaStream | null; state: RtcState } {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [state, setState] = useState<RtcState>("idle");
+  // Read at each failure, so the camera's dial finishing never restarts the connection.
+  const dialingRef = useRef(dialing);
+  dialingRef.current = dialing;
 
   useEffect(() => {
     if (!active) {
@@ -176,8 +220,10 @@ export function useWebRtc(camera: CameraId, active: boolean, epoch = 0, beforeSt
       drop();
       clearTimeout(timer);
       // A first connection that keeps failing has no stream to play (no stream server); until then it is Connecting.
-      setState(wasLive.current ? "reconnecting" : attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting");
-      timer = setTimeout(() => void connect(), retryDelay(attempt++));
+      const next = afterFailure({ wasLive: wasLive.current, attempt, dialing: dialingRef.current });
+      attempt = next.attempt;
+      setState(next.state);
+      timer = setTimeout(() => void connect(), next.delay);
     };
 
     const connect = async () => {

@@ -12,7 +12,8 @@
  *   from `tileActions`; the light shows on or off and is disabled with why
  *   while the camera is offline or off), then Open.
  *
- * The tile streams while its camera is live, it is in view and the window
+ * The tile streams while its camera is live (or connecting on the WebRTC
+ * path, which dials on its first viewer: `dialsOnViewer`), it is in view and the window
  * has not been hidden for 30s (`streamWanted`); a stopped tile keeps its
  * last frame. Connecting and Reconnecting follow the real connection. With
  * no saved quality, the tile asks the stream server for the quality its
@@ -36,7 +37,7 @@ import { lightWrite, type TileActions } from "./TileMenu";
 import { CameraVideo } from "./CameraVideo";
 import { MOTION_MS, motionTimes, streamBadge, type TileLook, withMotion } from "./cameraState";
 import { TileState } from "./TileState";
-import { playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
+import { dialsOnViewer, playerWanted, playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
 import type { WallSettings } from "./useWallPrefs";
 
 /** The drag payload type: a camera id. */
@@ -90,9 +91,9 @@ export function CameraTile(props: Props) {
   const tile = useRef<HTMLDivElement>(null);
   const inView = useInView(tile);
   const hidden = useHiddenTooLong(wall.keepStreams);
-  const playable = props.look.picture === "live";
+  const playable = playerWanted(props.look.picture, stream);
   const keepFrame = useRef<(() => void) | null>(null);
-  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame);
+  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame, dialsOnViewer(stream));
   const motion = useMotion(camera.id);
   // "Missing connection details" on its state as on its watermark.
   const look = withMissingDetails(withConnection(withMotion(props.look, camera.displayName, motion.at, motion.now), rtc.state, camera.displayName));
