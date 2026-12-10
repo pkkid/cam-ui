@@ -315,6 +315,29 @@ export const SHOTS: Record<string, Shot[]> = {
       { out: `topbar-events-unseen-${theme}.png`, theme, scenario: "states", before: seenHourAgo, wait: 2000, crop: "header" },
     ];
   }),
+  /**
+   * M6.10: Driveway (on Wyze cloud after 5 failed LAN tries) in Details and its tile badge, Garage offline
+   * with Try Wyze cloud, and Backyard's Stream path choice in Settings, light and dark.
+   */
+  paths: (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
+    const garage = `#/camera/${encodeURIComponent("wyze:02DE00000005")}`;
+    const openPathMenu = `const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      await pause(600);
+      const row = [...document.querySelectorAll('[data-slot="camera-row"]')].find((r) => r.textContent.includes("Backyard"));
+      row.querySelector('[aria-label^="Options for"]').click();
+      await pause(400);
+      const sub = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.startsWith("Stream path"));
+      sub.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+      sub.click();
+      await pause(400);`;
+    return [
+      { out: `paths-details-${theme}.png`, route: driveway, theme, size: "1280x1300", wait: 3000, crop: '[data-camera-details]', cropPad: 12 },
+      { out: `paths-badge-${theme}.png`, theme, wait: 7000, hover: `[data-camera="wyze:02DE00000002"]`, crop: `[data-camera="wyze:02DE00000002"]`, cropPad: 8 },
+      { out: `paths-offline-${theme}.png`, route: garage, theme, wait: 2000 },
+      { out: `paths-settings-${theme}.png`, route: "#/settings", theme, size: "1280x4400", before: openPathMenu, wait: 300, crop: "#settings-cameras", cropPad: 16 },
+    ];
+  }),
 };
 
 /** Right-clicks a tile (by camera name), opening its tile menu at the tile's centre. */
