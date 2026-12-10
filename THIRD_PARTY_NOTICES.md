@@ -8,7 +8,7 @@ ask that their notices travel with the app. Settings, About shows this file.
 The stream server (`streamd/`) is built from go2rtc's packages, through
 the `pkkid/go2rtc` fork that carries the patches in `streamd/PATCHES.md`
 (among them go2rtc's Kinesis signaling client, exported as
-`pkg/webrtc/kinesis`).
+`pkg/webrtc/kinesis`, and a LAN search added to `pkg/tutk/dtls`).
 https://github.com/AlexxIT/go2rtc
 
 ```text

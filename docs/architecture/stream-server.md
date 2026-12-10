@@ -79,8 +79,9 @@ endpoint, so the change shows without a restart.
 **Checked against go2rtc v1.10.0:** its Wyze source is LAN TUTK only, with
 no relay and no Wyze KVS signaling, and Gwell models (Pan v4, Cam OG, OG
 Telephoto) are unsupported. M6 builds the WebRTC row as the `kvs:` source
-on go2rtc's MIT Kinesis client ([kvs source](#kvs-source)); the TUTK
-relay row waits on the M6.3 spike.
+on go2rtc's MIT Kinesis client ([kvs source](#kvs-source)). From the
+M6.3 spike ([tutk-paths.md](tutk-paths.md)) the maintainer chose a LAN
+search for TUTK (M6.9, below); no TUTK relay is planned.
 
 **Routes.** `StreamStatus.route` says how a playing camera's media
 reaches the stream server, on any path:
@@ -129,7 +130,10 @@ then stays offline until **Retry** (`stream.restart`), which reads it from
 Wyze again (the camera list, then that camera's `get_iotc_info` and
 `get_device_Info` whatever their age) and always redials it, even at the
 same address, unless that timeout was the fifth and moved the camera to
-WebRTC ([Fallback](#wyze-paths-per-camera)). Finding cameras on the LAN by MAC (ARP) is a
+WebRTC ([Fallback](#wyze-paths-per-camera)). Before any of that, the
+stream server has already searched the LAN for the camera's UID once
+([LAN search](#wyze-source)), so a camera that moved on the same subnet
+plays without waiting for Wyze to see its new IP. Finding cameras on the LAN by MAC (ARP) is a
 later improvement ([open questions](../open-questions.md)).
 
 ## Wyze source
@@ -153,6 +157,22 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   (which makes go2rtc print the host and `uid` to stdout) or any other
   extra never reaches it. A quality switch redials at the new subtype;
   viewers stay attached to the camera's receiver.
+- **LAN search** (M6.9, [tutk-paths.md](tutk-paths.md) option a): when
+  nothing answers discovery at the reported IP, streamd searches once before
+  reporting `timeout`, through `wyze.NewSearchProducer` (the
+  `pkkid/go2rtc` patch in `streamd/PATCHES.md`). It sends go2rtc's IOTC
+  stage 1 discovery for the UID, with the auth key field empty, to the
+  directed broadcast address of each up IPv4 interface on port 32761
+  for 5 s (it does not stop at the first answer). Answers from
+  outside those subnets, or naming another UID, are dropped. Each other
+  answer is only a candidate, dialed in arrival order without the auth
+  key; the first that completes the DTLS handshake with the PSK from
+  `enr` is the camera, and none left is `timeout`. A found camera plays
+  with `route: "lan"`, logs `lan_search` (camera id only, never the
+  address or UID), and redials (a quality switch, Retry with the same
+  source) go to the found address until the source changes. CC51
+  framing is not searched. Broadcasts do not cross routers: another
+  subnet or VLAN still needs the WebRTC path.
 - **Playing:** the dial runs off the server lock, and connections to
   one camera id never overlap (a new dial waits until the last connection
   is closed); the camera is
@@ -165,7 +185,7 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
 
   | `code` | `state` | When | Engine |
   | --- | --- | --- | --- |
-  | `timeout` | `offline` | No answer to discovery, no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | On TUTK, refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
+  | `timeout` | `offline` | No answer to discovery (nor to the LAN search), no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | On TUTK, refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
   | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | On TUTK, refresh the camera's keys from Wyze |
   | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
   | `expired` | `offline` | A `kvs:` source was dialed at or after its `expires` | Ask the brand for a fresh source ([kvs source](#kvs-source)) |
