@@ -397,6 +397,7 @@ func TestParseKVSSource(t *testing.T) {
 		"empty client":          kvsSourceJSON(aws, "", ice, exp),
 		"http ice":              kvsSourceJSON(aws, kvsClient, []map[string]any{{"urls": []string{"http://x"}}}, exp),
 		"turn bad port":         kvsSourceJSON(aws, kvsClient, []map[string]any{{"urls": []string{"turn:relay.example:abc"}, "username": "u", "credential": "p"}}, exp),
+		"turn port too big":     kvsSourceJSON(aws, kvsClient, []map[string]any{{"urls": []string{"turn:relay.example:65536"}, "username": "u", "credential": "p"}}, exp),
 		"turn no credential":    kvsSourceJSON(aws, kvsClient, []map[string]any{{"urls": []string{"turns:relay.example:443"}, "username": "u"}}, exp),
 		"no ice urls":           kvsSourceJSON(aws, kvsClient, []map[string]any{{"urls": []string{}}}, exp),
 		"unknown field":         strings.Replace(good, `"url"`, `"verbose":true,"url"`, 1),

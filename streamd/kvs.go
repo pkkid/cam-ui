@@ -113,7 +113,7 @@ func parseKVSSource(src string) (*kvsSource, error) {
 		}
 		for _, u := range s.URLs {
 			uri, err := stun.ParseURI(u)
-			if !kvsICEURL.MatchString(u) || err != nil {
+			if !kvsICEURL.MatchString(u) || err != nil || uri.Port < 1 || uri.Port > 65535 {
 				return nil, errKVSSource
 			}
 			if uri.Scheme != stun.SchemeTypeSTUN && (s.Username == "" || s.Credential == "") {
