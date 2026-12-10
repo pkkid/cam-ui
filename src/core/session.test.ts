@@ -88,6 +88,7 @@ function fakeServer() {
     revive: async () => void calls.push("revive"),
     setQuality: async (camera, q) => void calls.push(`quality ${camera} ${q}`),
     ptz: async (camera, action) => void calls.push(`ptz ${camera} ${action.kind}`),
+    setting: async (camera, setting) => void calls.push(`setting ${camera} ${setting.name}=${String(setting.value)}`),
   };
   return { server, lists, errors, calls, reached: () => reached };
 }
@@ -287,6 +288,21 @@ describe("createLiveStreams", () => {
     await expect(live.ptz?.("wyze:WEBRTC", { kind: "ptz_home" })).rejects.toMatchObject({ code: "not_supported" });
     await live.ptz?.("wyze:A", { kind: "ptz_move", direction: "up", steps: 1 });
     expect(calls).toEqual(["connect wyze:A", "revive", "restart wyze:A", "quality wyze:A sd", "ptz wyze:A ptz_move"]);
+  });
+
+  it("passes a session setting through to the stream server, and has none when the server has none", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await expect(live.setting?.("wyze:WEBRTC", { name: "flip", value: true })).rejects.toMatchObject({ code: "not_supported" });
+    await live.setting?.("wyze:A", { name: "night_vision", value: "on" });
+    await live.setting?.("wyze:A", { name: "logo", value: false });
+    expect(calls).toEqual(["setting wyze:A night_vision=on", "setting wyze:A logo=false"]);
+
+    // A stream server without settings: the session has none either, so camera commands answer not_supported.
+    const { setting: _none, ...bare } = fakeServer().server;
+    const plain = createLiveStreams({ backends: [a.backend], server: bare, listWaitMs: 50 });
+    expect(plain.setting).toBeUndefined();
   });
 
   it("rewrites sources for dev:fake and never logs one", async () => {

@@ -69,7 +69,7 @@ function main(): void {
   // slow-hello applies stdin late, as a busy server might, to prove the engine waits for the token.
   const apply = (fn: () => void) => (mode === "slow-hello" ? setTimeout(fn, 300) : fn());
   createInterface({ input: process.stdin }).on("line", (line) => apply(() => {
-    let msg: { type?: string; token?: string; cameras?: Camera[] };
+    let msg: { type?: string; token?: string; cameras?: Camera[]; seq?: number };
     try {
       msg = JSON.parse(line);
     } catch {
@@ -84,6 +84,8 @@ function main(): void {
     } else if (msg.type === "cameras" && Array.isArray(msg.cameras)) {
       cameras = msg.cameras;
       log("cameras", { count: cameras.length });
+      // As streamd: echo the list's seq once it is in /status, so setCameras resolves on it.
+      if (typeof msg.seq === "number") log("applied", { seq: msg.seq });
       if (mode === "leaky") for (const c of cameras) log("cameras", { camera: c.id, msg: `source ${c.source}` });
     } else if (msg.type === "quit") {
       process.exit(0);
