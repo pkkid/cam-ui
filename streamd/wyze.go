@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -157,22 +158,57 @@ type wyzeProducer interface {
 	Stop() error
 }
 
-// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
-var _ ptzSession = (*wyze.Client)(nil)
+// ioSession is a camera session that takes raw K-command frames: go2rtc's
+// wyze.Client (through the pkkid/go2rtc patch in PATCHES.md), or a test stub.
+type ioSession interface {
+	WriteIOCtrl(frame []byte) error
+}
 
-// ptzSessionOf is the session pan and tilt go over: go2rtc's client behind
-// its producer, or the producer itself when it takes frames (a test stub).
-func ptzSessionOf(prod wyzeProducer) ptzSession {
-	if s, ok := prod.(ptzSession); ok {
+// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
+var _ ioSession = (*wyze.Client)(nil)
+
+// sessionOf is the session pan, tilt and settings go over: go2rtc's client
+// behind its producer, or the producer itself when it takes frames (a test
+// stub).
+func sessionOf(prod wyzeProducer) ioSession {
+	if s, ok := prod.(ioSession); ok {
 		return s
 	}
 	if p, ok := prod.(*wyze.Producer); ok {
-		if s, ok := p.Transport.(ptzSession); ok {
+		if s, ok := p.Transport.(ioSession); ok {
 			return s
 		}
 	}
 	return nil
 }
+
+// sessionHolder is a Wyze camera's open session, shared by pan and tilt
+// (ptz.go) and settings (settings.go), while one is open. Its own lock, so
+// a request never waits on s.mu while a camera is sent a frame, and frames
+// from both go out one at a time.
+type sessionHolder struct {
+	mu      sync.Mutex
+	session ioSession
+}
+
+func (h *sessionHolder) set(s ioSession) {
+	h.mu.Lock()
+	h.session = s
+	h.mu.Unlock()
+}
+
+// send writes one frame to the open session, if any.
+func (h *sessionHolder) send(frame []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.session == nil {
+		return errNotConnected
+	}
+	return h.session.WriteIOCtrl(frame)
+}
+
+// errNotConnected answers 409 not_connected: no session is open.
+var errNotConnected = errors.New("camera is not connected")
 
 type wyzeDialer func(rawURL string) (wyzeProducer, error)
 
@@ -351,7 +387,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		return
 	}
 	track.Input = cam.wyzeFeed(codec)
-	cam.ptz.set(ptzSessionOf(prod))
+	cam.session.set(sessionOf(prod))
 
 	width, height := spsSize(codec)
 	report <- func() {
@@ -374,12 +410,12 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 	for {
 		select {
 		case <-stop:
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			<-ended
 			return
 		case <-ended:
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			s.wyzeFailed(cam, report, errWyzeStopped)
 			return
@@ -388,7 +424,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 			if time.Since(time.Unix(0, cam.lastVideo.Load())) < stall {
 				continue
 			}
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			<-ended
 			s.wyzeFailed(cam, report, errWyzeStopped)

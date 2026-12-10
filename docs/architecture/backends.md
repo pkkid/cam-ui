@@ -14,6 +14,7 @@ interface Backend {
   label: string;                                        // "Wyze"
   setup: SetupSpec;                                     // how a person connects this brand
   capabilities: readonly Capability[];                  // every capability any of its cameras can have
+  sessionSettings?: readonly Capability[];              // settings it sends over the camera session, not setProperty
 
   // Required: every brand
   login(fields: Record<string, string>): Promise<LoginResult>; // may ask for a code
@@ -50,6 +51,14 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   through `events`, `eventMedia` and `deleteEvents`; quality, talk,
   snapshots and stream paths come from the stream server), and
   `brands.test.ts` checks that for every registered backend and demo.
+- `sessionSettings` is optional. A brand that sets night vision, the
+  status light or flip over the camera's stream session (Wyze's
+  K-commands, not its cloud) lists them there; those commands then go to
+  `StreamServer.setting` instead of `setProperty`, and `brands.test.ts`
+  does not ask for `setProperty` behind them. `logo` has no backend
+  method at all: it always goes over the session. `onSession(backend,
+  capability)` in `backend.ts` is the one rule
+  ([stream-server.md](stream-server.md#settings)).
 - `event` is optional and not a capability. A brand that can read one
   event cheaply by id (Wyze: one camera, a narrow time window) implements
   it, and `event.get` and `event.clip.save` use it. It returns null for an

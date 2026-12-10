@@ -38,7 +38,7 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 const isScalar = (v: unknown) => v === null || v === undefined || typeof v !== "object";
 
-/** One value as a table cell. Small flat objects show inline; other nested values are summarised; use json for detail. */
+/** One value as a table cell. Small flat objects (up to eight fields: a camera's settings) show inline; other nested values are summarised; use json for detail. */
 export function cell(key: string, value: unknown, now: number): string {
   if (value === null || value === undefined || value === "") return MISSING;
   // A picture's base64 (event.get with Allow camera images on): its size only; --format json has the bytes.

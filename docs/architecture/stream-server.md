@@ -420,6 +420,45 @@ go2rtc v1.10.0 keeps its camera session private, so the frame goes through
 argument are read from how other clients behave and are unverified: a
 real Pan camera is a manual check (open question 4).
 
+### Settings
+
+`POST /cameras/{id}/settings` sets one camera setting over the camera
+session. It takes exactly one JSON body (at most 1 KB, no other keys),
+else 400 `bad_request`:
+
+| Body | Value |
+| --- | --- |
+| `{"name":"night_vision","value":"auto"}` | `"auto"`, `"on"` or `"off"` |
+| `{"name":"status_light","value":true}` | `true` or `false` (also `flip` and `logo`) |
+
+A camera takes a setting only when its source lists it in its query
+(`demo:front-door?settings=night_vision,flip`, or the Wyze URL with
+`&settings=...`), added by the engine from the camera's capabilities for
+the settings its backend sends over the session, so streamd never decides
+by brand or model. Names streamd does not know are skipped. A setting the
+source does not list answers 501 `not_supported`, as does a refused
+source; an unknown id is 404. Success is 204.
+
+- **Demo:** the camera keeps the value, as it keeps its virtual pan
+  position: it survives restarts, quality switches and a resent list, and
+  goes only when the camera leaves the list. `/status` does not report it;
+  the engine's demo world holds the value surfaces read.
+- **Wyze:** the setting's K-command goes over the TUTK session that is
+  already streaming, through the same holder pan and tilt use (one frame at
+  a time). The frame builder is a per-setting table, empty until a public,
+  non-AGPL source documents each command (M6.8,
+  [endpoints.md](../wyze-api/endpoints.md)); a listed setting with no frame
+  answers 501. While no session is open the answer is 409
+  `not_connected`; a failed write is 502 `stream_error` with a fixed
+  message.
+
+Nothing about a setting is logged: not the name, the value, the frame or
+go2rtc's error text. The engine (`StreamServer.setting`,
+`src/core/streams/client.ts`) maps 501 to `not_supported` and 409 to
+`camera_offline`; `camera.night_vision.set`, `.status_light.set`,
+`.flip.set` and `camera.logo.set` call it when the backend routes that
+capability over the session (`onSession`, `src/core/backend.ts`).
+
 ## Demo mode
 
 In demo mode the engine sends cameras whose source is a bundled clip

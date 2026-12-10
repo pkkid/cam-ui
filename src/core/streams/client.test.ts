@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { crash, FAKE_CAMERAS as CAMERAS, fakeOptions, seen } from "../../../test/fake-streamd/server";
 import { BackendError } from "../errors";
-import { createStreamClient, ptzBody, type StreamClient } from "./client";
+import { createStreamClient, ptzBody, settingBody, type StreamClient } from "./client";
 import { parseStatus } from "./protocol";
 
 const OFFER = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n";
@@ -93,6 +93,44 @@ describe("createStreamClient", () => {
     expect(JSON.parse(ptzBody({ kind: "ptz_move", direction: "up", steps: 3 }))).toEqual({ direction: "up", steps: 3 });
     expect(JSON.parse(ptzBody({ kind: "ptz_goto", pan: -90, tilt: 10 }))).toEqual({ pan: -90, tilt: 10 });
     expect(JSON.parse(ptzBody({ kind: "ptz_home" }))).toEqual({ home: true });
+  });
+
+  it("sends a setting as POST /cameras/{id}/settings: 204 for one the source lists, 501 not_supported for one it does not", async () => {
+    const client = make();
+    await client.setCameras([{ ...CAMERAS[0]!, source: `${CAMERAS[0]!.source}&settings=night_vision,logo` }, CAMERAS[1]!]);
+    await client.setting("cam-1", { name: "night_vision", value: "off" });
+    await client.setting("cam-1", { name: "logo", value: true });
+    const err = await errorOf(client.setting("cam-2", { name: "flip", value: true }));
+    expect(err.code).toBe("not_supported");
+    expect(err.detail).toMatchObject({ status: 501 });
+    const ep = await client.process.ready();
+    expectSafe(err, ep.token);
+    const s = await seen(ep);
+    expect(s.requests.filter((r) => r.path.endsWith("/settings"))).toEqual([
+      { method: "POST", path: "/cameras/cam-1/settings", authorized: true },
+      { method: "POST", path: "/cameras/cam-1/settings", authorized: true },
+      { method: "POST", path: "/cameras/cam-2/settings", authorized: true },
+    ]);
+    expect(s.settings).toEqual([
+      { camera: "cam-1", name: "night_vision", value: "off" },
+      { camera: "cam-1", name: "logo", value: true },
+    ]);
+  });
+
+  it("maps a setting's 400 to stream_error with the camera's path", async () => {
+    const client = make();
+    await client.setCameras(CAMERAS);
+    // The fake answers 400 for a body it cannot read; a bad value never leaves the typed client, so force one.
+    const err = await errorOf(client.setting("cam-1", { name: "night_vision", value: "dim" } as never));
+    expect(err.code).toBe("stream_error");
+    expect(err.detail).toMatchObject({ status: 400, path: "tutk" });
+  });
+
+  it("builds each setting body as streamd takes it", () => {
+    expect(JSON.parse(settingBody({ name: "night_vision", value: "auto" }))).toEqual({ name: "night_vision", value: "auto" });
+    expect(JSON.parse(settingBody({ name: "status_light", value: false }))).toEqual({ name: "status_light", value: false });
+    expect(JSON.parse(settingBody({ name: "flip", value: true }))).toEqual({ name: "flip", value: true });
+    expect(JSON.parse(settingBody({ name: "logo", value: true }))).toEqual({ name: "logo", value: true });
   });
 
   it("resends the camera list when cameras change", async () => {

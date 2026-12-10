@@ -81,18 +81,21 @@ export const MISSING_STREAMD_LIVE = "stream server not found; cameras show no vi
 /**
  * `pnpm dev:fake` only: the fake Wyze's sources play the demo clips, in turn.
  * A source marked `ptz=true` keeps the mark, so the fake's Pan camera pans
- * the stream server's demo position.
+ * the stream server's demo position, and a `settings=` list is kept, so
+ * the settings it offers keep their demo values there.
  */
 export function fakeSource(source: StreamSource, index: number): string {
   const clips = Object.values(DEMO_CLIPS);
-  return `demo:${clips[index % clips.length]}${hasPtz(source.url) ? "?ptz=true" : ""}`;
+  const q = source.url.indexOf("?");
+  const params = new URLSearchParams(q >= 0 ? source.url.slice(q + 1) : "");
+  const keep = new URLSearchParams();
+  // src/core/brands/wyze/sources.ts adds ptz=true for `ptz` cameras.
+  if (params.getAll("ptz").includes("true")) keep.set("ptz", "true");
+  const settings = params.getAll("settings");
+  if (settings.length === 1 && settings[0]) keep.set("settings", settings[0]);
+  const query = keep.toString().replaceAll("%2C", ",");
+  return `demo:${clips[index % clips.length]}${query ? `?${query}` : ""}`;
 }
-
-/** Whether a source URL carries `ptz=true` (src/core/brands/wyze/sources.ts adds it for `ptz` cameras). */
-const hasPtz = (url: string): boolean => {
-  const q = url.indexOf("?");
-  return q >= 0 && new URLSearchParams(url.slice(q + 1)).getAll("ptz").includes("true");
-};
 
 export type LiveStreamsHostOptions = {
   /** The engine's settings: saved paths and qualities. */
@@ -142,6 +145,7 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
     restart: (camera) => (once(), inner.restart(camera)),
     setQuality: (camera, quality) => (once(), inner.setQuality(camera, quality)),
     ...(inner.ptz ? { ptz: (camera, action) => (once(), (inner.ptz as NonNullable<StreamServer["ptz"]>)(camera, action)) } : {}),
+    ...(inner.setting ? { setting: (camera, setting) => (once(), (inner.setting as NonNullable<StreamServer["setting"]>)(camera, setting)) } : {}),
   };
 }
 
@@ -183,6 +187,7 @@ export function keepQuality(server: RealStreamServer & { stop?(): Promise<void> 
     restart: (camera) => server.restart(camera),
     ...(server.revive ? { revive: () => (server.revive as () => Promise<void>)() } : {}),
     ...(server.ptz ? { ptz: (camera, action) => (server.ptz as NonNullable<StreamServer["ptz"]>)(camera, action) } : {}),
+    ...(server.setting ? { setting: (camera, setting) => (server.setting as NonNullable<StreamServer["setting"]>)(camera, setting) } : {}),
     ...(server.stop ? { stop: () => (server.stop as () => Promise<void>)() } : {}),
     setCameras: (cameras) => {
       built = cameras;
