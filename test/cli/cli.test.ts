@@ -573,7 +573,7 @@ describe("login and logout on a scripted terminal", () => {
     expect((await backend.status()).signedIn).toBe(false);
     // Nothing else in the app names them: the window, engine, run, MCP and the fake flows never read them.
     const { execFileSync } = await import("node:child_process");
-    const hits = execFileSync("git", ["grep", "-l", "-E", "WYZE_(EMAIL|PASSWORD|KEY_ID|API_KEY)|loginEnvName", "--", "src", "test/fake-wyze", "scripts/cam-ui-dev.mjs", "scripts/e2e-smoke.mjs"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n");
+    const hits = execFileSync("git", ["grep", "-l", "-E", "WYZE_(EMAIL|PASSWORD|KEY_ID|API_KEY)|loginEnvName", "--", "src", "test", "scripts", ":!scripts/wyze-capture.mjs", ":!scripts/wyze-capture.test.ts", ":!test/cli/cli.test.ts"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n");
     expect(hits).toEqual(["src/cli/run.ts"]);
   });
 

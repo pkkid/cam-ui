@@ -86,7 +86,7 @@ in to (demo mode has only `demo`).
   Under the fake Wyze (`CAM_UI_FAKE_ORIGIN` set) the variables are ignored.
   Set them only for that one command, loaded from your own secrets file,
   outside the repo. Only `cam-ui login` and `pnpm wyze:capture` read them:
-  never the window, the engine, `run`, scripts, MCP or tests.
+  never the window, the engine, `run`, CLI scripts, MCP or tests.
 - **logout** asks `Sign out of Wyze? Its tokens and camera keys are
   forgotten on this computer. [y/N]`; anything but yes leaves it signed in
   (exit 3). `--confirm` skips the question; without a terminal and without
