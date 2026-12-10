@@ -18,6 +18,7 @@ import type { StreamCamera } from "../core/streams";
 import {
   createStreamdHost,
   demoClipsDir,
+  DEV_LOOPBACK_SIGNALING,
   fakeSource,
   findStreamd,
   keepQuality,
@@ -364,7 +365,27 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     expect(status.ok && status.result.filter((x) => x.state === "live").length).toBe(supported.length);
     const s = await seen(await host.clients[0]!.process.ready());
     expect(s.argv).toContain("--clips");
+    // The fake's signaling URLs and the fake KVS peer are loopback: only this run passes the dev flag.
+    expect(s.argv).toContain(DEV_LOOPBACK_SIGNALING);
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
+  });
+
+  it("a live engine without the fake starts the server without the dev flag", async () => {
+    const { host, signIn } = await liveEngine();
+    await signIn();
+    const s = await seen(await host.clients[0]!.process.ready());
+    expect(s.argv).not.toContain(DEV_LOOPBACK_SIGNALING);
+    expect(s.argv).not.toContain("--clips");
+  });
+
+  it("fakeSource leaves kvs: sources and loopback sources (the fake's unreachable camera) alone", () => {
+    const kvs = `kvs:${JSON.stringify({ url: "ws://127.0.0.1:9/kvs/?X-Amz-ClientId=c", clientId: "c", ice: [], expires: "2026-12-09T18:30:00Z" })}`;
+    expect(fakeSource({ camera: "x", url: kvs, path: "webrtc" }, 3)).toBe(kvs);
+    const silent = "wyze://127.0.0.1:40000?uid=U&enr=e&mac=02AA00000002&model=WYZE_CAKP2JFUS&dtls=true";
+    expect(fakeSource({ camera: "x", url: silent, path: "tutk" }, 1)).toBe(silent);
+    // Any other address still plays a clip.
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.12?uid=U&dtls=true", path: "tutk" }, 1)).toBe(`demo:${Object.values(DEMO_CLIPS)[1]}`);
+    expect(fakeSource({ camera: "x", url: "wyze://128.0.0.1?uid=U", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
   });
 
   it("fakeSource keeps ptz=true, and only an exact ptz=true", () => {

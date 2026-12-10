@@ -25,7 +25,13 @@
  * command (default `electron-vite dev`) with `CAM_UI_FAKE_ORIGIN` set to it
  * and a scratch user data dir, so the app signs in to the fake and plays
  * its cameras as demo clips. It never reaches a real Wyze host or the real
- * config dir. The fake stops with the command.
+ * config dir. The fake stops with the command. With Go installed it also
+ * builds and starts the fake KVS peer (streamd/cmd/fake-kvs, into the temp
+ * folder, never resources/bin/) on a random 127.0.0.1 port and starts the
+ * fake with `--signaling-origin` pointing at it, so a camera on the WebRTC
+ * path plays its clip; and always with `--unreachable`, so Kitchen fails
+ * every TUTK try and moves to WebRTC on the fifth Retry
+ * (docs/testing.md#paths-on-the-fake).
  *
  * Every `--fake` flow needs the fake's origin (M5's near miss: an ad hoc CLI
  * call with the fake's account but no `CAM_UI_FAKE_ORIGIN` would have sent
@@ -39,7 +45,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -180,18 +186,69 @@ export function fakePlan({ origin, env, tmp }) {
   return { env: childEnv, userDataDir: childEnv.CAM_UI_USER_DATA_DIR };
 }
 
-/** Starts the fake Wyze and resolves with its origin and process. */
-function startFake(root) {
+/**
+ * Builds and starts the fake KVS peer; resolves with its loopback `ws://`
+ * origin and a `stop` that ends it and removes its build, or null without
+ * Go or when it does not start. It also exits when its stdin closes (this
+ * launcher went away). Built into a private temp folder per launch.
+ */
+function startFakeKvs(root, tmp) {
+  const dir = mkdtempSync(join(tmp, "cam-ui-dev-fake-kvs-"));
+  // Best effort: on Windows the binary can stay locked for a moment after the kill; a temp folder may be left then.
+  const clean = () => {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {}
+  };
+  const bin = join(dir, process.platform === "win32" ? "fake-kvs.exe" : "fake-kvs");
+  const built = spawnSync("go", ["build", "-o", bin, "./cmd/fake-kvs"], { cwd: join(root, "streamd"), stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, CGO_ENABLED: "0" } });
+  if (built.error || built.status !== 0) {
+    clean();
+    process.stderr.write("dev:fake: no fake KVS peer (needs Go), so cameras on the WebRTC path will not play\n");
+    return Promise.resolve(null);
+  }
+  return new Promise((done) => {
+    const kvs = spawn(bin, ["--clips", join(root, "test", "fixtures", "demo")], { stdio: ["pipe", "pipe", "inherit"] });
+    const stop = () => {
+      kvs.kill();
+      clean();
+    };
+    let buffer = "";
+    kvs.on("error", () => (clean(), done(null)));
+    kvs.on("exit", () => (clean(), done(null)));
+    kvs.stdout.on("data", (chunk) => {
+      buffer += String(chunk);
+      if (!buffer.includes("\n")) return;
+      try {
+        const ready = JSON.parse(buffer.split("\n")[0]);
+        if (ready.event === "ready" && /^ws:\/\/127\.0\.0\.1:\d+$/.test(ready.origin)) return done({ origin: ready.origin, stop });
+      } catch {}
+      stop();
+      done(null);
+    });
+  });
+}
+
+/** Starts the fake KVS peer (when it can) and the fake Wyze; resolves with the fake's origin and a handle that stops both. */
+async function startFake(root) {
+  const peer = await startFakeKvs(root, tmpdir());
+  const extra = [...(peer ? ["--signaling-origin", peer.origin] : []), "--unreachable"];
   return new Promise((resolveFake, reject) => {
-    const fake = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(root, "test", "fake-wyze", "server.ts"), "--port", "0", "--parent-pid", String(process.pid)], {
+    const proc = spawn(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(root, "test", "fake-wyze", "server.ts"), "--port", "0", "--parent-pid", String(process.pid), ...extra], {
       stdio: ["ignore", "pipe", "inherit"],
     });
+    const fake = {
+      kill: () => {
+        proc.kill();
+        peer?.stop();
+      },
+    };
     let buffer = "";
     const onData = (chunk) => {
       buffer += String(chunk);
       const line = buffer.split("\n")[0];
       if (!buffer.includes("\n")) return;
-      fake.stdout.off("data", onData);
+      proc.stdout.off("data", onData);
       try {
         const ready = JSON.parse(line);
         if (ready.event === "ready" && typeof ready.origin === "string") return resolveFake({ origin: ready.origin, fake });
@@ -199,9 +256,9 @@ function startFake(root) {
       fake.kill();
       reject(new Error("the fake Wyze did not start"));
     };
-    fake.stdout.on("data", onData);
-    fake.on("error", reject);
-    fake.on("exit", (code) => reject(new Error(`the fake Wyze exited (${code})`)));
+    proc.stdout.on("data", onData);
+    proc.on("error", (err) => (fake.kill(), reject(err)));
+    proc.on("exit", (code) => (peer?.stop(), reject(new Error(`the fake Wyze exited (${code})`))));
   });
 }
 

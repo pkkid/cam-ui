@@ -212,6 +212,14 @@ export const DEVICES: readonly FakeDevice[] = [
   { ...device("02AA0000000E", "Back door lock", "YD.LO1", "Lock", 14, {}), firmware_ver: "1.0.0" },
 ];
 
+/**
+ * The camera the fake makes unreachable on TUTK when started with
+ * `unreachable: true` (server.ts; the paths e2e and `pnpm dev:fake`):
+ * Kitchen, a Cam v3, which also offers WebRTC, so after five failed TUTK
+ * tries the engine moves it to the fake KVS peer.
+ */
+export const UNREACHABLE_MAC = "02AA00000002";
+
 export const EXPECTATIONS: readonly FakeExpectation[] = DEVICES.map((d) => ({
   mac: d.mac,
   camera: d.product_type === "Camera",

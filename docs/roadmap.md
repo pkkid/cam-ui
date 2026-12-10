@@ -993,7 +993,7 @@ stream server).
 - scope: Dev scripts refuse any `--fake` flow without `CAM_UI_FAKE_ORIGIN` (M5's near miss). The audit's redaction also matches by value shape (source URLs, `kvs:` and `wyze://` sources, AWS signed queries, TURN credentials), not only by field name, since M6 adds new secret shapes.
 - done when: tests show a `--fake` run without the origin exits before any request, and planted secret-shaped values in any field are redacted in the audit.
 
-### M6.12 Paths end to end on the fake ☐
+### M6.12 Paths end to end on the fake ✅ (#178)
 - after: M6.5, M6.6, M6.7, M6.10, M6.11
 - docs: testing.md (main and streamd together)
 - files: streamd/cmd/fake-kvs/main.go, streamd/cmd/fake-kvs/main_test.go, test/e2e/paths-fake.test.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, src/main/streamd.ts, scripts/e2e-smoke.mjs, scripts/cam-ui-dev.mjs, docs/testing.md

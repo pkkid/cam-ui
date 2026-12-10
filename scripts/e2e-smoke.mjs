@@ -67,6 +67,20 @@
  *   --break-list       with --events: the fake answers 500 to every event list (Events lists nothing)
  *   --break-player     with --events: the fake's clip becomes a bare `ftyp` box (no frames to decode)
  *   --break-save       with --events: the clip folder is a file (no clip can be saved)
+ *   --paths            with --fake (not with --camera or --events), before signing out: stream paths.
+ *                      The run builds the fake KVS peer (streamd/cmd/fake-kvs) into its temp dir and
+ *                      starts it on a random 127.0.0.1 port; the fake Wyze points get-streams at it
+ *                      and makes Kitchen (a Cam v3) unreachable on TUTK (it answers discovery and
+ *                      nothing after, so no LAN search starts). Kitchen is pinned to TUTK and must
+ *                      stay there, reason override, through 5 failed tries (Retry is
+ *                      stream.restart, as the tile's button); then the pin is cleared and it must
+ *                      stay on TUTK through 4 failed tries and move to WebRTC, reason fallback, on
+ *                      the 5th; then its tile must decode frames from the fake KVS peer, route lan,
+ *                      the tile badge must say Cloud and the Camera view's Details the path and why
+ *   --break-signaling  with --paths: the fake KVS peer takes the websocket and never answers, so the
+ *                      fallen-back camera cannot play
+ *   --shots <dir>      with --paths: PNGs of the Camera view's Details and Kitchen's tile (badge
+ *                      showing) on the WebRTC path, in the default theme, light and dark
  *
  * Never shows a window: CAM_UI_HEADLESS=1 (offscreen), and on Linux no
  * DISPLAY or WAYLAND_DISPLAY and `--ozone-platform=headless`, as in
@@ -113,6 +127,9 @@ function parseArgs(argv) {
     else if (arg === "--break-list") opts.breakList = true;
     else if (arg === "--break-player") opts.breakPlayer = true;
     else if (arg === "--break-save") opts.breakSave = true;
+    else if (arg === "--paths") opts.paths = true;
+    else if (arg === "--break-signaling") opts.breakSignaling = true;
+    else if (arg === "--shots") opts.shots = resolve(argv[++i]);
     else if (arg === "--help") opts.help = true;
     else if (arg === "--root") opts.root = resolve(argv[++i]);
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
@@ -124,6 +141,8 @@ function parseArgs(argv) {
   if ((opts.breakControl || opts.breakConfirm || opts.breakSnapshot) && !opts.camera) throw new Error("--break-control, --break-confirm and --break-snapshot need --camera");
   if (opts.events && (!opts.fake || opts.camera)) throw new Error("--events needs --fake, and runs without --camera");
   if ((opts.breakList || opts.breakPlayer || opts.breakSave) && !opts.events) throw new Error("--break-list, --break-player and --break-save need --events");
+  if (opts.paths && (!opts.fake || opts.camera || opts.events)) throw new Error("--paths needs --fake, and runs without --camera and --events");
+  if ((opts.breakSignaling || opts.shots) && !opts.paths) throw new Error("--break-signaling and --shots need --paths");
   return opts;
 }
 
@@ -188,13 +207,13 @@ function cdp(wsUrl) {
   return {
     open,
     on: (l) => listeners.push(l),
-    send: (method, params = {}) =>
+    send: (method, params = {}, ms = 30_000) =>
       new Promise((done, reject) => {
         const id = next++;
         const timer = setTimeout(() => {
           pending.delete(id);
-          reject(new Error(`${method} timed out after 30s`));
-        }, 30_000);
+          reject(new Error(`${method} timed out after ${ms / 1000}s`));
+        }, ms);
         const settle = (fn) => (v) => {
           clearTimeout(timer);
           fn(v);
@@ -206,8 +225,8 @@ function cdp(wsUrl) {
   };
 }
 
-async function evaluate(session, expression) {
-  const { result, exceptionDetails } = await session.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+async function evaluate(session, expression, ms = 30_000) {
+  const { result, exceptionDetails } = await session.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, ms);
   if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
   return result.value;
 }
@@ -246,13 +265,13 @@ function childEnv(userData, xdg, fakeOrigin = null) {
   return env;
 }
 
-function launch(root, userData, env, demo = true) {
+function launch(root, userData, env, demo = true, extra = []) {
   const electron = createRequire(import.meta.url)("electron");
   // DevTools on a random port; the app prints the endpoint it picked.
   const args = [join(root, "out/main/index.js"), `--user-data-dir=${userData}`, "--remote-debugging-port=0", ...(demo ? ["--demo"] : [])];
   if (process.platform === "linux") args.push("--ozone-platform=headless", "--ozone-override-screen-size=3840,2160", "--disable-gpu");
   // Video plays without a click in this run only (the app itself never needs autoplay with sound).
-  args.push("--autoplay-policy=no-user-gesture-required");
+  args.push("--autoplay-policy=no-user-gesture-required", ...extra);
   const child = spawn(electron, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   const exited = new Promise((done) => child.on("exit", (code, signal) => done({ code, signal })));
@@ -499,13 +518,13 @@ function streamdCameraCount(log) {
 }
 
 /** Runs a command through the app's own bridge, as the UI does. */
-const pageCommand = (session, id, params = {}) => evaluate(session, `window.cam.execute(${JSON.stringify(id)}, ${JSON.stringify(params)})`);
+const pageCommand = (session, id, params = {}, ms = 30_000) => evaluate(session, `window.cam.execute(${JSON.stringify(id)}, ${JSON.stringify(params)})`, ms);
 
 /**
  * The --fake checks between start and quit. Fills `result` and returns the
  * problems found; frames are checked by the caller as in demo mode.
  */
-async function fakeChecks(session, { userData, account, timeout, result, streamdLog, camera, events }) {
+async function fakeChecks(session, { userData, account, timeout, result, streamdLog, camera, events, paths }) {
   const problems = [];
   if (events) await seenADayAgo(session);
   try {
@@ -531,6 +550,7 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
   result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
   if (camera) problems.push(...(await cameraChecks(session, { ...camera, result })));
   if (events) problems.push(...(await eventsChecks(session, { ...events, result })));
+  if (paths) problems.push(...(await pathsChecks(session, { ...paths, result })));
 
   try {
     await signOut(session);
@@ -921,6 +941,309 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, midnight, b
 }
 
 // ---------------------------------------------------------------------------
+// Stream paths on the fake (--paths)
+
+/** The fake's unreachable camera (test/fake-wyze/fixtures.ts UNREACHABLE_MAC): a Cam v3, which offers WebRTC. */
+const PATHS_CAMERA = "Kitchen";
+/** session.ts FALLBACK_AFTER, as docs/architecture/stream-server.md (Fallback) states it. */
+const FALLBACK_AFTER = 5;
+/** After a failure the engine has finished with, how long the run waits to see that the camera did not move. */
+const SETTLE_MS = 2_500;
+/** The view state key for the theme (src/renderer/src/lib/theme, as scripts/ui-shot.mjs sets it). */
+const THEME_KEY = "cam-ui:theme:v1";
+
+/** Builds streamd/cmd/fake-kvs into `dir` (never resources/bin: it is not shipped). */
+function buildFakeKvs(dir) {
+  const out = join(dir, process.platform === "win32" ? "fake-kvs.exe" : "fake-kvs");
+  const res = spawnSync("go", ["build", "-o", out, "./cmd/fake-kvs"], { cwd: join(repo, "streamd"), stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0" } });
+  if (res.error || res.status !== 0) throw new Error("could not build the fake KVS peer (streamd/cmd/fake-kvs); is Go installed?");
+  return out;
+}
+
+/** Starts the fake KVS peer; resolves with its loopback ws:// origin and process. It exits when its stdin closes. */
+function startFakeKvs(bin, mode) {
+  return new Promise((done, reject) => {
+    const child = spawn(bin, ["--clips", join(repo, "test/fixtures/demo"), "--mode", mode], { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("exit", (code) => reject(new Error(`the fake KVS peer exited (${code}): ${err}`)));
+    child.stdout.on("data", (d) => {
+      out += d;
+      if (!out.includes("\n")) return;
+      try {
+        const ready = JSON.parse(out.split("\n")[0]);
+        if (ready.event === "ready" && /^ws:\/\/127\.0\.0\.1:\d+$/.test(ready.origin)) return done({ origin: ready.origin, child, log: () => err });
+      } catch {}
+      child.kill();
+      reject(new Error("the fake KVS peer gave no loopback origin"));
+    });
+  });
+}
+
+/** One camera's stream status through the app's bridge, or null. */
+async function streamOf(session, id) {
+  const t0 = Date.now();
+  const res = await pageCommand(session, "stream.status", { camera: id }, WYZE_WAIT_MS + 15_000);
+  if (Date.now() - t0 > 5_000) log(`stream.status took ${Math.round((Date.now() - t0) / 1000)}s`);
+  if (!res.ok) return null;
+  return (Array.isArray(res.result) ? res.result : [res.result]).find((s) => s?.camera === id) ?? null;
+}
+
+/** The status fields the checks report. */
+const brief = (s) => (s ? { state: s.state, path: s.path, reason: s.reason ?? null, route: s.route ?? null, error: s.lastError ? (s.lastError.cause ?? s.lastError.code) : null } : null);
+
+/** On TUTK by the brand's choice or a pin; anything else (WebRTC, the fallback reason) is a move. */
+const moved = (s) => !!s && (s.path !== "tutk" || s.reason === "fallback");
+
+/**
+ * Watches one camera's status for the whole check, every 150 ms and while a
+ * Retry is in flight too, so no failure goes unseen: the engine counts every
+ * TUTK failure, also those of redials the run did not ask for (a tile's
+ * quality switch). `seen` lists each distinct `lastError.at` seen on TUTK
+ * before a move; `movedAt` is how many there were when a move first showed.
+ */
+function watchFailures(session, id) {
+  const w = { seen: [], last: null, movedAt: null, stopped: false };
+  w.done = (async () => {
+    while (!w.stopped) {
+      const s = await streamOf(session, id).catch(() => null);
+      if (s) {
+        w.last = s;
+        const at = s.lastError?.at;
+        if (moved(s)) w.movedAt ??= w.seen.length;
+        else if (at && !w.seen.includes(at)) w.seen.push(at);
+      }
+      await sleep(150);
+    }
+  })();
+  w.stop = () => ((w.stopped = true), w.done);
+  return w;
+}
+
+/**
+ * Waits until the watcher has seen more than `count` failures and the engine
+ * has finished with the newest (the stale-IP hint on it: its refresh ran,
+ * and a fallback runs right after it), or a move. False after `ms`.
+ */
+async function nextFailure(w, count, ms = WYZE_WAIT_MS) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (w.movedAt !== null) return true;
+    const at = w.seen.at(-1);
+    if (w.seen.length > count && w.last?.lastError?.at === at && w.last.lastError.cause === "stale_ip") return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+/** Retry, as the tile's button sends it. */
+async function retry(session, id) {
+  const res = await pageCommand(session, "stream.restart", { camera: id }, WYZE_WAIT_MS + 15_000);
+  if (!res.ok) throw new Error(`stream.restart answered ${res.error.code}: ${res.error.message}`);
+}
+
+/**
+ * Sign-in done: pins Kitchen (unreachable on TUTK) to TUTK and checks it
+ * stays there through FALLBACK_AFTER failures; clears the pin and checks it
+ * moves to WebRTC on exactly the FALLBACK_AFTER-th failure with reason
+ * fallback; then that it plays from the fake KVS peer and the window shows
+ * the path and why. Each part is checked on its own.
+ */
+async function pathsChecks(session, { fake, shotsDir, result }) {
+  const problems = [];
+  const out = (result.paths = {});
+  const list = await pageCommand(session, "camera.list", {}, WYZE_WAIT_MS + 15_000);
+  if (!list.ok) return [`camera.list failed: ${list.error.message}`];
+  const cam = list.result.find((c) => c.name === PATHS_CAMERA);
+  if (!cam) return [`the fake account has no ${PATHS_CAMERA}`];
+  out.offered = cam.path?.offered ?? [];
+  if (!out.offered.includes("webrtc")) return [`${PATHS_CAMERA} does not offer webrtc (${JSON.stringify(out.offered)})`];
+  if (!fake.unreachable) return ["the fake Wyze has no unreachable camera"];
+
+  // The first dial after sign-in fails: the camera answers discovery and nothing after.
+  const w = watchFailures(session, cam.id);
+  try {
+    const failed = await nextFailure(w, 0);
+    out.first = { failed: failed && w.seen.length > 0, ...brief(w.last) };
+    log(`${PATHS_CAMERA} first dial: ${JSON.stringify(out.first)}; discovery packets answered: ${fake.discoveries}`);
+    if (!out.first.failed) return [`pinned: ${PATHS_CAMERA} never failed on TUTK (${JSON.stringify(brief(w.last))})`];
+
+    // Pinned to TUTK: never moves, however often it fails. Pinning resets the count, so these are its own.
+    const pin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "tutk" }, WYZE_WAIT_MS + 15_000);
+    if (!pin.ok) return [`pinned: stream.path.set answered ${pin.error.code}: ${pin.error.message}`];
+    const pinMark = w.seen.length;
+    const pinned = (out.pinned = { failures: 0 });
+    try {
+      while (w.seen.length - pinMark < FALLBACK_AFTER) {
+        const count = w.seen.length;
+        await retry(session, cam.id);
+        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        pinned.failures = w.seen.length - pinMark;
+        if (w.movedAt !== null) throw new Error(`moved after ${pinned.failures} failure(s): ${JSON.stringify(brief(w.last))}`);
+        if (w.last.reason !== "override") throw new Error(`reason ${JSON.stringify(w.last.reason)} while pinned, wanted "override"`);
+      }
+      await sleep(SETTLE_MS * 2);
+      pinned.failures = w.seen.length - pinMark;
+      Object.assign(pinned, brief(w.last));
+      if (w.movedAt !== null) throw new Error(`moved after ${pinned.failures} failures: ${JSON.stringify(brief(w.last))}`);
+    } catch (err) {
+      problems.push(`pinned: ${err instanceof Error ? err.message : err}`);
+    }
+    log(`pinned to TUTK: ${JSON.stringify(pinned)}`);
+
+    // Not pinned: stays on TUTK through FALLBACK_AFTER - 1 failures and moves on the next.
+    const unpin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "auto" }, WYZE_WAIT_MS + 15_000);
+    if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
+    const mark = w.seen.length;
+    const fb = (out.fallback = { failures: 0, movedAfter: null });
+    // Each Retry here follows a settled failure and ends in exactly one failure of its own, so the
+    // engine has seen at least as many failures as Retries sent: that counts one the watcher missed
+    // (the engine may move between two samples), and `seen` counts redials the run did not ask for.
+    let retries = 0;
+    try {
+      while (w.movedAt === null && w.seen.length - mark < FALLBACK_AFTER + 2) {
+        const count = w.seen.length;
+        retries++;
+        await retry(session, cam.id);
+        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        if (w.movedAt === null && w.last.reason !== "model") throw new Error(`reason ${JSON.stringify(w.last.reason)} on TUTK by the model's choice, wanted "model"`);
+        // The engine has finished with this failure; a fallback would show now.
+        const until = Date.now() + (w.seen.length - mark >= FALLBACK_AFTER ? WYZE_WAIT_MS : SETTLE_MS);
+        while (Date.now() < until && w.movedAt === null) await sleep(100);
+      }
+      fb.failures = w.seen.length - mark;
+      if (w.movedAt !== null) fb.movedAfter = Math.max(w.movedAt - mark, retries);
+      fb.retries = retries;
+      const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
+      Object.assign(fb, brief(s));
+      if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
+      if (fb.movedAfter !== FALLBACK_AFTER) throw new Error(`moved to ${s?.path} after ${fb.movedAfter} failure(s), wanted ${FALLBACK_AFTER}`);
+      if (s?.path !== "webrtc" || s.reason !== "fallback") throw new Error(`after the move: path ${s?.path}, reason ${JSON.stringify(s?.reason)}, wanted webrtc and "fallback"`);
+    } catch (err) {
+      problems.push(`fallback: ${err instanceof Error ? err.message : err}`);
+    }
+    log(`fallback: ${JSON.stringify(fb)}; discovery packets answered: ${fake.discoveries}`);
+    if (fb.path !== "webrtc") return problems;
+  } finally {
+    await w.stop();
+  }
+
+  // Plays from the fake KVS peer: the wall's tile decodes frames, route lan.
+  const play = (out.play = {});
+  await evaluate(session, `location.hash = "#/"`);
+  try {
+    await waitFor(session, `document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')?.getAttribute("data-rtc") === "live"`, `${PATHS_CAMERA}'s tile did not play on the WebRTC path`, 45_000);
+    await waitFor(session, `${framesOf(cam.id)} >= ${FRAMES}`, `${PATHS_CAMERA}'s tile decoded fewer than ${FRAMES} frames`, 20_000);
+    play.frames = await evaluate(session, framesOf(cam.id));
+    const s = await waitStatus(session, cam.id, (x) => x?.state === "live", 10_000);
+    Object.assign(play, brief(s));
+    if (s?.state !== "live" || s.path !== "webrtc" || s.route !== "lan") throw new Error(`stream.status: ${JSON.stringify(brief(s))}, wanted live on webrtc, route lan`);
+  } catch (err) {
+    play.frames ??= await evaluate(session, framesOf(cam.id)).catch(() => 0);
+    problems.push(`signaling: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`plays on WebRTC: ${JSON.stringify(play)}`);
+  if (problems.some((p) => p.startsWith("signaling: "))) return problems;
+
+  // The window says so: the tile badge, and the Camera view's Details (path and why).
+  const shown = (out.shown = {});
+  try {
+    // The badge shows while the pointer is over the tile: hover it, as a person does, and read what is visible.
+    await hoverTile(session, cam.id);
+    shown.badge = await waitFor(session, visibleBadge(cam.id), `${PATHS_CAMERA}'s tile shows no stream badge on hover`, 10_000);
+    await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+    await evaluate(session, `location.hash = ${JSON.stringify(`#/camera/${encodeURIComponent(cam.id)}`)}`);
+    const ROWS = `(() => { const dl = document.querySelector("[data-camera-details] dl"); if (!dl) return null; const r = {}; for (const dt of dl.querySelectorAll("dt")) r[dt.textContent] = dt.nextElementSibling?.textContent ?? ""; return r; })()`;
+    // Until the view has the live status (path and route), or 15 s; then whatever it says.
+    const rows = (await waitFor(session, `(() => { const r = ${ROWS}; return r && r["Stream path"] === "Wyze cloud, LAN" ? r : null; })()`, "").catch(() => null)) ?? (await evaluate(session, ROWS)) ?? {};
+    shown.path = rows["Stream path"] ?? null;
+    shown.why = rows.Why ?? null;
+    if (shown.badge !== "HD · Cloud" && shown.badge !== "SD · Cloud") throw new Error(`the tile badge says ${JSON.stringify(shown.badge)}, wanted "HD · Cloud"`);
+    if (shown.path !== "Wyze cloud, LAN") throw new Error(`Details says Stream path ${JSON.stringify(shown.path)}, wanted "Wyze cloud, LAN"`);
+    if (!/^Switched to Wyze cloud after 5 failed LAN tries/.test(shown.why ?? "")) throw new Error(`Details says Why ${JSON.stringify(shown.why)}, wanted the fallback`);
+  } catch (err) {
+    problems.push(`reason: ${err instanceof Error ? err.message : err}`);
+  }
+  log(`shown: ${JSON.stringify(shown)}`);
+
+  if (shotsDir) {
+    try {
+      out.shots = await pathShots(session, cam.id, shotsDir);
+      log(`shots: ${out.shots.join(", ")}`);
+    } catch (err) {
+      problems.push(`shots: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  return problems;
+}
+
+/** Moves the pointer to the centre of the camera's wall tile. */
+async function hoverTile(session, id) {
+  const box = await waitFor(session, `(() => { const r = document.querySelector('[data-camera=${JSON.stringify(id)}][role="button"]')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`, "no tile to hover");
+  await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+}
+
+/** The tile's stream badge text ("HD · Cloud") when it is on screen (every box up to the tile fully opaque), else null. */
+const visibleBadge = (id) => `(() => {
+  const tile = document.querySelector('[data-camera=${JSON.stringify(id)}][role="button"]');
+  const el = [...(tile?.querySelectorAll("*") ?? [])].reverse().find((e) => /^(HD|SD) · [A-Za-z]+$/.test(e.textContent.trim()));
+  if (!el) return null;
+  let opacity = 1;
+  for (let e = el; e && e !== tile.parentElement; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+  return opacity > 0.99 && el.getBoundingClientRect().width > 0 ? el.textContent.trim() : null;
+})()`;
+
+/** Polls one camera's status until `test` passes; resolves with the last status. */
+async function waitStatus(session, id, test, ms) {
+  const deadline = Date.now() + ms;
+  let s = null;
+  while (Date.now() < deadline) {
+    s = await streamOf(session, id);
+    if (test(s)) return s;
+    await sleep(200);
+  }
+  return s;
+}
+
+/** A PNG of the element's box (plus `pad`), in `file`. */
+async function shootElement(session, selector, file, pad = 16) {
+  const box = await waitFor(session, `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; })()`, `nothing to shoot at ${selector}`);
+  const clip = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: box.width + 2 * pad, height: box.height + 2 * pad, scale: 1 };
+  const { data } = await session.send("Page.captureScreenshot", { format: "png", clip });
+  writeFileSync(file, Buffer.from(data, "base64"));
+  return file;
+}
+
+/** The Camera view's Details and the camera's wall tile (badge showing), light and dark, in the default theme. */
+async function pathShots(session, id, dir) {
+  mkdirSync(dir, { recursive: true });
+  const files = [];
+  const tile = `[data-camera=${JSON.stringify(id)}][role="button"]`;
+  await session.send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  for (const theme of ["light", "dark"]) {
+    await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+    await evaluate(session, `localStorage.setItem(${JSON.stringify(THEME_KEY)}, ${JSON.stringify(JSON.stringify({ mode: theme }))}); location.hash = ${JSON.stringify(`#/camera/${encodeURIComponent(id)}`)}`);
+    await session.send("Page.reload");
+    await sleep(200);
+    await waitForApp(session);
+    await waitFor(session, `document.querySelector('[data-slot="camera-video-column"] [data-camera=${JSON.stringify(id)}]')?.getAttribute("data-rtc") === "live"`, "the Camera view did not play the camera", 45_000);
+    await waitFor(session, `(document.querySelector("[data-camera-details]")?.textContent ?? "").includes("Switched to")`, "Details shows no reason");
+    await sleep(500);
+    files.push(await shootElement(session, "[data-camera-details]", join(dir, `paths-details-${theme}.png`)));
+    await evaluate(session, `location.hash = "#/"`);
+    await waitFor(session, `document.querySelector(${JSON.stringify(tile)})?.getAttribute("data-rtc") === "live" && ${framesOf(id)} > 0`, "the tile did not play", 45_000);
+    await hoverTile(session, id);
+    await waitFor(session, visibleBadge(id), "the badge did not show on hover");
+    await sleep(300);
+    files.push(await shootElement(session, tile, join(dir, `paths-tile-${theme}.png`), 8));
+    await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
+  }
+  return files;
+}
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -934,7 +1257,7 @@ async function main() {
   log(`app: ${opts.root}`);
   log(`streamd: ${existsSync(join(opts.root, "resources/bin", STREAMD)) ? "present" : "missing"}`);
 
-  const scratch = mkdtempSync(join(tmpdir(), opts.events ? "cam-ui-M5.11-e2e-" : opts.camera ? "cam-ui-M4.11-e2e-" : opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
+  const scratch = mkdtempSync(join(tmpdir(), opts.paths ? "cam-ui-M6.12-e2e-" : opts.events ? "cam-ui-M5.11-e2e-" : opts.camera ? "cam-ui-M4.11-e2e-" : opts.fake ? "cam-ui-M3.12-e2e-" : "cam-ui-M2.9-e2e-"));
   const userData = join(scratch, "user-data");
   const xdg = join(scratch, "xdg-config");
   mkdirSync(userData, { recursive: true });
@@ -943,6 +1266,8 @@ async function main() {
   let account = null;
   let camera = null;
   let events = null;
+  let paths = null;
+  let kvs = null;
   let timeZone = null;
   if (opts.fake) {
     // In this process, so the run can break it on purpose; never a real Wyze host.
@@ -950,10 +1275,21 @@ async function main() {
     const fx = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
     const { ACCOUNTS } = fx;
     account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
-    fake = await startFakeWyze();
+    if (opts.paths) {
+      // The fake KVS peer first: the fake Wyze's get-streams points at it. Broken: it never answers.
+      try {
+        kvs = await startFakeKvs(buildFakeKvs(scratch), opts.breakSignaling ? "silent" : "play");
+      } catch (err) {
+        rmSync(scratch, { recursive: true, force: true });
+        throw err;
+      }
+      log(`fake KVS peer: ${kvs.origin}${opts.breakSignaling ? " (never answers, on purpose)" : ""}`);
+    }
+    fake = await startFakeWyze(opts.paths ? { signalingOrigin: kvs.origin, unreachable: true } : {});
     // Every --fake run plays against the fake and nothing else: no loopback origin, no app (M5's near miss).
     if (!isFakeOrigin(fake.origin)) {
       await fake.close();
+      kvs?.child.stdin.end();
       rmSync(scratch, { recursive: true, force: true });
       throw new Error("--fake: the fake Wyze gave no loopback origin (http://127.0.0.1:<port>); refusing to start the app");
     }
@@ -979,6 +1315,10 @@ async function main() {
       const broken = Object.entries({ list: opts.breakList, player: opts.breakPlayer, save: opts.breakSave }).filter(([, v]) => v).map(([k]) => k);
       log(`events checks; app time zone ${timeZone}; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
     }
+    if (opts.paths) {
+      paths = { fake, shotsDir: opts.shots ?? null };
+      log(`paths checks; ${fake.unreachable ? `${PATHS_CAMERA} is unreachable on TUTK at ${fake.unreachable.address}` : "no unreachable camera"}`);
+    }
     if (opts.camera) {
       const { PATHS, FAKE_CODES } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
       // Snapshots go to the run's temp dir. Broken: the folder is a file, so no snapshot can be saved.
@@ -992,7 +1332,9 @@ async function main() {
   }
   const streamdLog = join(scratch, "streamd.log");
   const appRoot = opts.fake ? stageWithStreamdLog(opts.root, scratch, streamdLog) : opts.root;
-  const app = launch(appRoot, userData, { ...childEnv(userData, xdg, fake?.origin), ...(timeZone ? { TZ: timeZone } : {}) }, !opts.fake);
+  // --paths hovers a tile: headless ozone reports no mouse unless told (as scripts/ui-shot.mjs).
+  const hover = opts.paths && process.platform === "linux" ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : [];
+  const app = launch(appRoot, userData, { ...childEnv(userData, xdg, fake?.origin), ...(timeZone ? { TZ: timeZone } : {}) }, !opts.fake, hover);
   const result = { ok: false, mode: opts.fake ? "fake" : "demo", frames: 0, streamd: [], streamdExited: null };
   const problems = [];
   try {
@@ -1003,7 +1345,7 @@ async function main() {
     await waitForApp(session);
     result.appPid = app.child.pid;
     if (opts.fake) {
-      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog, camera, events })));
+      problems.push(...(await fakeChecks(session, { userData, account, timeout: opts.timeout, result, streamdLog, camera, events, paths })));
       result.streamd = result.streamdSignedIn ?? streamdPids(app.child.pid);
     } else {
       // The wall is the start route; make sure of it.
@@ -1028,6 +1370,8 @@ async function main() {
     if (app.child.exitCode === null && app.child.signalCode === null) app.child.kill("SIGKILL");
     for (const pid of result.streamd) if (alive(pid)) process.kill(pid, "SIGKILL");
     await fake?.close();
+    kvs?.child.stdin.end();
+    if (kvs && kvs.child.exitCode === null) await Promise.race([new Promise((r) => kvs.child.once("exit", r)), sleep(3_000).then(() => kvs.child.kill("SIGKILL"))]);
     rmSync(scratch, { recursive: true, force: true });
   }
 

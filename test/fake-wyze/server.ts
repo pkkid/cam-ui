@@ -26,10 +26,20 @@
  *   node test/fake-wyze/server.ts [--port 0] [--parent-pid <pid>]
  *
  * prints one JSON line, `{"event":"ready","origin":"http://127.0.0.1:<port>"}`,
- * and exits when the parent pid disappears or on SIGTERM.
+ * and exits when the parent pid disappears or on SIGTERM. `--signaling-origin
+ * <ws://127.0.0.1:port>` and `--unreachable` set the options of those names
+ * (`pnpm dev:fake` passes both, with the fake KVS peer's origin).
+ *
+ * Paths (M6.12): `signalingOrigin` points `get-streams` at the fake KVS peer
+ * (streamd/cmd/fake-kvs), and `unreachable` makes one camera
+ * (`UNREACHABLE_MAC`, Kitchen) fail every TUTK dial: its IP is a loopback
+ * UDP port where a "camera" answers discovery and then nothing, so streamd's
+ * session times out (`timeout`) without the LAN search a camera that never
+ * answered would start. A fake never broadcasts on the LAN.
  */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createSocket, type Socket } from "node:dgram";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -43,6 +53,7 @@ type Fixtures = {
   properties: (d: FakeDevice) => FakeProperties;
   events: (d: FakeDevice, now: number) => FakeEvent[];
   FAKE_MEDIA: { jpg: Uint8Array; mp4: Uint8Array };
+  UNREACHABLE_MAC: string;
 };
 const loadFixtures = (): Promise<Fixtures> => import(new URL("./fixtures.ts", import.meta.url).href) as Promise<Fixtures>;
 
@@ -140,6 +151,12 @@ export type FakeWyzeOptions = {
    * websocket, so a dial there fails.
    */
   signalingOrigin?: string;
+  /**
+   * Makes `UNREACHABLE_MAC` unreachable on TUTK: its IP (list and
+   * `get_device_Info`) becomes `127.0.0.1:<port>` of a UDP socket that answers
+   * discovery and nothing after, so every dial times out. Default false.
+   */
+  unreachable?: boolean;
 };
 
 export type FakeWyze = {
@@ -184,6 +201,10 @@ export type FakeWyze = {
   devicesOf(email: string): FakeDevice[];
   /** `X-Amz-Expires` for the next `get-streams` answers, one per answer; then `FAKE_STREAM_TTL_SEC`. */
   streamTtlSec: number[];
+  /** With `unreachable`: the camera's MAC and its loopback `ip:port`; else null. */
+  unreachable: { mac: string; address: string } | null;
+  /** Discovery packets the unreachable camera answered. */
+  discoveries: number;
   close(): Promise<void>;
 };
 
@@ -256,6 +277,8 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       return a ? devicesOf(a) : [];
     },
     streamTtlSec: [],
+    unreachable: null,
+    discoveries: 0,
     close: async () => {},
   };
 
@@ -580,16 +603,51 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       if (!res.headersSent) send(res, 500, { msg: "fake crashed" });
     });
   });
+  const silent = options.unreachable ? await silentCamera(() => fake.discoveries++) : null;
+  const unreachable = silent ? allDevices.get(fx.UNREACHABLE_MAC) : undefined;
+  if (silent && unreachable) {
+    unreachable.device_params.ip = silent.address;
+    fake.unreachable = { mac: unreachable.mac, address: silent.address };
+  }
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   fake.origin = `http://127.0.0.1:${port}`;
   fake.hosts = { auth: fake.origin, app: fake.origin, appCore: fake.origin };
   fake.close = () =>
     new Promise<void>((resolve) => {
+      silent?.socket.close();
       server.closeAllConnections();
       server.close(() => resolve());
     });
   return fake;
+}
+
+/** CC51 framing as go2rtc's `pkg/tutk/dtls` reads it: magic, then the command at byte 4. */
+const CC51_MAGIC = [0x51, 0xcc] as const;
+const CC51_DISCO = 0x1002;
+const CC51_SIZE = 52;
+
+/**
+ * A TUTK "camera" on a loopback UDP port that answers CC51 discovery (so the
+ * dial never reports "discovery timeout", which would start a LAN search) and
+ * nothing after, so the session step times out.
+ */
+async function silentCamera(onDiscovery: () => void): Promise<{ socket: Socket; address: string }> {
+  const socket = createSocket("udp4");
+  socket.on("message", (msg, from) => {
+    if (msg.length < 6 || msg[0] !== CC51_MAGIC[0] || msg[1] !== CC51_MAGIC[1] || msg.readUInt16LE(4) !== CC51_DISCO) return;
+    onDiscovery();
+    const reply = Buffer.alloc(CC51_SIZE);
+    reply[0] = CC51_MAGIC[0];
+    reply[1] = CC51_MAGIC[1];
+    reply.writeUInt16LE(CC51_DISCO, 4);
+    socket.send(reply, from.port, from.address);
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once("error", reject);
+    socket.bind(0, "127.0.0.1", () => resolve());
+  });
+  return { socket, address: `127.0.0.1:${socket.address().port}` };
 }
 
 /** The second-factor fields of a sign-in that needs none, as captured. */
@@ -643,7 +701,10 @@ async function main(): Promise<void> {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const fake = await startFakeWyze({ port: Number(arg("--port") ?? "0") });
+  const signalingOrigin = arg("--signaling-origin");
+  // Only the fake KVS peer's loopback origin: get-streams hands it to the app.
+  if (signalingOrigin !== undefined && !/^ws:\/\/127\.0\.0\.1:\d+$/.test(signalingOrigin)) throw new Error("--signaling-origin must be ws://127.0.0.1:<port>");
+  const fake = await startFakeWyze({ port: Number(arg("--port") ?? "0"), ...(signalingOrigin ? { signalingOrigin } : {}), unreachable: argv.includes("--unreachable") });
   process.stdout.write(`${JSON.stringify({ event: "ready", origin: fake.origin })}\n`);
   const parentPid = Number(arg("--parent-pid") ?? "0");
   const stop = () => void fake.close().then(() => process.exit(0));
