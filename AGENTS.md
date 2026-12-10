@@ -20,8 +20,10 @@ the relevant docs before building a feature, and update them in the same
 change when behaviour or a command changes. When a doc says "as Mesh UI",
 read the matching Mesh UI doc or code and port it rather than inventing.
 
-**Status:** M1 (skeleton, demo mode only) is built; no Wyze client or real
-video yet. The plan is `docs/roadmap.md`.
+**Status:** M1 to M6 are built: demo mode, the stream server, Wyze sign-in
+and live cameras over the LAN, the Camera view and controls, Events, and
+Wyze's WebRTC (cloud) path with the five-failure fallback. Next is M7,
+polish and release. The plan is `docs/roadmap.md`.
 
 ## Scope
 

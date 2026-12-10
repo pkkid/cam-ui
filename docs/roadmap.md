@@ -31,7 +31,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
-| M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | planned |
+| M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
 | M7 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
@@ -1000,9 +1000,25 @@ stream server).
 - scope: A fake KVS peer, a Go helper never shipped (`pnpm streamd` builds only the main package): a KVS-shaped signaling websocket on 127.0.0.1 and a pion peer playing a demo clip. The fake Wyze points `get-streams` at it and marks one TUTK camera unreachable; `fakeSource` leaves `kvs:` sources alone; the host passes streamd's dev flag only with `CAM_UI_FAKE_ORIGIN` set. The e2e signs in, sees a WebRTC-path camera play (decoded frames), watches the unreachable camera fall back after five tries with the reason shown, and checks a pinned camera stays put.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when signaling, the fallback count or the reason breaks (shown by breaking each on purpose).
 
-### M6.R Review ☐
+### M6.R Review ✅
 - owner: maintainer
 - after: M6.1, M6.2, M6.3, M6.4, M6.5, M6.6, M6.7, M6.8, M6.9, M6.10, M6.11, M6.12
+
+Carried from M6 (to M7 unless a later plan says otherwise):
+- Unverified on real cameras: the `get-streams` answer for an offline camera; how long the TURN credentials last; whether firmware answers a LAN search with the auth key field empty (see the Manual checks in reviews/M6.md).
+- Floodlight lamp: a public note says `P1056` does not switch the HL_CFL2 lamp from the cloud; the mapping stays, unverified, until an HL_CFL2 owner captures it (M6 review question 3).
+- Night vision, status light, flip and the logo stay hidden on Wyze: no public non-AGPL source for their camera commands (#177). Recheck if one appears; a mapped entry also needs the Wyze backend's `sessionSettings`.
+- TUTK master servers (option b in tutk-paths.md): only if a capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer. CC51 framing is not searched.
+- The go2rtc fork branches `cam-ui/kvs` and `cam-ui/lan-search` are not offered upstream (M6 review question 2).
+- WebRTC path: audio is received and dropped; a viewer's keyframe request is not passed to the camera.
+- The main process's IPC guard checks field names only; a check by value shape, as the audit does since #162, would be extra safety (#179).
+- The Try Wyze cloud click handler is copied in `TileState.tsx` and `ControlBar.tsx`; share one.
+- The demo's `all_live` scenario resets path and reason after a fallback but not the route.
+- `test/fake-wyze/README.md` does not document the fake's `unreachable` and `signalingOrigin` options (#178). The paths e2e can miscount by one if an unrequested redial fails at the same moment as the deciding failure (#178).
+- `cam-ui login` does not trim values from the environment (a secrets file with Windows line endings would fail sign-in).
+- Windows CI timing flakes seen once each: `src/core/streams/client.test.ts` "resends the camera list when cameras change" and a 5 s demo test in `src/main/streamd.test.ts`; fix if they recur.
+- Wyze reads shared in flight (#180) are not cleared on sign-out, like the settings cache; `get_object_list` is not shared yet, which would give the Camera view e2e more budget headroom.
+- If a TUTK remote route is ever built, "LAN, relay" in Details may need new words.
 
 ## M7: Polish and release
 
