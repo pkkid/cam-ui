@@ -971,7 +971,7 @@ stream server).
 - scope: Fill M6.4's frame table for night vision, status light, flip and the logo, per model, only where a public non-AGPL source shows the K-command and its payload, cited beside it. While planning none was found: go2rtc has no settings K-commands; kroo/wyzecam (MIT) has only reads (K10620 night mode, K10640 spotlight); wyze-sdk has none; wyzeapy (GPL-3.0) and docker-wyze-bridge (AGPL) are read-only references. Read back state through K10020 or K10620 where an MIT description makes the reply parseable; otherwise the setting reads `null`. `properties.ts` marks those controls' route as the session, so the capability is granted only from a map entry. If no source is found by the time wave 3 starts, the story closes with the search recorded in endpoints.md and the controls hidden (decided at M5.R).
 - done when: Go tests show the exact frame bytes per mapped setting against a stub session; core tests grant only mapped controls; endpoints.md lists each id with its source, or the search; MANUAL lines cover each mapped write.
 
-### M6.9 TUTK remote path: LAN search ☐
+### M6.9 TUTK remote path: LAN search ✅ (#174)
 - after: M6.3, M6.4, M6.5, M6.6
 - decided: option a of tutk-paths.md, LAN search by UID broadcast (maintainer, after M6.3 #163). Option b moves to M7, only if the capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer; c is not planned.
 - docs: architecture/tutk-paths.md, architecture/stream-server.md
