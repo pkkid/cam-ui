@@ -979,7 +979,7 @@ stream server).
 - scope: As decided after M6.3, with any protocol change carried as a fork patch listed in PATCHES.md and offered upstream. Status reports `route: "relay"` or `direct` as the path really runs.
 - done when: Go tests against a stub master or relay server inside the test; no address, UID or key in the logs; a MANUAL line covers a camera on another VLAN.
 
-### M6.10 Paths in the window ☐
+### M6.10 Paths in the window ✅ (#165)
 - after: M6.2, M6.4
 - docs: ux/pages/camera.md (Details, control bar), ux/pages/wall.md (badge), mockups/02-camera.html, design/design-system.md
 - files: src/renderer/src/features/camera/DetailsSection.tsx, src/renderer/src/features/camera/ControlBar.tsx, src/renderer/src/features/camera/ControlsSection.tsx, src/renderer/src/features/camera/controls.test.ts, src/renderer/src/features/camera/camera.test.ts, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/components/ui/status.tsx, test/ui-shots/shots.ts, docs/ux/pages/camera.md, docs/ux/pages/wall.md

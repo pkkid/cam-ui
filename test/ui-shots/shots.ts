@@ -317,7 +317,7 @@ export const SHOTS: Record<string, Shot[]> = {
   }),
   /**
    * M6.10: Driveway (on Wyze cloud after 5 failed LAN tries) in Details and its tile badge, Garage offline
-   * with Try Wyze cloud, and Backyard's Stream path choice in Settings, light and dark.
+   * with Try Wyze cloud, Backyard's Stream path choice in Settings, and Driveway's Logo switch, light and dark.
    */
   paths: (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
@@ -335,6 +335,7 @@ export const SHOTS: Record<string, Shot[]> = {
       { out: `paths-details-${theme}.png`, route: driveway, theme, size: "1280x1300", wait: 3000, crop: '[data-camera-details]', cropPad: 12 },
       { out: `paths-badge-${theme}.png`, theme, wait: 7000, hover: `[data-camera="wyze:02DE00000002"]`, crop: `[data-camera="wyze:02DE00000002"]`, cropPad: 8 },
       { out: `paths-offline-${theme}.png`, route: garage, theme, wait: 2000 },
+      { out: `paths-logo-${theme}.png`, route: driveway, theme, size: "1280x1300", wait: 2000, crop: '[data-slot="camera-controls"]', cropPad: 12 },
       { out: `paths-settings-${theme}.png`, route: "#/settings", theme, size: "1280x4400", before: openPathMenu, wait: 300, crop: "#settings-cameras", cropPad: 16 },
     ];
   }),

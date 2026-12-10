@@ -43,8 +43,8 @@ Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
 
 1. **Controls**: in this order, switch rows for Motion detection,
    Notifications, Night vision as a dropdown (Auto, On, Off), Status light,
-   Flip picture, Wyze logo (the logo on the picture, `camera.logo.set`, for
-   a camera with `logo`), and Spotlight or Floodlight. A row shows only when the
+   Flip picture, Logo (the brand's logo on the picture, `camera.logo.set`,
+   for a camera with `logo`), and Spotlight or Floodlight. A row shows only when the
    camera has its capability (on Wyze today: motion detection,
    notifications and the floodlight); the section is hidden when it has
    none. A change shows at once and goes back, with an error toast, when

@@ -1,8 +1,8 @@
 /**
  * The Controls section of the Camera panel (docs/ux/pages/camera.md, Panel):
- * switch rows for Motion detection, Notifications, Status light and Flip
- * picture, Night vision as a dropdown, and Spotlight or Floodlight as a
- * switch. A row shows only when the camera has its capability. Each change
+ * switch rows for Motion detection, Notifications, Status light, Flip
+ * picture and Logo, Night vision as a dropdown, and Spotlight or Floodlight
+ * as a switch. A row shows only when the camera has its capability. Each change
  * shows at once (optimistic) and goes back when the write fails, with a
  * toast. Turning motion detection or notifications off asks first: the
  * engine answers `needs_confirm` (`confirmWhen`) and the confirm dialog shows
@@ -119,7 +119,7 @@ export function offReason(camera: CameraView): string | null {
 // Rows
 
 type Settings = CameraView["settings"];
-type SwitchKey = "motionDetection" | "notifications" | "statusLight" | "flipped" | "spotlight" | "floodlight";
+type SwitchKey = "motionDetection" | "notifications" | "statusLight" | "flipped" | "logo" | "spotlight" | "floodlight";
 
 export type SwitchRow = {
   kind: "switch";
@@ -177,6 +177,15 @@ const ROWS: ControlRow[] = [
     needs: "flip",
     command: "camera.flip.set",
     param: "flipped",
+  },
+  {
+    kind: "switch",
+    key: "logo",
+    title: "Logo",
+    description: "The brand's logo on the picture",
+    needs: "logo",
+    command: "camera.logo.set",
+    param: "enabled",
   },
   { kind: "switch", key: "spotlight", title: "Spotlight", needs: "spotlight", command: "camera.spotlight.set", param: "on" },
   { kind: "switch", key: "floodlight", title: "Floodlight", needs: "floodlight", command: "camera.floodlight.set", param: "on" },
