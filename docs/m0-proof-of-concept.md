@@ -122,6 +122,16 @@ fields say.
 
    Answer the sign-in prompts. It prints only counts and `model<n>` lines,
    and writes `test/fixtures/wyze/paths/`. No video is opened.
+
+   To skip the typing, set `WYZE_EMAIL`, `WYZE_PASSWORD`, `WYZE_KEY_ID` and
+   `WYZE_API_KEY` for this one command only, loaded from your own secrets
+   file, outside the repo (for example `set -a; . <your file>; set +a;
+   pnpm wyze:capture --paths` in a subshell). The capture asks only for the
+   ones missing and always asks for a second-factor code on the terminal;
+   it prints `Using WYZE_EMAIL from the environment` and never a value. It
+   still refuses to run without a terminal or under tests or CI. Only this
+   capture and `cam-ui login` read these variables: never the app, the
+   engine, MCP or tests.
 2. Map the index to your models: `jq '.models | map_values(.product_model)'
    test/fixtures/wyze/paths/summary.json`.
 3. With the app's real sign-in (the app open and signed in, so streams

@@ -5,8 +5,10 @@
  *   pnpm wyze:capture
  *
  * Run by the maintainer only, on a terminal. Never by tests, CI or agents.
- * It asks for email, password, Key ID and API Key (and a second-factor code
- * when Wyze asks), signs in once, then calls only `get_object_list`;
+ * It takes email, password, Key ID and API Key from WYZE_EMAIL,
+ * WYZE_PASSWORD, WYZE_KEY_ID and WYZE_API_KEY when set (loaded from your own
+ * secrets file for this one command), asks for any missing (and always for a
+ * second-factor code when Wyze asks), signs in once, then calls only `get_object_list`;
  * `get_device_Info`, `get_iotc_info` and `get_event_list` (last 24 hours, a
  * few events) for one camera of each model; and `get_device_Info` for every
  * other camera, keeping only its `property_list`. Every response is reduced
@@ -470,18 +472,31 @@ function newRun() {
   return run;
 }
 
+/** The environment variables the sign-in reads before asking (docs/m0-proof-of-concept.md, Part C). */
+export const ENV_NAMES = ["WYZE_EMAIL", "WYZE_PASSWORD", "WYZE_KEY_ID", "WYZE_API_KEY"];
+
 /**
- * Asks for the sign-in and signs in once, as go2rtc v1.10.0 does. Never
+ * Takes each sign-in value from `env` (WYZE_EMAIL, WYZE_PASSWORD,
+ * WYZE_KEY_ID, WYZE_API_KEY) when set, else asks; the second-factor code is
+ * always asked. Progress names the variable, never its value. Then signs in once, as go2rtc v1.10.0 does. Never
  * retried; a second call happens only to send the code Wyze asked for. The
  * second-factor calls follow wyze-sdk: the app key header, and the code goes
  * to /user/login. Returns the access token, or null (the shapes are recorded).
  */
-async function signIn({ ask, post, log, wait }, run) {
+async function signIn({ ask, post, log, wait, env }, run) {
   const { secrets, record } = run;
-  const email = (await ask("Wyze email: ")).trim();
-  const password = await ask("Wyze password: ", { hidden: true });
-  const keyId = (await ask("Key ID: ", { hidden: true })).trim();
-  const apiKey = (await ask("API Key: ", { hidden: true })).trim();
+  const value = async (name, question, hidden) => {
+    const given = typeof env?.[name] === "string" ? env[name] : "";
+    if (given !== "") {
+      log(`Using ${name} from the environment.`);
+      return given;
+    }
+    return ask(question, hidden ? { hidden: true } : undefined);
+  };
+  const email = (await value("WYZE_EMAIL", "Wyze email: ", false)).trim();
+  const password = await value("WYZE_PASSWORD", "Wyze password: ", true);
+  const keyId = (await value("WYZE_KEY_ID", "Key ID: ", true)).trim();
+  const apiKey = (await value("WYZE_API_KEY", "API Key: ", true)).trim();
   secrets.push(email, password, hashPassword(password), keyId, apiKey, run.phoneId);
 
   const authHeaders = { keyid: keyId, apikey: apiKey };
@@ -530,12 +545,13 @@ async function signIn({ ask, post, log, wait }, run) {
 /**
  * The capture itself. `ask(question, { hidden })` reads a line, `post(url,
  * body, headers)` sends one request, `log` prints progress (never values),
- * `wait(ms)` spaces requests. Returns the files to write, already checked.
+ * `wait(ms)` spaces requests, `env` holds the WYZE_* sign-in values (only
+ * main passes process.env). Returns the files to write, already checked.
  */
-export async function capture({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export async function capture({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), env = {} }) {
   const run = newRun();
   const { files, secrets, blocked, record } = run;
-  const accessToken = await signIn({ ask, post, log, wait }, run);
+  const accessToken = await signIn({ ask, post, log, wait, env }, run);
   if (!accessToken) return finish(files, secrets, [...blocked]);
   const phoneId = run.phoneId;
 
@@ -873,10 +889,10 @@ export function checkPathsSummary(file) {
  * sent, and nothing on any camera is changed. Models are indexed (`model1`)
  * in file names and progress lines.
  */
-export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), env = {} }) {
   const run = newRun();
   const { secrets, blocked } = run;
-  const accessToken = await signIn({ ask, post, log, wait }, run);
+  const accessToken = await signIn({ ask, post, log, wait, env }, run);
   if (!accessToken) return finish(run.files, secrets, [...blocked]);
 
   log("Listing devices...");
@@ -1048,7 +1064,7 @@ async function pathsMain() {
       `is changed. Redacted shapes and a summary go to ${PATHS_DIR}. The password is not stored.\n\n`,
   );
   try {
-    const files = await capturePaths({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`) });
+    const files = await capturePaths({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`), env: process.env });
     mkdirSync(PATHS_DIR, { recursive: true });
     for (const f of files) writeFileSync(join(PATHS_DIR, f.name), f.text);
     process.stdout.write(`\nWrote ${files.length} files to test/fixtures/wyze/paths/. Review with git diff before committing.\n`);
@@ -1076,7 +1092,7 @@ async function main(argv = process.argv.slice(2)) {
       `Redacted shapes go to ${OUT_DIR}. The password is not stored.\n\n`,
   );
   try {
-    const files = await capture({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`) });
+    const files = await capture({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`), env: process.env });
     mkdirSync(OUT_DIR, { recursive: true });
     const current = join(OUT_DIR, "properties.json");
     const before = join(OUT_DIR, "properties.before.json");

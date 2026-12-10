@@ -182,6 +182,17 @@ panel.
 
 ## Development rules
 
+- Sign-in values from the environment: `WYZE_EMAIL`, `WYZE_PASSWORD`,
+  `WYZE_KEY_ID` and `WYZE_API_KEY` are read only by the two human-run sign-ins,
+  `cam-ui login` (on a terminal, not under the fake Wyze) and
+  `pnpm wyze:capture` (on a terminal, never under tests or CI). Never by the
+  window, the engine, `cam-ui run`, scripts, MCP or tests (a CLI test checks
+  no other source names them). Neither prints, logs or writes a value, and
+  the second-factor code is always typed. The values come from your own
+  secrets file, outside the repo, loaded into the environment of that one
+  command only; never export them in a shell profile or put them in a repo
+  file.
+
 - Never print a token, key or `enr`. Pipe real output through `jq` so only
   shapes, counts and booleans reach the terminal.
 - Real camera names, MACs, IPs, serials and pictures never go into files,

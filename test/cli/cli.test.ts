@@ -18,6 +18,8 @@ import { version } from "../../package.json";
 import { type CliHost, nodeHost, runCli, ttyLineReader } from "../../src/cli";
 import { createDemoBackend, type DemoBackend } from "../../src/core/demo";
 import { DEMO_CODE } from "../../src/core/demo/backend";
+import { loginEnvName } from "../../src/cli/run";
+import { WYZE_SETUP } from "../../src/core/brands/wyze/backend";
 
 const ROOT = resolve(__dirname, "../..");
 const ENTRY = "virtual:cam-ui-cli-test";
@@ -446,13 +448,15 @@ describe("scripts", () => {
 describe("login and logout on a scripted terminal", () => {
   type Asked = { question: string; hidden: boolean };
 
-  function terminal(backend: DemoBackend, answers: (string | null)[], opts: { inputIsTTY?: boolean } = {}) {
+  function terminal(backend: DemoBackend, answers: (string | null)[], opts: { inputIsTTY?: boolean; env?: Record<string, string | undefined> } = {}) {
     const asked: Asked[] = [];
     const next = () => (answers.length ? (answers.shift() as string | null) : null);
     const host: CliHost = {
       ...nodeHost({ demoBackend: () => backend }),
       isTTY: true,
       inputIsTTY: opts.inputIsTTY ?? true,
+      // Only what a test sets: the runner's own environment never reaches a sign-in.
+      env: opts.env ?? {},
       prompt: async (question) => (asked.push({ question, hidden: false }), next()),
       promptSecret: async (question) => (asked.push({ question, hidden: true }), next()),
     };
@@ -513,6 +517,64 @@ describe("login and logout on a scripted terminal", () => {
     expect(unknown.code).toBe(7);
     expect(unknown.stderr).toContain("No acme account to sign in to.");
     expect((await cli(terminal(backend, []).host, ["login", "demo", "extra"])).code).toBe(2);
+  });
+
+  // Invented values only. The demo brand reads DEMO_*; Wyze's fields map to WYZE_*.
+  const [email, password, keyId, apiKey] = ANSWERS as [string, string, string, string];
+  const ENV = { DEMO_EMAIL: email, DEMO_PASSWORD: password, DEMO_KEY_ID: keyId, DEMO_API_KEY: apiKey };
+
+  it("names each sign-in field's variable from the brand and field (WYZE_EMAIL, WYZE_KEY_ID)", () => {
+    expect(WYZE_SETUP.fields.map((f) => loginEnvName("wyze", f.name))).toEqual(["WYZE_EMAIL", "WYZE_PASSWORD", "WYZE_KEY_ID", "WYZE_API_KEY"]);
+  });
+
+  it("login takes every field from the environment, prints none of them, and still asks for the code", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const env = { ...ENV, DEMO_EMAIL: "demo+code@example.com" };
+    const { host, asked } = terminal(backend, ["000000", DEMO_CODE], { env });
+    const r = await cli(host, ["login"]);
+    expect(r.code).toBe(0);
+    expect(asked).toEqual([
+      { question: "Code: ", hidden: false },
+      { question: "Code: ", hidden: false },
+    ]);
+    for (const name of Object.keys(ENV)) expect(r.stderr).toContain(`Using ${name} from the environment.`);
+    expect(r.stdout + r.stderr).not.toMatch(/Pa55word|api-key-0123|key-id-1234/);
+    expect((await backend.status()).signedIn).toBe(true);
+  });
+
+  it("login asks only for the fields the environment lacks (empty counts as unset)", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const { host, asked } = terminal(backend, [password, apiKey], { env: { DEMO_EMAIL: email, DEMO_KEY_ID: keyId, DEMO_PASSWORD: "" } });
+    const r = await cli(host, ["login"]);
+    expect(r.code).toBe(0);
+    expect(asked).toEqual([
+      { question: "Password: ", hidden: true },
+      { question: "API Key: ", hidden: true },
+    ]);
+    expect(r.stdout + r.stderr).not.toMatch(/Pa55word|api-key-0123|key-id-1234/);
+  });
+
+  it("login ignores the environment under the fake Wyze and still needs a terminal", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const { host, asked } = terminal(backend, [...ANSWERS], { env: { ...ENV, CAM_UI_FAKE_ORIGIN: "http://127.0.0.1:4000" } });
+    expect((await cli(host, ["login"])).code).toBe(0);
+    expect(asked.map((a) => a.question)).toEqual(["Email: ", "Password: ", "Key ID: ", "API Key: "]);
+    const piped = terminal(createDemoBackend({ scenario: "signed_out" }), [], { env: ENV, inputIsTTY: false });
+    const r = await cli(piped.host, ["login"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("needs a terminal");
+  });
+
+  it("no surface but login reads the sign-in variables: run, scripts and MCP refuse auth.login.start", async () => {
+    const backend = createDemoBackend({ scenario: "signed_out" });
+    const r = await cli(terminal(backend, [], { env: ENV }).host, ["run", "auth.login.start", "--params", '{"brand":"demo","fields":{}}']);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain("Sign in with cam-ui login");
+    expect((await backend.status()).signedIn).toBe(false);
+    // Nothing else in the app names them: the window, engine, run, MCP and the fake flows never read them.
+    const { execFileSync } = await import("node:child_process");
+    const hits = execFileSync("git", ["grep", "-l", "-E", "WYZE_(EMAIL|PASSWORD|KEY_ID|API_KEY)|loginEnvName", "--", "src", "test/fake-wyze", "scripts/cam-ui-dev.mjs", "scripts/e2e-smoke.mjs"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n");
+    expect(hits).toEqual(["src/cli/run.ts"]);
   });
 
   it("logout asks first and signs out on yes", async () => {
