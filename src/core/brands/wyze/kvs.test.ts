@@ -13,7 +13,7 @@ import { kvsExpiry } from "../../session";
 import { createWyzeBackend } from "./backend";
 import { cameraId } from "./cameras";
 import { hashPassword, type RequestLogEntry, WyzeClient } from "./client";
-import { amzDate, EXPIRY_MARGIN_MS, GET_STREAMS_PATH, kvsFromAnswer, kvsSourceUrl, MAX_ICE, signalingUrlOk, urlExpiry } from "./kvs";
+import { amzDate, EXPIRY_MARGIN_MS, KVS_MESSAGES, GET_STREAMS_PATH, kvsFromAnswer, kvsSourceUrl, MAX_ICE, signalingUrlOk, urlExpiry } from "./kvs";
 import { RateLimiter } from "./limiter";
 import { modelCapabilities, WYZE_MODELS } from "./models";
 
@@ -126,6 +126,9 @@ describe("Wyze get-streams mapping", () => {
     expect(ok("ws://v-1.kinesisvideo.us-west-2.amazonaws.com/")).toBe(false);
     expect(ok("wss://kinesisvideo.evil.invalid/")).toBe(false);
     expect(ok("wss://amazonaws.com.evil.invalid/")).toBe(false);
+    // streamd's pattern: kinesisvideo, then exactly one region label.
+    expect(ok("wss://kinesisvideo.a.b.amazonaws.com/")).toBe(false);
+    expect(ok("wss://v_1.kinesisvideo.us-west-2.amazonaws.com/")).toBe(false);
     expect(ok("wss://user:pw@v-1.kinesisvideo.us-west-2.amazonaws.com/")).toBe(false);
     expect(ok("wss://v-1.kinesisvideo.us-west-2.amazonaws.com/#x")).toBe(false);
     expect(ok("ws://127.0.0.1:9/")).toBe(false);
@@ -148,6 +151,8 @@ describe("Wyze get-streams mapping", () => {
     expect(refused([])).toBe("brand_error");
     expect(refused(null)).toBe("brand_error");
     expect(refused(answer("02AA00000009", signalingUrl(AWS)))).toBe("brand_error");
+    // Two ids with no hex digits never match each other.
+    expect(() => kvsFromAnswer(answer("", signalingUrl(AWS)), "", false)).toThrow(KVS_MESSAGES.missing);
     expect(refused(answer("02AA00000003", ""))).toBe("brand_error");
     expect(refused(answer("02AA00000003", "not a url"))).toBe("brand_error");
     expect(refused(answer("02AA00000003", signalingUrl("wss://signal.invalid")))).toBe("brand_error");
@@ -231,8 +236,8 @@ describe("Wyze streamSource against the fake", () => {
 
   it("asks once more when an answer has already expired, and gives up after a second", async () => {
     const { b } = await backend();
-    // 30 s of life is less than the margin: expired on arrival.
-    wyze.streamTtlSec.push(30);
+    // 90 s of life, less the margin, is inside the engine's near-expiry window: asked again.
+    wyze.streamTtlSec.push(90);
     const src = await b.streamSource?.(idOf(HALLWAY), "webrtc");
     expect(wyze.count(PATHS.getStreams)).toBe(2);
     expect(Date.parse(parsed(src?.url ?? "").expires)).toBeGreaterThan(now);

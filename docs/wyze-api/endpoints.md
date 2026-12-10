@@ -156,9 +156,9 @@ How Cam UI maps the answer to a `kvs:` source (decided in M6.5):
   signed into the URL; go2rtc's Kinesis client sends it as the viewer's
   `recipientClientId`. A URL without one is refused.
 - **Expiry:** the body has none, so `expires` is the URL's `X-Amz-Date`
-  plus `X-Amz-Expires`, less one minute (`EXPIRY_MARGIN_MS`). The ICE
+  plus `X-Amz-Expires`, less one minute (`EXPIRY_MARGIN_MS`), and handed out only with more than a minute left (the engine's near-expiry window). The ICE
   credentials come in the same answer and share it. An answer already
-  past it on arrival is asked for once more; a second is `brand_error`
+  inside that minute on arrival is asked for once more; a second is `brand_error`
   (the computer's clock is likely off).
 - **ICE:** each server as `{ urls: [url] }`, with its username and
   credential only when not empty; at most 8, `stun:`, `turn:` or `turns:`.

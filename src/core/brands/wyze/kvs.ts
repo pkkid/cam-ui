@@ -40,6 +40,9 @@ export const GET_STREAMS_PATH = "/app/v4/camera/get-streams";
 /** A source is handed out as expiring this long before the URL itself stops working. */
 export const EXPIRY_MARGIN_MS = 60_000;
 
+/** An answer must last longer than this to be handed out: the engine refreshes a source this close to its expiry before a dial (session.ts NEAR_EXPIRY_MS). */
+export const MIN_FRESH_MS = 60_000;
+
 /** streamd takes at most this many ICE servers per source. */
 export const MAX_ICE = 8;
 
@@ -80,7 +83,8 @@ function isLoopbackLiteral(hostname: string): boolean {
 export function signalingUrlOk(url: URL, allowLoopback: boolean): boolean {
   if (url.username || url.password || url.hash) return false;
   const host = url.hostname.toLowerCase();
-  if (url.protocol === "wss:" && host.endsWith(".amazonaws.com") && host.split(".").includes("kinesisvideo")) return true;
+  // The same pattern as streamd's kvsHost (streamd/kvs.go), so the engine refuses what streamd would.
+  if (url.protocol === "wss:" && /^([a-z0-9-]+\.)*kinesisvideo\.[a-z0-9-]+\.amazonaws\.com$/.test(host)) return true;
   return allowLoopback && (url.protocol === "ws:" || url.protocol === "wss:") && isLoopbackLiteral(host);
 }
 
@@ -129,7 +133,8 @@ function iceServers(list: unknown): KvsSource["ice"] {
  */
 export function kvsFromAnswer(data: unknown, mac: string, allowLoopback: boolean): KvsSource & { expiresAt: number } {
   const list = Array.isArray(data) ? data : [];
-  const entry = list.map(obj).find((d) => d && hex(text(d.device_id)) === hex(mac));
+  const want = hex(mac);
+  const entry = want ? list.map(obj).find((d) => d && hex(text(d.device_id)) === want) : undefined;
   if (!entry) throw brandError(KVS_MESSAGES.missing);
   const prop = obj(entry.property) ?? {};
   // Only an explicit 0 counts: the capture saw 1 for both, and a missing key says nothing.
@@ -166,7 +171,7 @@ export async function fetchKvsSource(client: WyzeClient, camera: M.CameraId, c: 
   for (let attempt = 0; ; attempt++) {
     const data = await client.app<unknown>({ host: "appCore", path: GET_STREAMS_PATH, body: getStreamsBody(c), effect: "query" });
     const k = kvsFromAnswer(data, c.mac, allowLoopback);
-    if (k.expiresAt > clock()) return { camera, url: kvsSourceUrl(k), path: "webrtc" };
+    if (k.expiresAt - clock() > MIN_FRESH_MS) return { camera, url: kvsSourceUrl(k), path: "webrtc" };
     if (attempt >= 1) throw brandError(KVS_MESSAGES.expired);
   }
 }
