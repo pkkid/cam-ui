@@ -986,7 +986,7 @@ stream server).
 - scope: People's names for each path and route ("LAN", "Wyze cloud", "Relay", "Direct"), the badge ("HD · Cloud"), and Details showing path, route and reason ("Switched to Wyze cloud after 5 failed LAN tries; LAN again after a restart"). The offline state from #146 gains **Try Wyze cloud** (a `stream.path.set` pin, a write) where the camera offers it. The Settings path choice lists the offered paths, with a note that the cloud path goes through the internet. A Logo switch joins Controls when the camera has `logo`.
 - done when: component tests on demo cover each label, the fallback reason, Try Wyze cloud and its hidden case, the path choice, and the Logo switch and its hidden case; `ui:shot` of Details, a tile badge and the offline state, light and dark.
 
-### M6.11 M5 carry-overs ☐
+### M6.11 M5 carry-overs ✅ (#162)
 - after: M5.R
 - docs: reviews/M5.md (Carried from M5), testing.md, architecture/security.md (audit)
 - files: scripts/cam-ui-dev.mjs, scripts/e2e-smoke.mjs, scripts/cam-ui-dev.test.ts, src/core/audit.ts, src/core/audit.test.ts

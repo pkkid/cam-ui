@@ -26,6 +26,16 @@
  * and a scratch user data dir, so the app signs in to the fake and plays
  * its cameras as demo clips. It never reaches a real Wyze host or the real
  * config dir. The fake stops with the command.
+ *
+ * Every `--fake` flow needs the fake's origin (M5's near miss: an ad hoc CLI
+ * call with the fake's account but no `CAM_UI_FAKE_ORIGIN` would have sent
+ * the fake's credentials to real Wyze). `--fake` refuses to start the command
+ * unless the fake answered with a loopback origin, and a CLI run that names
+ * the fake (`--fake` anywhere, a fake account email, password, Key ID or API
+ * Key in its arguments or `@file` params), and any `login` (it asks on the
+ * terminal, out of sight; a person's real sign-in sets `CAM_UI_REAL_WYZE=1`)
+ * refuses without a loopback `CAM_UI_FAKE_ORIGIN`, unless it is a `--demo` run. Both exit before Electron
+ * or any request starts.
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -80,11 +90,90 @@ export function ensureStreamd({ root, platform, exists = existsSync, run = spawn
   return "built";
 }
 
+/** Whether `origin` is the fake's: plain http on a loopback host with a port, nothing after it. */
+export function isFakeOrigin(origin) {
+  if (typeof origin !== "string" || !origin) return false;
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  // The text itself must be the origin: URL parsing normalises away paths like `/x/..`.
+  if (origin !== url.origin && origin !== `${url.origin}/`) return false;
+  return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && url.port !== "";
+}
+
+/** CLI flags that take a value (src/cli/args.ts VALUE_FLAGS). */
+const VALUE_FLAGS = new Set(["--format", "--params", "--user-data-dir", "--out"]);
+
+/**
+ * The CLI's own reading of its arguments (src/cli/args.ts parseArgs):
+ * whether `--demo` is a flag (not another flag's value) and the subcommand,
+ * the first positional. A value flag takes the next argument, `--` ends the
+ * flags and a lone `-` is a positional.
+ */
+export function cliArgs(args) {
+  let demo = false;
+  const positionals = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
+    if (a === "-" || !a.startsWith("-")) positionals.push(a);
+    else if (a === "--demo") demo = true;
+    else if (VALUE_FLAGS.has(a)) i++;
+  }
+  return { demo, subcommand: positionals[0] ?? null };
+}
+
+/** The fake's accounts (test/fake-wyze/fixtures.ts): reserved example domains and `fake-...` secrets. */
+const FAKE_MARKER = /@example\.(?:com|org|net)\b|\bfake-(?:password|keyid|apikey)-/i;
+
+/**
+ * Why a CLI run must not start, or null. It refuses a run that names the
+ * fake (`--fake` anywhere, or a fake account in an argument or an `@file`
+ * or `.json`/`.jsonl` file it names) or runs `login` without a loopback
+ * `CAM_UI_FAKE_ORIGIN`, and any `CAM_UI_FAKE_ORIGIN` that is not loopback. `--demo` runs never
+ * reach Wyze, so they may name the fake. Pure apart from `readText`.
+ */
+export function fakeRefusal({ args, env, readText = (path) => readFileSync(path, "utf8") }) {
+  const origin = env.CAM_UI_FAKE_ORIGIN;
+  // Never echo the rejected value: it may hold a user, password or token.
+  if (origin && !isFakeOrigin(origin)) return "CAM_UI_FAKE_ORIGIN is set but is not the fake's loopback origin (http://127.0.0.1:<port>); refusing to run.";
+  if (origin) return null;
+  const cli = cliArgs(args);
+  if (cli.demo || env.CAM_UI_DEMO === "1") return null;
+  // `login` asks for the account on the terminal, where no scan can see it is the fake's.
+  // A person signing in to their real account says so with CAM_UI_REAL_WYZE=1 (never an agent).
+  if (cli.subcommand === "login" && env.CAM_UI_REAL_WYZE !== "1") {
+    return "The dev launcher runs `login` only against the fake: `node scripts/cam-ui-dev.mjs --fake node scripts/cam-ui-dev.mjs login wyze`. To sign in to your real Wyze account, set CAM_UI_REAL_WYZE=1.";
+  }
+  const texts = [];
+  for (const [i, arg] of args.entries()) {
+    texts.push(arg);
+    const value = arg.startsWith("--params=") ? arg.slice("--params=".length) : arg;
+    const file = value.startsWith("@") ? value.slice(1) : /\.jsonl?$/i.test(value) && args[i - 1] !== "--out" ? value : null;
+    if (file) {
+      try {
+        texts.push(readText(file));
+      } catch {}
+    }
+  }
+  const named = texts.some((t) => t === "--fake" || t.startsWith("--fake=") || FAKE_MARKER.test(t));
+  if (!named) return null;
+  return "This run names the fake Wyze but CAM_UI_FAKE_ORIGIN is not set, so it would reach real Wyze. Run it as `node scripts/cam-ui-dev.mjs --fake <command...>` (or `pnpm dev:fake`), which starts the fake and sets the origin.";
+}
+
 /**
  * The child env for `--fake`: the fake's origin, a scratch config dir that
- * is never the real one, and no demo flag. Pure, for tests.
+ * is never the real one, and no demo flag. Pure, for tests. Throws when the
+ * origin is not the fake's loopback one, so nothing starts without it.
  */
 export function fakePlan({ origin, env, tmp }) {
+  if (!isFakeOrigin(origin)) throw new Error("the fake Wyze gave no loopback origin (http://127.0.0.1:<port>); refusing to start the command");
   const childEnv = { ...env, CAM_UI_FAKE_ORIGIN: origin, CAM_UI_USER_DATA_DIR: join(tmp, "cam-ui-dev-fake") };
   delete childEnv.CAM_UI_DEMO;
   delete childEnv.ELECTRON_RUN_AS_NODE;
@@ -116,17 +205,27 @@ function startFake(root) {
   });
 }
 
-async function fakeDev(args) {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const { origin, fake } = await startFake(root);
-  const plan = fakePlan({ origin, env: process.env, tmp: tmpdir() });
+/**
+ * `--fake [command...]`. The fake starts first; the command starts only once
+ * `fakePlan` accepts the fake's origin, otherwise the fake stops and this
+ * rejects before anything else runs. `start` and `run` are injectable for tests.
+ */
+export async function fakeDev(args, { root = resolve(dirname(fileURLToPath(import.meta.url)), ".."), env = process.env, tmp = tmpdir(), start = startFake, run = spawn } = {}) {
+  const { origin, fake } = await start(root);
+  let plan;
+  try {
+    plan = fakePlan({ origin, env, tmp });
+  } catch (err) {
+    fake.kill();
+    throw err;
+  }
   mkdirSync(plan.userDataDir, { recursive: true });
   process.stderr.write(
     `dev:fake: fake Wyze at ${origin}; sign in from Settings, Camera accounts with plain@example.com ` +
       "(password, Key ID and API Key in test/fake-wyze/fixtures.ts; totp@example.com asks for 123456)\n",
   );
   const [command, ...rest] = args.length ? args : [join(root, "node_modules", ".bin", process.platform === "win32" ? "electron-vite.cmd" : "electron-vite"), "dev"];
-  const child = spawn(command, rest, { stdio: "inherit", env: plan.env, shell: process.platform === "win32" });
+  const child = run(command, rest, { stdio: "inherit", env: plan.env, shell: process.platform === "win32" });
   const stop = () => fake.kill();
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
   child.on("exit", (code, signal) => {
@@ -136,6 +235,11 @@ async function fakeDev(args) {
 }
 
 function launch() {
+  const refusal = fakeRefusal({ args: process.argv.slice(2), env: process.env });
+  if (refusal) {
+    process.stderr.write(`cam-ui-dev: ${refusal}\n`);
+    process.exit(2);
+  }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const main = join(root, "out/main/index.js");
   if (!existsSync(main)) {

@@ -162,7 +162,15 @@ Two switches apply at every level, both off by default:
 command id, params with secrets removed, outcome), never results, capped
 and rotated (newest 1000 lines, mode 600). Param keys that look like a
 password, code, token, API key, Key ID, `enr` or `p2pId` are written as
-`[removed]`. Live runs only: the window and demo runs are not audited.
+`[removed]`. So is any string, in any field or list at any depth, shaped
+like a secret whatever its field is called: a stream source or signaling
+URL (`wyze://`, `kvs:`, `tutk:`, `rtsp(s)://`, `rtmp(s)://`, `webrtc:`,
+`ws(s)://`), a TURN server (`turn:`, `turns:`), an AWS signed query
+(`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`), an AWS
+access key id, a URL with a user and password, a URL query parameter named
+like a secret (`token`, `signature`, `enr`, `uid`, `key`...), the username
+beside a TURN URL, a JWT or a bearer token (`src/core/audit.ts`
+`secretShaped`). Live runs only: the window and demo runs are not audited.
 Shown in Settings, Command line and agents.
 
 ## Logging
