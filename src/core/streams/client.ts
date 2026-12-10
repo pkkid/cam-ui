@@ -173,7 +173,8 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     setCameras: async (cameras) => {
       paths.clear();
       for (const c of cameras) paths.set(c.id, c.path);
-      proc.setCameras(cameras);
+      // Resolves on streamd's applied echo of this list (or its timeout), so a caller knows the sources are in.
+      await proc.setCameras(cameras);
     },
 
     close: () => proc.close(),

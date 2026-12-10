@@ -141,6 +141,20 @@ describe("createStreamClient", () => {
     await vi.waitFor(async () => expect((await client.status()).map((s) => s.camera)).toEqual(["cam-1"]));
   });
 
+  it("waits for the process's setCameras (streamd's applied echo) before it resolves", async () => {
+    const client = make();
+    let echo!: () => void;
+    const spy = vi.spyOn(client.process, "setCameras").mockImplementation(() => new Promise<void>((resolve) => (echo = resolve)));
+    let done = false;
+    const call = client.setCameras(CAMERAS).then(() => void (done = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(spy).toHaveBeenCalledWith(CAMERAS);
+    expect(done).toBe(false);
+    echo();
+    await call;
+    expect(done).toBe(true);
+  });
+
   it("maps failures to stream_error with detail.path and status, never leaking secrets", async () => {
     const client = make();
     await client.setCameras(CAMERAS);
