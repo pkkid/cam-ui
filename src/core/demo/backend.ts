@@ -422,6 +422,13 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       // A camera the scenario streams on no path (Shed in "states") has no source, as a brand would give none.
       return fx.cameras.filter((dc) => dc.stream.state !== "unsupported").map((dc) => ({ camera: dc.camera.id, url: `demo://${dc.scene}`, path: dc.stream.path }));
     },
+    // The same clip on any path the camera offers (the engine's fallback and pins); null otherwise.
+    streamSource: async (camera, path) => {
+      requireSignedIn();
+      const dc = fx.cameras.find((c) => c.camera.id === camera);
+      if (!dc || dc.stream.state === "unsupported" || !withOfferedPaths(dc.camera).path.offered?.includes(path)) return null;
+      return { camera, url: `demo://${dc.scene}`, path };
+    },
 
     setProperty,
     runAction,

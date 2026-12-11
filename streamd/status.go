@@ -62,6 +62,14 @@ func (st *CameraStatus) setFailed(state, code, msg string) {
 	st.LastError = &LastError{Code: code, Message: msg, At: now()}
 }
 
+// setClosed marks a lazy camera with no session open: connecting, with
+// no video fields and no error, since null.
+func (st *CameraStatus) setClosed() {
+	st.State = "connecting"
+	st.Route, st.Codec, st.Width, st.Height, st.FPS, st.Kbps, st.Since = nil, nil, nil, nil, nil, nil, nil
+	st.LastError = nil
+}
+
 // snapshot is the status as GET /status reports it: the stored fields plus
 // the live counters (viewers, measured bitrate).
 func (c *camera) snapshot() CameraStatus {

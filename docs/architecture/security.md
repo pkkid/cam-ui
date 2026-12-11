@@ -47,12 +47,16 @@ removed while the other brands' sections stay. Writes are atomic and `0600`
 
 | Process | Holds |
 | --- | --- |
-| Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs |
-| Stream server | Source URLs for the cameras it serves, with their keys (from stdin, in memory only), a random API token |
+| Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs (signaling URLs, client ids and ICE credentials included) |
+| Stream server | Source URLs for the cameras it serves, with their keys, signaling URLs, client ids and ICE credentials (from stdin, in memory only), a random API token |
 | Renderer | Nothing secret. No tokens, keys, source URLs, brand URLs, or the stream server's port or token |
 
 These rules are the same for every brand ([brands.md](brands.md)). A
-password in an RTSP URL is a secret exactly as a Wyze token is.
+password in an RTSP URL is a secret exactly as a Wyze token is, and so is
+everything in a `kvs:` source: the signaling URL (it is pre-signed), the
+client id, and the ICE servers' usernames and credentials. They are
+handled exactly as camera keys: stdin only, never in a command result,
+IPC, MCP, the audit log, streamd's log or an error.
 
 - Camera keys and source URLs reach the stream server only on its stdin. Never argv (other
   users can read process arguments), never the environment, never a file.
@@ -67,6 +71,18 @@ password in an RTSP URL is a secret exactly as a Wyze token is.
 - WebRTC signaling for the renderer goes through IPC (`stream.connect`),
   so the renderer's CSP never needs `connect-src` for localhost. Media
   candidates are restricted to loopback.
+- **Two WebRTC legs.** A camera on the WebRTC path has two: the
+  **renderer leg** (window to stream server) stays loopback only, with no
+  STUN or TURN, exactly as above. The **camera leg** (stream server to
+  camera) is the only WebRTC leg that may reach the internet: it dials the
+  brand's signaling service (`wss` to the brand's host only) and uses
+  only the STUN and TURN servers the brand hands out for that camera. The
+  TUTK paths are outbound only too: to the camera itself on a direct
+  path, or to the brand's own TUTK relay on a relayed one.
+  The camera leg never serves anything; it carries one camera's media in.
+  Its signaling URL, client id and ICE credentials expire; the engine
+  fetches fresh ones from the brand
+  ([stream-server.md](stream-server.md#kvs-source)).
 
 ## Window lockdown
 
@@ -146,7 +162,15 @@ Two switches apply at every level, both off by default:
 command id, params with secrets removed, outcome), never results, capped
 and rotated (newest 1000 lines, mode 600). Param keys that look like a
 password, code, token, API key, Key ID, `enr` or `p2pId` are written as
-`[removed]`. Live runs only: the window and demo runs are not audited.
+`[removed]`. So is any string, in any field or list at any depth, shaped
+like a secret whatever its field is called: a stream source or signaling
+URL (`wyze://`, `kvs:`, `tutk:`, `rtsp(s)://`, `rtmp(s)://`, `webrtc:`,
+`ws(s)://`), a TURN server (`turn:`, `turns:`), an AWS signed query
+(`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`), an AWS
+access key id, a URL with a user and password, a URL query parameter named
+like a secret (`token`, `signature`, `enr`, `uid`, `key`...), the username
+beside a TURN URL, a JWT or a bearer token (`src/core/audit.ts`
+`secretShaped`). Live runs only: the window and demo runs are not audited.
 Shown in Settings, Command line and agents.
 
 ## Logging
@@ -157,6 +181,18 @@ server's stderr is filtered the same way before it reaches the dev tools
 panel.
 
 ## Development rules
+
+- Sign-in values from the environment: `WYZE_EMAIL`, `WYZE_PASSWORD`,
+  `WYZE_KEY_ID` and `WYZE_API_KEY` are read only by the two human-run sign-ins,
+  `cam-ui login` (on a terminal, not under the fake Wyze) and
+  `pnpm wyze:capture` (on a terminal, never under tests or CI). Never by the
+  window, the engine, `cam-ui run`, CLI scripts, MCP, other `scripts/` or
+  tests (a CLI test checks that no other tracked file under `src`, `test`
+  or `scripts` names them). Neither prints, logs or writes a value, and
+  the second-factor code is always typed. The values come from your own
+  secrets file, outside the repo, loaded into the environment of that one
+  command only; never export them in a shell profile or put them in a repo
+  file.
 
 - Never print a token, key or `enr`. Pipe real output through `jq` so only
   shapes, counts and booleans reach the terminal.

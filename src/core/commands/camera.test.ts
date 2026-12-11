@@ -2,16 +2,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { DEVICES, EXPECTATIONS, iotcInfo, PLAIN } from "../../../test/fake-wyze/fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../test/fake-wyze/server";
-import type { Backend, BrandSecrets } from "../backend";
+import { type Backend, BackendError, type BrandSecrets, missingMethods, onSession, SESSION_SETTINGS } from "../backend";
 import { createWyzeBackend } from "../brands/wyze/backend";
 import { cameraId } from "../brands/wyze/cameras";
 import { hashPassword, WyzeClient } from "../brands/wyze/client";
-import { createDemoBackend, DEMO_IDS } from "../demo";
+import { createDemoBackend, createDemoStreams, DEMO_IDS, type DemoBackend } from "../demo";
 import { RESTART_MS, SIREN_MS } from "../demo/backend";
 import { createEngine, memorySettings } from "../engine";
-import type { CameraChange, CameraView, EventView } from "../model";
+import type { CameraChange, CameraView, Capability, EventView } from "../model";
 import { cameraParam, defineCommand } from "../spec";
 import { allCommands } from "../registry";
+import type { CameraSetting, StreamServer } from "../streams";
 import { byWallOrder, type ImportResult } from "./camera";
 import { demoEngine, run, runErr, runOk } from "./testkit";
 
@@ -545,5 +546,115 @@ describe("camera controls", () => {
     const engine = demoEngine({ settings: { cameras: { [DEMO_IDS.backyard]: { name: "Garden" } } } });
     const res = await runOk<CameraChange>("camera.rename", { camera: "Garden", name: "Yard" }, engine);
     expect(res).toMatchObject({ name: "Garden", value: "Yard", message: "Renamed Garden to Yard." });
+  });
+});
+
+/** Gives a demo camera the `logo` capability, if its fixture does not already. */
+const withLogo = (backend: DemoBackend, id: string): void => {
+  const caps = backend.world.camera(id).camera.capabilities;
+  if (!caps.includes("logo")) caps.push("logo");
+};
+
+describe("settings over the camera session", () => {
+  type Sent = [string, CameraSetting];
+  /**
+   * A demo engine whose backend routes night vision, the status light and
+   * flip over the camera session (as a brand that lists them in
+   * `sessionSettings`), with `logo` on Driveway, Garage (offline) and Living
+   * room (off). `setting` records each call before the demo streams apply it.
+   */
+  const sessionEngine = (opts: { route?: boolean; withSetting?: boolean } = {}) => {
+    const backend = createDemoBackend();
+    if (opts.route !== false) Object.assign(backend, { sessionSettings: ["night_vision", "status_light", "flip"] });
+    for (const id of [DEMO_IDS.driveway, DEMO_IDS.garage, DEMO_IDS.livingRoom]) withLogo(backend, id);
+    const demo = createDemoStreams(backend);
+    const sent: Sent[] = [];
+    const streams: StreamServer = { ...demo };
+    if (opts.withSetting === false) delete streams.setting;
+    else streams.setting = async (camera, setting) => {
+      sent.push([camera, setting]);
+      return demo.setting?.(camera, setting);
+    };
+    const engine = demoEngine({ backend, streams });
+    const settingsOf = (id: string) => backend.world.camera(id).camera.settings;
+    return { backend, engine, sent, settingsOf };
+  };
+
+  const SESSION_CASES = [
+    { id: "camera.night_vision.set", params: { mode: "on" }, bad: { mode: "dim" }, setting: { name: "night_vision", value: "on" }, field: "nightVision", value: "on" },
+    { id: "camera.status_light.set", params: { enabled: false }, bad: { enabled: "off" }, setting: { name: "status_light", value: false }, field: "statusLight", value: false },
+    { id: "camera.flip.set", params: { flipped: true }, bad: { flipped: 1 }, setting: { name: "flip", value: true }, field: "flipped", value: true },
+    { id: "camera.logo.set", params: { enabled: false }, bad: { enabled: null }, setting: { name: "logo", value: false }, field: "logo", value: false },
+  ] as const;
+
+  for (const c of SESSION_CASES) {
+    describe(c.id, () => {
+      it("goes to ctx.streams.setting, and the demo keeps the value", async () => {
+        const w = sessionEngine();
+        const res = await runOk<CameraChange>(c.id, { camera: "Driveway", ...c.params }, w.engine);
+        expect(res).toMatchObject({ camera: DEMO_IDS.driveway, value: c.value });
+        expect(res.message).toMatch(/ for Driveway\.$/);
+        expect(w.sent).toEqual([[DEMO_IDS.driveway, c.setting]]);
+        expect((w.settingsOf(DEMO_IDS.driveway) as Record<string, unknown>)[c.field]).toBe(c.value);
+        expect((await runOk<CameraView>("camera.get", { camera: "Driveway" }, w.engine)).settings).toMatchObject({ [c.field]: c.value });
+      });
+
+      it("answers bad_params for a bad value or a missing camera, and sends nothing", async () => {
+        const w = sessionEngine();
+        expect((await runErr(c.id, { camera: "Driveway", ...c.bad }, w.engine)).code).toBe("bad_params");
+        expect((await runErr(c.id, { ...c.params }, w.engine)).code).toBe("bad_params");
+        expect((await runErr(c.id, { camera: "Nope", ...c.params }, w.engine)).code).toBe("bad_params");
+        expect(w.sent).toEqual([]);
+      });
+
+      it("answers not_supported on the video-only Shed, and where the stream server cannot set it", async () => {
+        const w = sessionEngine();
+        expect((await runErr(c.id, { camera: "Shed", ...c.params }, w.engine)).code).toBe("not_supported");
+        expect(w.sent).toEqual([]);
+        const none = sessionEngine({ withSetting: false });
+        expect((await runErr(c.id, { camera: "Driveway", ...c.params }, none.engine)).code).toBe("not_supported");
+      });
+
+      it("answers camera_offline for an offline or off camera", async () => {
+        const w = sessionEngine();
+        expect((await runErr(c.id, { camera: "Garage", ...c.params }, w.engine)).code).toBe("camera_offline");
+        expect((await runErr(c.id, { camera: "Living room", ...c.params }, w.engine)).code).toBe("camera_offline");
+      });
+    });
+  }
+
+  it("keeps night vision, the status light and flip on setProperty for a backend that does not route them", async () => {
+    const w = sessionEngine({ route: false });
+    await runOk("camera.night_vision.set", { camera: "Driveway", mode: "off" }, w.engine);
+    await runOk("camera.status_light.set", { camera: "Driveway", enabled: false }, w.engine);
+    await runOk("camera.flip.set", { camera: "Driveway", flipped: true }, w.engine);
+    expect(w.sent).toEqual([]);
+    expect(w.settingsOf(DEMO_IDS.driveway)).toMatchObject({ nightVision: "off", statusLight: false, flipped: true });
+    // The logo has no backend route: always the session.
+    await runOk("camera.logo.set", { camera: "Driveway", enabled: true }, w.engine);
+    expect(w.sent).toEqual([[DEMO_IDS.driveway, { name: "logo", value: true }]]);
+  });
+
+  it("maps the stream server's 409 (camera_offline) and 501 (not_supported) through", async () => {
+    const backend = createDemoBackend();
+    withLogo(backend, DEMO_IDS.driveway);
+    for (const code of ["camera_offline", "not_supported"] as const) {
+      const streams: StreamServer = {
+        ...createDemoStreams(backend),
+        setting: async () => {
+          throw new BackendError(code, "From the stream server.");
+        },
+      };
+      expect((await runErr("camera.logo.set", { camera: "Driveway", enabled: true }, demoEngine({ backend, streams }))).code).toBe(code);
+    }
+  });
+
+  it("onSession: logo always, the other three only when listed, never anything else", () => {
+    const backend = createDemoBackend();
+    expect(SESSION_SETTINGS.filter((s) => onSession(backend, s))).toEqual(["logo"]);
+    const routed = { ...backend, sessionSettings: ["night_vision", "flip", "spotlight"] as Capability[] };
+    expect(SESSION_SETTINGS.filter((s) => onSession(routed, s))).toEqual(["night_vision", "flip", "logo"]);
+    expect(onSession(routed, "spotlight")).toBe(false);
+    expect(missingMethods({ ...routed, setProperty: undefined }, ["night_vision", "flip", "logo", "status_light"])).toEqual([{ capability: "status_light", method: "setProperty" }]);
   });
 });

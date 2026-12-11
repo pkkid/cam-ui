@@ -22,6 +22,9 @@ type message struct {
 	Type    string         `json:"type"`
 	Token   string         `json:"token"`
 	Cameras []CameraConfig `json:"cameras"`
+	// Seq numbers a "cameras" message; the "applied" log line echoes it once
+	// the list (sources included) is in /status.
+	Seq *int64 `json:"seq"`
 }
 
 // readStdin applies messages until stdin closes or a quit arrives. Bad lines
@@ -48,6 +51,9 @@ func readStdin(r io.Reader, srv *Server, log *Logger) {
 			log.Info("hello", Entry{})
 		case "cameras":
 			srv.SetCameras(m.Cameras)
+			// SetCameras returns once the list is in /status: the engine waits
+			// for this line, not for the ids, to know new sources are in use.
+			log.Info("applied", Entry{Seq: m.Seq})
 		case "quit":
 			log.Info("quit", Entry{})
 			return

@@ -19,8 +19,8 @@ index it.
    (path with **Change…**).
 3. **Cameras**: one row per camera, in wall order, with a drag handle,
    status dot, name, model muted, group dropdown, "Show on wall" switch, and
-   a row menu (Rename…, Stream path: Auto, TUTK, WebRTC, Reconnect). Header
-   tools: **Edit groups…**, **Re-import from Wyze** (`camera.import`).
+   a row menu (Rename…, Stream path: Auto, LAN, Wyze cloud with "Goes
+   through the internet" under it, Reconnect). Header tools: **Edit groups…**, **Re-import from Wyze** (`camera.import`).
 4. **Camera accounts**: one block per registered brand, so more providers
    can sit beside Wyze. Each block has a header with the brand's name, its
    state ("Signed in · 7 cameras", "Not signed in", "Waiting for a sign-in
@@ -61,7 +61,7 @@ index it.
   `THIRD_PARTY_NOTICES.md` in a dialog.
 - Disabled until later milestones, each with a tooltip saying when:
   Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
-  cameras (M3), Install CLI and Check for updates (M6). Sign in… and Sign
+  cameras (M3), Install CLI and Check for updates (M7). Sign in… and Sign
   out… arrived in M3.
 - Add theme imports files or pasted JSON only; Mesh UI's Open VSX search and
   theme Export need host bridge calls Cam UI does not have yet.

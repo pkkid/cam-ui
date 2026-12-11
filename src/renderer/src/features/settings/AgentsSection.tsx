@@ -6,7 +6,7 @@
  * Read only, Changes, Full access; docs/architecture/security.md), then the
  * two switches both surfaces share, **Reveal secrets** and **Allow camera
  * images** (both off by default, at every level), then Install CLI (disabled
- * until installers land in M6) and the setup lines to copy
+ * until installers land in M7) and the setup lines to copy
  * (docs/architecture/cli-and-mcp.md, Setup snippets). Under it, this week's
  * CLI and agent commands from the audit log (`app.audit.list`), as the
  * mockup's table. A surface that is off shows no setup lines.
@@ -155,7 +155,7 @@ export function AgentsSection({ id }: { id?: string }) {
             </>
           }
           control={
-            <span title={LATER("M6", "Installing the command line")} className="inline-flex">
+            <span title={LATER("M7", "Installing the command line")} className="inline-flex">
               <Button size="sm" variant="outline" disabled>
                 <Terminal />
                 Install CLI

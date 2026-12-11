@@ -7,7 +7,8 @@ fast, before any app code is written. It answers
 [open questions](open-questions.md) 1, 2 and 13 and gives first hints for 4
 and 11.
 
-Time: about 30 minutes for part A. Part B is optional.
+Time: about 30 minutes for part A. Part B is optional. Part C is M6's
+stream path capture.
 
 ## What go2rtc does and does not do (v1.10.0)
 
@@ -104,6 +105,53 @@ copying its code is not (it is AGPL).
 
 If you try it, record per camera: plays over WebRTC yes or no, whether
 your account has Cam Plus on that camera, start time and latency.
+
+## Part C: stream paths (M6)
+
+Run from a worktree on `milestone/M6` (the lead gives you one) once
+M6.1 has merged. About 10 minutes. It answers questions 1 and 2 for M6:
+which models Wyze offers WebRTC (KVS) for, and what each camera's P2P
+fields say.
+
+1. In a terminal:
+
+   ```sh
+   pnpm install
+   pnpm wyze:capture --paths
+   ```
+
+   Answer the sign-in prompts. It prints only counts and `model<n>` lines,
+   and writes `test/fixtures/wyze/paths/`. No video is opened.
+
+   To skip the typing, set `WYZE_EMAIL`, `WYZE_PASSWORD`, `WYZE_KEY_ID` and
+   `WYZE_API_KEY` for this one command only, loaded from your own secrets
+   file, outside the repo (for example `set -a; . <your file>; set +a;
+   pnpm wyze:capture --paths` in a subshell). The capture asks only for the
+   ones missing and always asks for a second-factor code on the terminal;
+   it prints `Using WYZE_EMAIL from the environment` and never a value. It
+   still refuses to run without a terminal or under tests or CI. Only this
+   capture and `cam-ui login` read these variables: never the app, the
+   engine, MCP or tests.
+2. Map the index to your models: `jq '.models | map_values(.product_model)'
+   test/fixtures/wyze/paths/summary.json`.
+3. With the app's real sign-in (the app open and signed in, so streams
+   are running), the read-only status check: per model, each camera's
+   state, path and error code only, never an id or name:
+
+   ```sh
+   jq -n --argjson cams "$(pnpm -s cam-ui run camera.list)" \
+     --argjson st "$(pnpm -s cam-ui run stream.status)" \
+     '[$st.result[] as $s | {model: ([$cams.result[] | select(.id == $s.camera) | .model][0]),
+       state: $s.state, path: $s.path, code: $s.lastError.code}]
+      | group_by(.model) | map({model: .[0].model, cameras: map({state, path, code})})'
+   ```
+
+4. Note, per model: which offline cameras play in the Wyze app, and on
+   which network (same Wi-Fi, another VLAN, mobile data).
+5. Review and commit the files as
+   [captures.md](wyze-api/captures.md#the-paths-capture-m6) says, on
+   `capture/wyze-paths`, and paste the notes from steps 3 and 4 into its
+   PR.
 
 ## Results
 

@@ -69,6 +69,8 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
 
   /** Runs the write, then drops the cached settings whatever the outcome: the next list asks Wyze. */
   const write = async (id: M.CameraId, c: WyzeConnection, s: ControlSpec, on: boolean): Promise<void> => {
+    // Session settings go to streamd (onSession in core/backend.ts), never to the cloud.
+    if (s.via === "session") throw notSupported(null);
     const client = await ctx.client();
     try {
       if (s.via === "property") {
@@ -108,13 +110,31 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
     throw notSupported(null);
   };
 
-  /** One camera's properties: cached, or asked. Null when Wyze refused this camera. */
-  const propsOf = async (camera: M.Camera, c: WyzeConnection): Promise<Record<string, string> | null> => {
-    const now = ctx.clock();
+  /** Reads in flight per camera, with the write count they started at. */
+  const asking = new Map<M.CameraId, { generation: number; read: Promise<Record<string, string> | null> }>();
+
+  /**
+   * One camera's properties: cached, or asked. Null when Wyze refused this camera.
+   * Lists that run together (sign-in starts several) share one read per camera, so
+   * they spend the request budget once.
+   */
+  const propsOf = (camera: M.Camera, c: WyzeConnection): Promise<Record<string, string> | null> => {
     const cached = cache.get(camera.id);
-    if (cached && now - cached.at < SETTINGS_TTL_MS) return cached.props;
-    const client = await ctx.client();
+    if (cached && ctx.clock() - cached.at < SETTINGS_TTL_MS) return Promise.resolve(cached.props);
     const generation = written.get(camera.id) ?? 0;
+    const inFlight = asking.get(camera.id);
+    // A read that started before a write is not shared after it.
+    if (inFlight && inFlight.generation === generation) return inFlight.read;
+    const read = askProps(camera, c, generation).finally(() => {
+      if (asking.get(camera.id)?.read === read) asking.delete(camera.id);
+    });
+    asking.set(camera.id, { generation, read });
+    return read;
+  };
+
+  const askProps = async (camera: M.Camera, c: WyzeConnection, generation: number): Promise<Record<string, string> | null> => {
+    const now = ctx.clock();
+    const client = await ctx.client();
     try {
       const data = await client.app<{ property_list?: unknown } | null>({
         path: DEVICE_INFO_PATH,

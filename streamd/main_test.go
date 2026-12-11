@@ -258,3 +258,28 @@ func TestBadArgsLogJSON(t *testing.T) {
 		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}
 }
+
+func TestAppliedEchoesSeq(t *testing.T) {
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "seq": 7, "cameras": []CameraConfig{{ID: "front", Source: "demo:front-door"}}})
+	h.eventually(func() bool { return strings.Contains(h.stderr.String(), `"event":"applied","seq":7`) })
+	// The echo comes after the list is in /status.
+	res := h.get("/status", testToken)
+	var st struct {
+		Cameras []struct {
+			ID string `json:"id"`
+		} `json:"cameras"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&st); err != nil || len(st.Cameras) != 1 || st.Cameras[0].ID != "front" {
+		t.Fatalf("status after applied: %+v, %v", st, err)
+	}
+	// A list without seq still applies, and its echo carries none; the source never reaches the log.
+	h.send(map[string]any{"type": "cameras", "seq": 8, "cameras": []CameraConfig{}})
+	h.eventually(func() bool { return strings.Contains(h.stderr.String(), `"seq":8`) })
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{}})
+	h.eventually(func() bool { return strings.Count(h.stderr.String(), `"event":"applied"`) == 3 })
+	if strings.Contains(h.stderr.String(), "demo:front-door") {
+		t.Errorf("a source reached the log: %s", h.stderr)
+	}
+}

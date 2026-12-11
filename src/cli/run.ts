@@ -206,7 +206,31 @@ function done(result: ExecuteResult, io: CliIo, ctx: CliContext, line: string): 
   return EXIT.ok;
 }
 
-/** `login [brand]`: asks for the brand's fields on the terminal (secrets hidden), then a code if the brand wants one. */
+/**
+ * The environment variable `login` reads a sign-in field from before asking:
+ * the brand and field name in upper snake case (`WYZE_EMAIL`, `WYZE_KEY_ID`).
+ */
+export function loginEnvName(brand: string, field: string): string {
+  return `${brand}_${field.replace(/([a-z0-9])([A-Z])/g, "$1_$2")}`.toUpperCase();
+}
+
+/**
+ * The sign-in values the environment gives (docs/architecture/cli-and-mcp.md):
+ * only for a person's real sign-in, so none under the fake Wyze
+ * (`CAM_UI_FAKE_ORIGIN`), where a real account must never go. Empty counts as unset.
+ */
+function loginEnv(ctx: CliContext, brand: string, name: string): string | null {
+  const { env } = ctx.host;
+  if (env.CAM_UI_FAKE_ORIGIN) return null;
+  const value = env[loginEnvName(brand, name)];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * `login [brand]`: takes each of the brand's fields from the environment
+ * (`loginEnv`) or asks on the terminal (secrets hidden), then asks for a code
+ * if the brand wants one. Values are never printed; progress names the variable only.
+ */
 export async function runLogin(_argv: string[], io: CliIo, ctx: CliContext): Promise<number> {
   const problem = lineProblem(ctx, "login");
   if (problem) return usage(io, ctx, problem);
@@ -219,6 +243,12 @@ export async function runLogin(_argv: string[], io: CliIo, ctx: CliContext): Pro
   io.stderr(`Sign in to ${label}.\n`);
   const fields: Record<string, string> = {};
   for (const f of setup.fields) {
+    const given = loginEnv(ctx, brand, f.name);
+    if (given !== null) {
+      io.stderr(`Using ${loginEnvName(brand, f.name)} from the environment.\n`);
+      fields[f.name] = given;
+      continue;
+    }
     if (f.hint) io.stderr(`${f.hint}\n`);
     const answer = f.secret ? await ctx.host.promptSecret(`${f.label}: `) : await ctx.host.prompt(`${f.label}: `);
     if (answer === null) return cancelled(io, "Sign-in");

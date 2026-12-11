@@ -3,7 +3,8 @@ import { createDemoBackend, DEMO_IDS } from "../demo";
 import { createDemoStreams, RECONNECT_MS, type RealStreamServer } from "../demo/streams";
 import { memorySettings } from "../engine";
 import { CAMERA_STATES, type CameraView, type StreamStatus } from "../model";
-import { noStreams } from "../streams";
+import { createLiveStreams, FALLBACK_AFTER } from "../session";
+import { noStreams, type StreamCamera } from "../streams";
 import { MAX_OFFER } from "./stream";
 import { demoEngine, runErr, runOk } from "./testkit";
 
@@ -65,6 +66,62 @@ describe("stream.status", () => {
     expect((await runErr("stream.status", { camera: "Attic" })).code).toBe("bad_params");
     expect((await runErr("stream.status", { camera: 7 })).code).toBe("bad_params");
     expect((await runErr("stream.status", { path: "tutk" })).code).toBe("bad_params");
+  });
+});
+
+describe("stream.status on the live engine: the fallback", () => {
+  /** The live session over the demo backend, with a stream server whose failures the test injects. */
+  function liveEngine(pin?: string) {
+    const backend = createDemoBackend();
+    const settings = memorySettings(pin ? { cameras: { [DEMO_IDS.frontDoor]: { path: pin } } } : {});
+    let list: StreamCamera[] = [];
+    const errors = new Map<string, { code: string; at: string }>();
+    const restarts: string[] = [];
+    const server: RealStreamServer = {
+      ...noStreams,
+      setCameras: async (cameras) => void (list = cameras),
+      restart: async (camera) => void restarts.push(camera),
+      status: async () =>
+        list.map((c): StreamStatus => {
+          const e = errors.get(c.id);
+          return {
+            camera: c.id, state: e ? "offline" : "live", path: c.path, route: null, codec: null, width: null, height: null,
+            fps: null, kbps: null, viewers: 0, since: null, lastError: e ? { ...e, message: "The camera did not answer." } : null,
+          };
+        }),
+    };
+    const live = createLiveStreams({ backends: [backend], server, settings: () => settings.get(), listWaitMs: 20 });
+    const engine = demoEngine({ backend, settings, streams: live });
+    let n = 0;
+    const fail = async () => {
+      errors.set(DEMO_IDS.frontDoor, { code: "timeout", at: new Date(Date.UTC(2026, 11, 9, 12, 0, ++n)).toISOString() });
+      await runOk("stream.status", {}, engine);
+      await live.idle();
+    };
+    const front = async () => (await runOk<StreamStatus[]>("stream.status", { camera: DEMO_IDS.frontDoor }, engine))[0];
+    return { engine, fail, front, errors, restarts, list: () => list };
+  }
+
+  it(`moves an unpinned camera to webrtc on the ${FALLBACK_AFTER}th failure, with reason fallback, and Retry keeps it there`, async () => {
+    const { engine, fail, front, errors } = liveEngine();
+    for (let i = 0; i < FALLBACK_AFTER - 1; i++) await fail();
+    expect(await front()).toMatchObject({ path: "tutk", reason: "model" });
+    await fail();
+    errors.clear();
+    expect(await front()).toMatchObject({ path: "webrtc", reason: "fallback", state: "live" });
+    // Others are on their own path.
+    const all = await runOk<StreamStatus[]>("stream.status", {}, engine);
+    for (const s of all.filter((s) => s.camera !== DEMO_IDS.frontDoor && s.path !== null)) expect(s.reason, s.camera).toBe("model");
+    expect(await runOk("stream.restart", { camera: "Front Door" }, engine)).toEqual({ camera: DEMO_IDS.frontDoor });
+    expect(await front()).toMatchObject({ path: "webrtc", reason: "fallback" });
+    for (const s of all) expect(JSON.stringify(s)).not.toMatch(/demo:\/\//);
+  });
+
+  it("never moves a pinned camera", async () => {
+    const { fail, front, errors } = liveEngine("tutk");
+    for (let i = 0; i < FALLBACK_AFTER + 2; i++) await fail();
+    errors.clear();
+    expect(await front()).toMatchObject({ path: "tutk", reason: "override" });
   });
 });
 

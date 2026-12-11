@@ -11,13 +11,14 @@ import type { BrandSecrets } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
 import { cameraId } from "../core/brands/wyze/cameras";
 import { demoEngine, runOk } from "../core/commands/testkit";
-import { createDemoBackend, createDemoStreams, DEMO_CLIPS, DEMO_IDS, type RealStreamServer } from "../core/demo";
+import { createDemoBackend, createDemoStreams, DEMO_CLIPS, DEMO_IDS, type DemoBackend, type RealStreamServer } from "../core/demo";
 import { createEngine, memorySettings } from "../core/engine";
 import type { AppSettings, CameraPrefs, StreamStatus } from "../core/model";
 import type { StreamCamera } from "../core/streams";
 import {
   createStreamdHost,
   demoClipsDir,
+  DEV_LOOPBACK_SIGNALING,
   fakeSource,
   findStreamd,
   keepQuality,
@@ -27,6 +28,12 @@ import {
   stopOnQuit,
   streamdPath,
 } from "./streamd";
+
+/** Gives a demo camera the `logo` capability, if its fixture does not already. */
+const withLogo = (backend: DemoBackend, id: string): void => {
+  const caps = backend.world.camera(id).camera.capabilities;
+  if (!caps.includes("logo")) caps.push("logo");
+};
 
 const ROOT = path.resolve(__dirname, "../..");
 /** The real binary, when this checkout has built it (pnpm streamd). */
@@ -153,6 +160,31 @@ describe("createStreamdHost", () => {
     const engine = demoEngine({ backend, streams: host.demoStreams(backend) });
     expect(await engine.execute("camera.ptz.goto", { camera: "Nursery", pan: 30, tilt: 10 })).toMatchObject({ ok: true });
     expect(backend.extras(DEMO_IDS.nursery).ptz).toEqual({ pan: 30, tilt: 10 });
+  });
+
+  it("sends camera.logo.set through the host's wrappers to the server, for a source listing settings=logo", async () => {
+    const { host } = fakeHost();
+    const backend = createDemoBackend();
+    withLogo(backend, DEMO_IDS.driveway);
+    const engine = demoEngine({ backend, streams: host.demoStreams(backend) });
+    expect(await engine.execute("camera.logo.set", { camera: "Driveway", enabled: false })).toMatchObject({ ok: true, result: { setting: "logo", value: false } });
+    // Night vision is the demo backend's own write, not the session's: it never reaches the server.
+    expect(await engine.execute("camera.night_vision.set", { camera: "Driveway", mode: "on" })).toMatchObject({ ok: true });
+    const ep = await host.clients[0]!.process.ready();
+    const s = await seen(ep);
+    expect(s.requests.filter((r) => r.path.endsWith("/settings")).map((r) => `${r.method} ${r.path}`)).toEqual([`POST /cameras/${encodeURIComponent(DEMO_IDS.driveway)}/settings`]);
+    expect(s.settings).toEqual([{ camera: DEMO_IDS.driveway, name: "logo", value: false }]);
+    expect(backend.world.camera(DEMO_IDS.driveway).camera.settings.logo).toBe(false);
+  });
+
+  it("sets the logo on demo cameras without the binary (simulated, through logOnFirstUse)", async () => {
+    const host = createStreamdHost({ command: null, log: () => {} });
+    hosts.push(host);
+    const backend = createDemoBackend();
+    withLogo(backend, DEMO_IDS.driveway);
+    const engine = demoEngine({ backend, streams: host.demoStreams(backend) });
+    expect(await engine.execute("camera.logo.set", { camera: "Driveway", enabled: true })).toMatchObject({ ok: true });
+    expect(backend.world.camera(DEMO_IDS.driveway).camera.settings.logo).toBe(true);
   });
 
   it("waits for a changed camera list to reach the server before a camera call", async () => {
@@ -333,7 +365,27 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     expect(status.ok && status.result.filter((x) => x.state === "live").length).toBe(supported.length);
     const s = await seen(await host.clients[0]!.process.ready());
     expect(s.argv).toContain("--clips");
+    // The fake's signaling URLs and the fake KVS peer are loopback: only this run passes the dev flag.
+    expect(s.argv).toContain(DEV_LOOPBACK_SIGNALING);
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
+  });
+
+  it("a live engine without the fake starts the server without the dev flag", async () => {
+    const { host, signIn } = await liveEngine();
+    await signIn();
+    const s = await seen(await host.clients[0]!.process.ready());
+    expect(s.argv).not.toContain(DEV_LOOPBACK_SIGNALING);
+    expect(s.argv).not.toContain("--clips");
+  });
+
+  it("fakeSource leaves kvs: sources and loopback sources (the fake's unreachable camera) alone", () => {
+    const kvs = `kvs:${JSON.stringify({ url: "ws://127.0.0.1:9/kvs/?X-Amz-ClientId=c", clientId: "c", ice: [], expires: "2026-12-09T18:30:00Z" })}`;
+    expect(fakeSource({ camera: "x", url: kvs, path: "webrtc" }, 3)).toBe(kvs);
+    const silent = "wyze://127.0.0.1:40000?uid=U&enr=e&mac=02AA00000002&model=WYZE_CAKP2JFUS&dtls=true";
+    expect(fakeSource({ camera: "x", url: silent, path: "tutk" }, 1)).toBe(silent);
+    // Any other address still plays a clip.
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.12?uid=U&dtls=true", path: "tutk" }, 1)).toBe(`demo:${Object.values(DEMO_CLIPS)[1]}`);
+    expect(fakeSource({ camera: "x", url: "wyze://128.0.0.1?uid=U", path: "tutk" }, 0)).toBe(`demo:${Object.values(DEMO_CLIPS)[0]}`);
   });
 
   it("fakeSource keeps ptz=true, and only an exact ptz=true", () => {
@@ -341,6 +393,14 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&dtls=true&ptz=true", path: "tutk" }, 0)).toBe(`${first}?ptz=true`);
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&ptz=1", path: "tutk" }, 0)).toBe(first);
     expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&noptz=true", path: "tutk" }, 0)).toBe(first);
+  });
+
+  it("fakeSource keeps one settings= list as it is, beside ptz=true", () => {
+    const first = `demo:${Object.values(DEMO_CLIPS)[0]}`;
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&settings=night_vision,flip", path: "tutk" }, 0)).toBe(`${first}?settings=night_vision,flip`);
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&ptz=true&settings=logo", path: "tutk" }, 0)).toBe(`${first}?ptz=true&settings=logo`);
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&settings=flip&settings=logo", path: "tutk" }, 0)).toBe(first);
+    expect(fakeSource({ camera: "x", url: "wyze://192.0.2.1?uid=U&settings=", path: "tutk" }, 0)).toBe(first);
   });
 
   it.skipIf(!hasReal)("dev:fake pans the fake's Pan camera to the real cam-ui-streamd's demo position", async () => {
@@ -495,6 +555,15 @@ describe("demo cameras on the stream server's list", () => {
     await kept.ptz?.("cam-1", { kind: "ptz_home" });
     expect(sent).toEqual([["cam-1", { kind: "ptz_home" }]]);
     expect(keepQuality(server).ptz).toBeUndefined();
+  });
+
+  it("keepQuality passes settings through", async () => {
+    const sent: unknown[] = [];
+    const { server } = stubServer();
+    const kept = keepQuality({ ...server, setting: async (camera, setting) => void sent.push([camera, setting]) });
+    await kept.setting?.("cam-1", { name: "night_vision", value: "auto" });
+    expect(sent).toEqual([["cam-1", { name: "night_vision", value: "auto" }]]);
+    expect(keepQuality(server).setting).toBeUndefined();
   });
 
   it("sends each camera's saved path and quality, so a choice from an earlier process applies", async () => {

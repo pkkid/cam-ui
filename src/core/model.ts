@@ -42,6 +42,7 @@ export const CAPABILITIES = [
   "night_vision",
   "status_light",
   "flip",
+  "logo",
   "spotlight",
   "floodlight",
   "siren",
@@ -62,6 +63,24 @@ export type CameraState = (typeof CAMERA_STATES)[number];
 
 /** Brand-defined stream path names; Wyze uses "tutk" and "webrtc". */
 export type StreamPath = string;
+
+/**
+ * How a playing camera's media reaches the stream server: `lan` straight on
+ * the local network, `direct` straight over the internet (no relay), `relay`
+ * through the brand's relay or TURN server.
+ */
+export const STREAM_ROUTES = ["lan", "direct", "relay"] as const;
+export type StreamRoute = (typeof STREAM_ROUTES)[number];
+
+/**
+ * `StreamStatus.lastError.code` values (docs/architecture/stream-server.md):
+ * the stream server's `timeout`, `auth`, `unsupported`, `expired` and
+ * `stream_error`. The engine also makes `stream_error` (with a `cause`).
+ * The protocol parser reads any other code as `stream_error`; the model
+ * keeps `code` a string so surfaces fall back on codes they do not know.
+ */
+export const STREAM_ERROR_CODES = ["timeout", "auth", "unsupported", "expired", "stream_error"] as const;
+export type StreamErrorCode = (typeof STREAM_ERROR_CODES)[number];
 
 export type NightVision = "auto" | "on" | "off";
 
@@ -90,6 +109,8 @@ export type Camera = {
     nightVision: NightVision | null;
     statusLight: boolean | null;
     flipped: boolean | null;
+    /** The brand's logo watermark shown on the picture, for a camera with `logo`. Absent or null when not known. */
+    logo?: boolean | null;
     /** On, for a camera with `spotlight`. Absent or null when the brand does not report it. */
     spotlight?: boolean | null;
     /** On, for a camera with `floodlight`. Absent or null when the brand does not report it. */
@@ -106,7 +127,7 @@ export type StreamStatus = {
   state: CameraState;
   path: StreamPath | null;
   reason?: "model" | "override" | "fallback";
-  route: "lan" | "relay" | null;
+  route: StreamRoute | null;
   codec: "h264" | "h265" | null;
   width: number | null;
   height: number | null;
@@ -117,7 +138,7 @@ export type StreamStatus = {
   since: Iso | null;
   /**
    * Why the camera last failed. `code` is the stream server's (`timeout`,
-   * `auth`, `unsupported`, `stream_error`); `cause` narrows a `stream_error`
+   * `auth`, `unsupported`, `expired`, `stream_error`); `cause` narrows a `stream_error`
    * the engine added: `stale_ip` (a timeout at the address its brand still
    * reports) or `gave_up` (the stream server stopped after repeated crashes).
    */

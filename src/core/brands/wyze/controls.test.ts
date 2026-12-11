@@ -134,7 +134,7 @@ describe("Wyze controls", () => {
             expect(reqs.map((r) => r.path)).toEqual(spec.pids.map(() => PATHS.setProperty));
             expect(reqs.map((r) => [r.body.pid, r.body.pvalue])).toEqual(spec.pids.map((pid) => [pid, on ? spec.on : spec.off]));
             for (const r of reqs) expect(r.body).toMatchObject({ device_mac: d.mac, device_model: d.product_model });
-          } else {
+          } else if (spec.via === "action") {
             expect(reqs.map((r) => r.path)).toEqual([PATHS.runAction]);
             expect(reqs[0]?.body).toMatchObject({ provider_key: d.product_model, instance_id: d.mac, action_key: on ? spec.on : spec.off, action_params: {} });
           }
@@ -199,6 +199,26 @@ describe("Wyze controls", () => {
     expect(cams.find((c) => c.id === kitchen)?.capabilities).not.toContain("spotlight");
     expect(cams.find((c) => c.id === doorbell)?.capabilities).not.toContain("power");
     expect(cams.find((c) => c.id === gate)?.capabilities).toEqual(["snapshot"]);
+  });
+
+  it("never sends a session-routed control to the cloud, and reads it as null", async () => {
+    const map = WYZE_PROPERTY_MAP as Record<string, Record<string, unknown>>;
+    const saved = map.HL_CAM4;
+    try {
+      // None today (M6.8 found no public non-AGPL source); a session entry goes to streamd only.
+      map.HL_CAM4 = { ...saved, flip: { via: "session", source: "test" } };
+      const { backend } = await signedIn();
+      const b = backend();
+      const v4 = idOf("02AA00000003"); // HL_CAM4
+      const cams = await b.cameras();
+      expect(cams.find((c) => c.id === v4)?.capabilities).toContain("flip");
+      expect(cams.find((c) => c.id === v4)?.settings.flipped).toBeNull();
+      const before = writes();
+      expect((await failure(Promise.resolve(b.setProperty?.(v4, "flip", true)))).code).toBe("not_supported");
+      expect(writes()).toBe(before);
+    } finally {
+      map.HL_CAM4 = saved as Record<string, unknown>;
+    }
   });
 
   it("sets and reads back HL_CAM4's spotlight (P1063, 2 on, 1 off) through engine.execute", async () => {
@@ -305,6 +325,17 @@ describe("Wyze controls", () => {
     now += SETTINGS_TTL_MS;
     await b.cameras();
     expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length * 2);
+  });
+
+  it("shares one get_device_Info per camera between lists that run together", async () => {
+    // Sign-in lists cameras several times at once; each camera's settings are asked once, not once per list.
+    const { backend } = await signedIn();
+    const b = backend();
+    const [a, c] = await Promise.all([b.cameras(), b.cameras()]);
+    const mapped = a.filter((x) => Object.keys(modelControls(x.model)).length > 0);
+    expect(mapped.length).toBeGreaterThan(1);
+    expect(wyze.count(PATHS.deviceInfo)).toBe(mapped.length);
+    expect(c.map((x) => x.settings)).toEqual(a.map((x) => x.settings));
   });
 
   it("never caches a settings read that a write overtook", async () => {

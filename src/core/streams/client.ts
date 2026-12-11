@@ -8,7 +8,7 @@
  */
 
 import { BackendError, type ErrorDetail } from "../errors";
-import type { CameraAction, CameraId, Quality, StreamStatus } from "../model";
+import type { CameraAction, CameraId, NightVision, Quality, StreamStatus } from "../model";
 import type { StreamServer } from "../streams";
 import { type Endpoint, FAILED_MESSAGE, StreamdProcess, type StreamdOptions } from "./process";
 import { parseStatus, type StreamCamera } from "./protocol";
@@ -32,6 +32,18 @@ export function ptzBody(action: PtzAction): string {
   }
 }
 
+/**
+ * One camera setting sent over the camera's stream session
+ * (`camera.night_vision.set`, `.status_light.set`, `.flip.set`,
+ * `camera.logo.set` when the backend routes them there).
+ */
+export type CameraSetting = { name: "night_vision"; value: NightVision } | { name: "status_light" | "flip" | "logo"; value: boolean };
+
+/** The JSON body of `POST /cameras/{id}/settings` for a setting. */
+export function settingBody(setting: CameraSetting): string {
+  return JSON.stringify({ name: setting.name, value: setting.value });
+}
+
 export type StreamClient = StreamServer & {
   /**
    * Pans or tilts a camera over its stream session. `not_supported` (501)
@@ -39,6 +51,12 @@ export type StreamClient = StreamServer & {
    * not connected, `stream_error` (400) for a move out of range.
    */
   ptz(camera: CameraId, action: PtzAction): Promise<void>;
+  /**
+   * Sets one camera setting over its stream session. `not_supported` (501)
+   * when the camera's source does not offer it, `camera_offline` (409)
+   * while its stream is not connected, `stream_error` for a failed write.
+   */
+  setting(camera: CameraId, setting: CameraSetting): Promise<void>;
   setCameras(cameras: StreamCamera[]): Promise<void>;
   close(): Promise<void>;
   /** Stops the process until the next call needs it (which starts a new one). */
@@ -148,10 +166,15 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
       await request({ method: "POST", path: `${cam(camera)}/ptz`, camera, body: ptzBody(action), type: "application/json" });
     },
 
+    setting: async (camera, setting) => {
+      await request({ method: "POST", path: `${cam(camera)}/settings`, camera, body: settingBody(setting), type: "application/json" });
+    },
+
     setCameras: async (cameras) => {
       paths.clear();
       for (const c of cameras) paths.set(c.id, c.path);
-      proc.setCameras(cameras);
+      // Resolves on streamd's applied echo of this list (or its timeout), so a caller knows the sources are in.
+      await proc.setCameras(cameras);
     },
 
     close: () => proc.close(),

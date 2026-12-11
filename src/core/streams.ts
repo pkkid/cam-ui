@@ -8,10 +8,10 @@
 
 import { BackendError } from "./errors";
 import type { CameraId, Quality, StreamStatus } from "./model";
-import type { PtzAction } from "./streams/client";
+import type { CameraSetting, PtzAction } from "./streams/client";
 import type { StreamCamera } from "./streams/protocol";
 
-export type { PtzAction } from "./streams/client";
+export type { CameraSetting, PtzAction } from "./streams/client";
 export type { StreamCamera } from "./streams/protocol";
 
 export interface StreamServer {
@@ -33,6 +33,15 @@ export interface StreamServer {
    * answer `not_supported`.
    */
   ptz?(camera: CameraId, action: PtzAction): Promise<void>;
+  /**
+   * Sets night vision, the status light, flip or the logo over the camera's
+   * stream session, for a backend that routes that capability there
+   * (`onSession` in backend.ts). Optional: a stream server without it
+   * answers `not_supported` through the commands. Wrappers and doubles:
+   * `logOnFirstUse` and `keepQuality` (src/main/streamd.ts), the demo
+   * streams, the fake stream server; `noStreams` leaves it out.
+   */
+  setting?(camera: CameraId, setting: CameraSetting): Promise<void>;
   /**
    * The cameras to serve, with their source URLs (secret: they go to the
    * stream server on stdin only). Resent whenever the list changes.

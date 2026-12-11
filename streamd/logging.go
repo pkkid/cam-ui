@@ -25,6 +25,8 @@ type Entry struct {
 	Msg    string `json:"msg,omitempty"`
 	Count  *int   `json:"count,omitempty"`
 	Port   int    `json:"port,omitempty"`
+	// Seq echoes a "cameras" message's sequence number ("applied").
+	Seq *int64 `json:"seq,omitempty"`
 }
 
 func NewLogger(out io.Writer) *Logger { return &Logger{out: out} }

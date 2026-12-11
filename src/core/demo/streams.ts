@@ -13,14 +13,17 @@
  * real camera's would. The world still decides offline, off and a camera
  * restart, which the stream server cannot know. Pan and tilt move the
  * world's position, and the stream server's too when it pans (its demo
- * sources carry `ptz=true` for cameras with `ptz`). Without one, `connect`
+ * sources carry `ptz=true` for cameras with `ptz`). Settings the backend
+ * sends over the camera session (`onSession`: `logo`, and any it lists in
+ * `sessionSettings`) change the world's camera, and go to the stream
+ * server too, whose demo sources list them (`settings=`). Without one, `connect`
  * answers `stream_error` and live numbers are simulated: what a dev
  * checkout without Go gets (src/main/streamd.ts).
  */
 
-import { BackendError } from "../backend";
+import { BackendError, onSession, SESSION_SETTINGS } from "../backend";
 import type * as M from "../model";
-import type { PtzAction, StreamCamera, StreamServer } from "../streams";
+import type { CameraSetting, PtzAction, StreamCamera, StreamServer } from "../streams";
 import { createDemoBackend, type DemoBackend, RESTART_MS } from "./backend";
 import type { DemoCamera } from "./fixtures";
 import type { SceneId } from "./scenes";
@@ -114,6 +117,20 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     };
   };
 
+  /**
+   * A camera's `demo:` source. `ptz=true` lets the stream server pan it and
+   * `settings=` names the settings it takes over the session, both from
+   * capabilities, never the model.
+   */
+  const demoSource = (dc: DemoCamera): string => {
+    const caps = dc.camera.capabilities;
+    const query: string[] = [];
+    if (caps.includes("ptz")) query.push("ptz=true");
+    const settings = SESSION_SETTINGS.filter((name) => caps.includes(name) && onSession(backend, name));
+    if (settings.length) query.push(`settings=${settings.join(",")}`);
+    return `demo:${DEMO_CLIPS[dc.scene]}${query.length ? `?${query.join("&")}` : ""}`;
+  };
+
   /** The stream server's cameras: every demo camera that is online and on. */
   let synced: string | null = null;
   let syncing: { key: string; done: Promise<void> } | null = null;
@@ -127,8 +144,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       .cameras.filter((dc) => dc.camera.online && dc.camera.on)
       .map((dc) => ({
         id: dc.camera.id,
-        // `ptz=true` lets the stream server pan it (from the capability, never the model).
-        source: `demo:${DEMO_CLIPS[dc.scene]}${dc.camera.capabilities.includes("ptz") ? "?ptz=true" : ""}`,
+        source: demoSource(dc),
         // The saved override, else the brand's (the world's) choice; the saved quality, else the world's.
         // A quality set in this process without saving is the host's to keep (keepQuality, src/main/streamd.ts).
         path: prefs[dc.camera.id]?.path ?? dc.camera.path.override ?? dc.stream.path ?? DEMO_PATH,
@@ -233,6 +249,33 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       if (server?.ptz) {
         await sync(server);
         await server.ptz(camera, action);
+      }
+    },
+    setting: async (camera: M.CameraId, setting: CameraSetting) => {
+      await world.gate();
+      const dc = world.camera(camera);
+      if (!dc.camera.capabilities.includes(setting.name)) {
+        throw new BackendError("not_supported", `${dc.camera.name} does not support this.`, { capability: setting.name });
+      }
+      playable(camera);
+      if (server?.setting) {
+        await sync(server);
+        await server.setting(camera, setting);
+      }
+      const c = dc.camera.settings;
+      switch (setting.name) {
+        case "night_vision":
+          c.nightVision = setting.value;
+          return;
+        case "status_light":
+          c.statusLight = setting.value;
+          return;
+        case "flip":
+          c.flipped = setting.value;
+          return;
+        case "logo":
+          c.logo = setting.value;
+          return;
       }
     },
     setQuality: async (camera, quality) => {

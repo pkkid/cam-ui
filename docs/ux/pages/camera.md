@@ -10,19 +10,27 @@ on the left, a 340px panel on the right (under the video below 1100px).
 - Crumbs "Cameras / Front door", the last crumb a switcher listing every
   camera (Mesh UI's crumb switcher: status dot, name, model muted on the
   right, a filter field past 10 cameras).
-- Subtitle: "Live · LAN · 1080p, 20 fps" or the camera's state.
+- Subtitle: "Live · LAN · 1080p, 20 fps" ("Live · Cloud · ..." on the
+  Wyze cloud path; the words are in [Paths and routes](#paths-and-routes))
+  or the camera's state.
 - Prev and Next buttons (`[` and `]`).
 
 ## Video
 
 - The stream at the largest 16:9 size the column allows, the card radius,
   letterboxed on `bg-muted` only inside the video box (the video chip rules
-  forbid literal black).
+  forbid literal black). A camera on the WebRTC path starts its player
+  while Connecting, as on the wall ([wall.md](wall.md), Video).
 - **Control bar** under the video, one 32px row: state dot and "Live"
   (no latency figure: the stream server does not report one); then Mute
   and a volume slider; **Talk**
   (hold, or hold `Space`; later); Quality dropdown (HD, SD); Snapshot;
-  Full screen. Outline and ghost buttons only.
+  Full screen. Outline and ghost buttons only. An offline camera that
+  offers the Wyze cloud path and is neither on it nor pinned to it gets
+  **Try Wyze cloud** beside the state: it pins the camera to that path
+  (`stream.path.set`, a write, the same pin as Settings, Cameras), its
+  tooltip saying the video then goes through the internet and where to
+  change it back. Hidden for every other camera.
 - Pan models: arrow keys and a drag on the video pan and tilt. A faint
   crosshair shows while dragging.
 - **Today strip** under the control bar: today's events as small
@@ -36,7 +44,8 @@ Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
 
 1. **Controls**: in this order, switch rows for Motion detection,
    Notifications, Night vision as a dropdown (Auto, On, Off), Status light,
-   Flip picture, and Spotlight or Floodlight. A row shows only when the
+   Flip picture, Logo (the brand's logo on the picture, `camera.logo.set`,
+   for a camera with `logo`), and Spotlight or Floodlight. A row shows only when the
    camera has its capability (on Wyze today: motion detection,
    notifications and the floodlight); the section is hidden when it has
    none. A change shows at once and goes back, with an error toast, when
@@ -47,8 +56,12 @@ Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
 2. **Pan and tilt** (Pan models only): a round D-pad with a Home button in
    the middle, then a row of presets (later). The D-pad repeats while held.
 3. **Details**: key-value list: Model, Firmware, IP address (mono, copy
-   button), Wi-Fi signal (bars plus dBm), Stream path ("TUTK, LAN direct",
-   "WebRTC, relay"), Resolution, Bitrate. No MAC: the camera model has none.
+   button), Wi-Fi signal (bars plus dBm), Stream path ("LAN", "LAN,
+   relay", "Wyze cloud, direct"), Why (the path's reason, kept while the
+   camera is not playing: "The usual path for Cam v3", "Chosen in Settings,
+   Cameras", "Switched to Wyze cloud after 5 failed LAN tries; LAN again
+   after a restart"), Resolution, Bitrate. No MAC: the camera model has
+   none.
 4. **Actions**, at the bottom, apart from the rest (Mesh UI's "disruptive
    actions sit apart"; on a wide window it sits at the foot of the panel):
    Sound siren… (when it has one), Restart camera… (`restart`), Turn off
@@ -73,3 +86,23 @@ back with a toast saying it is offline. Its video box shows the Offline
 watermark with the reason under it and **Retry**, as on the wall
 ([../overview.md#camera-states](../overview.md#camera-states)): Retry runs
 `stream.restart` and shows Connecting at once.
+
+## Paths and routes
+
+People's words for `stream.status`'s path and route
+(`features/wall/cameraState.ts`), the same on the Camera view, tiles and
+Settings:
+
+| What | Value | Words |
+| --- | --- | --- |
+| Path | `tutk` | LAN |
+| Path | `webrtc` | Wyze cloud |
+| Route | `lan` | LAN |
+| Route | `direct` | Direct |
+| Route | `relay` | Relay |
+
+Stream path in Details is the path, then the route when it adds something
+("LAN", "LAN, relay", "Wyze cloud, direct"). The tile badge and the topbar
+subtitle use one word: "Cloud" on the Wyze cloud path whatever its route,
+else the route ("LAN", "Relay", "Direct"). A path the window does not know
+shows as the brand names it.

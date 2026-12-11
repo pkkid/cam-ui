@@ -96,6 +96,13 @@ export interface Backend {
    * brands.test.ts checks every registered backend.
    */
   capabilities: readonly M.Capability[];
+  /**
+   * Capabilities this brand sets over the camera's stream session
+   * (`StreamServer.setting`) instead of its own `setProperty`: any of
+   * `night_vision`, `status_light`, `flip`. `logo` always goes there
+   * (`onSession`). Absent: none.
+   */
+  sessionSettings?: readonly M.Capability[];
 
   // Required: every brand
   /** May answer `needs_verification`. A failed sign-in is never retried. */
@@ -110,6 +117,19 @@ export interface Backend {
    * again even when its cached copy is still in date.
    */
   sources(opts?: { fresh?: readonly M.CameraId[] }): Promise<M.StreamSource[]>;
+  /**
+   * Secret, like `sources`. A fresh source for one camera on one path, read
+   * on demand: the engine calls it when the camera reports `expired` or a
+   * signaling `auth`, before a viewer's arrival starts a new dial with a
+   * source past or near its expiry (signaling URLs and ICE credentials that
+   * last minutes; never for a viewer joining an open session), and for the fallback to
+   * WebRTC; it sends the answer to the stream server, which redials a
+   * changed source.
+   * Null when the brand has no source for that camera and path now. A brand
+   * whose sources never expire leaves it out, and the engine uses `sources`.
+   * Not a capability.
+   */
+  streamSource?(camera: M.CameraId, path: M.StreamPath): Promise<M.StreamSource | null>;
 
   // Optional: only what the brand really supports, matched by capabilities
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
@@ -146,7 +166,8 @@ export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedi
 /**
  * The backend method each capability needs, or null when the stream server
  * provides it (video quality, talk, stream paths, pan and tilt over the
- * camera's stream session: `StreamServer.ptz`) or the host does
+ * camera's stream session: `StreamServer.ptz`, the logo setting:
+ * `StreamServer.setting`) or the host does
  * (snapshots: the window's live frame, with the optional `thumbnail` as the
  * fallback).
  */
@@ -164,6 +185,7 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   night_vision: "setProperty",
   status_light: "setProperty",
   flip: "setProperty",
+  logo: null,
   spotlight: "setProperty",
   floodlight: "setProperty",
   siren: "runAction",
@@ -176,12 +198,25 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   event_delete: "deleteEvents",
 };
 
+/** The settings that can go over the camera's stream session (`StreamServer.setting`). */
+export const SESSION_SETTINGS = ["night_vision", "status_light", "flip", "logo"] as const satisfies readonly M.Capability[];
+export type SessionSettingName = (typeof SESSION_SETTINGS)[number];
+
+/**
+ * Whether a backend sets this capability over the camera's stream session:
+ * one with no backend method (`logo`), or one the backend lists in
+ * `sessionSettings`.
+ */
+export function onSession(backend: Backend, capability: M.Capability): boolean {
+  return (SESSION_SETTINGS as readonly string[]).includes(capability) && (CAPABILITY_METHODS[capability] === null || (backend.sessionSettings?.includes(capability) ?? false));
+}
+
 /** Capabilities a backend declares (or `capabilities` names) without the method behind them. Empty when it is consistent. */
 export function missingMethods(backend: Backend, capabilities: readonly M.Capability[] = backend.capabilities): { capability: M.Capability; method: OptionalMethod }[] {
   const out: { capability: M.Capability; method: OptionalMethod }[] = [];
   for (const capability of capabilities) {
     const method = CAPABILITY_METHODS[capability];
-    if (method && typeof backend[method] !== "function") out.push({ capability, method });
+    if (method && !onSession(backend, capability) && typeof backend[method] !== "function") out.push({ capability, method });
   }
   return out;
 }

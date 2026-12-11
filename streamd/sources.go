@@ -11,6 +11,7 @@ import (
 var allowedSchemes = map[string]bool{
 	"demo": true,
 	"wyze": true, // go2rtc's LAN TUTK producer (wyze.go)
+	"kvs":  true, // WebRTC behind KVS-style signaling (kvs.go)
 }
 
 // deniedSchemes are go2rtc sources that run programs or reach out to the

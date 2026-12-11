@@ -10,6 +10,35 @@ import type { AuditList, AuditListEntry } from "../../../../core/audit";
 import type { ExecuteError } from "../../../../core/errors";
 import { nameList } from "../../../../core/format";
 import type { AccessLevel, AccountSummary, AppInfo, AuthStatus, CameraView, Quality, SessionStorageKind, SetupView, VerificationMethod } from "../../../../core/model";
+import { CLOUD_PATH, pathName } from "../wall/cameraState";
+
+// ---------------------------------------------------------------------------
+// Cameras: the Stream path choice
+
+export type PathChoice = {
+  /** Null is Auto (`stream.path.set` "auto"). */
+  path: string | null;
+  label: string;
+  /** A muted line under the label. */
+  note: string | null;
+};
+
+/**
+ * The row menu's Stream path choices: Auto, then each path the camera offers
+ * in people's words ("LAN", "Wyze cloud"), the cloud path noting that its
+ * video goes through the internet. Null for a camera without `stream_path`
+ * (the submenu is hidden).
+ */
+export function pathChoices(camera: Pick<CameraView, "capabilities" | "path">): PathChoice[] | null {
+  if (!camera.capabilities.includes("stream_path")) return null;
+  return [
+    { path: null, label: "Auto", note: "The usual path for this model" },
+    ...(camera.path.offered ?? []).map((p) => ({ path: p, label: pathName(p), note: p === CLOUD_PATH ? "Goes through the internet" : null })),
+  ];
+}
+
+/** The submenu trigger's words: "Stream path: Auto", "Stream path: Wyze cloud". */
+export const pathChoiceLabel = (override: string | null): string => `Stream path: ${override === null ? "Auto" : pathName(override)}`;
 
 // ---------------------------------------------------------------------------
 // Page

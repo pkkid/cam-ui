@@ -26,6 +26,7 @@ The plan is in [roadmap.md](roadmap.md); the M0 runbook is
 | [overview.md](architecture/overview.md) | Layers, processes and hosts, `src/` layout, config files, licensing, scope |
 | [commands.md](architecture/commands.md) | Command spec, effects for cameras, confirmation, error codes, every command |
 | [stream-server.md](architecture/stream-server.md) | The Go sidecar built on go2rtc: paths per camera, process contract, HTTP API, building |
+| [tutk-paths.md](architecture/tutk-paths.md) | The M6.3 spike: LAN search, master-assisted P2P and relay for TUTK cameras off the LAN, with the recommendation |
 | [wyze-client.md](architecture/wyze-client.md) | The Wyze HTTP client: sign-in, tokens, camera keys, controls, events, rate limits |
 | [brands.md](architecture/brands.md) | Wyze first, other brands by contribution: rules, baseline, refused sources, how to add one |
 | [backends.md](architecture/backends.md) | The `Backend` interface, `wyze` and `demo`, demo cameras, the fake Wyze server |

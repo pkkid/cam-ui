@@ -18,6 +18,7 @@ import (
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/h264"
 	"github.com/AlexxIT/go2rtc/pkg/tutk"
+	"github.com/AlexxIT/go2rtc/pkg/tutk/dtls"
 	"github.com/pion/rtp"
 )
 
@@ -28,6 +29,22 @@ const (
 	testMAC   = "D03F27A1B2C3"
 	testModel = "WYZE_CAKP2JFUS"
 )
+
+// No test broadcasts on a real interface: a LAN search goes nowhere unless
+// a test points it at loopback (searchAt).
+func init() {
+	none := func() ([]dtls.SearchTarget, error) { return nil, nil }
+	searchTargets.Store(&none)
+}
+
+// searchAt points LAN searches at one loopback address for the rest of the
+// test, as if it were the only interface's broadcast address.
+func searchAt(t *testing.T, addr *net.UDPAddr) {
+	_, lo, _ := net.ParseCIDR("127.0.0.0/8")
+	f := func() ([]dtls.SearchTarget, error) { return []dtls.SearchTarget{{Addr: addr, Net: lo}}, nil }
+	old := searchTargets.Swap(&f)
+	t.Cleanup(func() { searchTargets.Store(old) })
+}
 
 func wyzeURL(host string, extra ...string) string {
 	q := url.Values{"uid": {testUID}, "enr": {testENR}, "mac": {testMAC}, "model": {testModel}, "dtls": {"true"}}
@@ -142,7 +159,7 @@ func TestClassifyWyze(t *testing.T) {
 			t.Errorf("%s: %s", s, got)
 		}
 	}
-	for _, err := range []error{fmt.Errorf("wyze: probe: %w", io.EOF), fmt.Errorf("wyze: connect failed: %w", timeoutErr{})} {
+	for _, err := range []error{fmt.Errorf("wyze: probe: %w", io.EOF), fmt.Errorf("wyze: connect failed: %w", timeoutErr{}), fmt.Errorf("wyze: search failed: %w", dtls.ErrSearchTimeout)} {
 		if got := errorCode(classifyWyze(err)); got != codeTimeout {
 			t.Errorf("%v: %s", err, got)
 		}
@@ -346,25 +363,31 @@ func fakeWyze(t *testing.T, fails []error, codec ...string) func() []string {
 		if fail != nil {
 			return nil, fail
 		}
-		u, _ := url.Parse(raw)
-		c, err := loadClip(testDemoDir, "front-door", u.Query().Get("subtype"))
-		if err != nil {
-			return nil, err
-		}
-		vc := c.codec
-		if len(codec) > 0 {
-			vc = &core.Codec{Name: codec[0], ClockRate: 90000}
-		}
-		return &fakeProducer{
-			medias: []*core.Media{{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{vc}}},
-			clip:   c, stop: make(chan struct{}),
-		}, nil
+		return newFakeProducer(raw, codec...)
 	})
 	return func() []string {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]string(nil), urls...)
 	}
+}
+
+// newFakeProducer plays the demo clip at the URL's subtype, in the codec
+// given (H.264 by default).
+func newFakeProducer(raw string, codec ...string) (wyzeProducer, error) {
+	u, _ := url.Parse(raw)
+	c, err := loadClip(testDemoDir, "front-door", u.Query().Get("subtype"))
+	if err != nil {
+		return nil, err
+	}
+	vc := c.codec
+	if len(codec) > 0 {
+		vc = &core.Codec{Name: codec[0], ClockRate: 90000}
+	}
+	return &fakeProducer{
+		medias: []*core.Media{{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{vc}}},
+		clip:   c, stop: make(chan struct{}),
+	}, nil
 }
 
 // Done when: a wyze:// camera is accepted and plays into the same receiver
@@ -615,5 +638,193 @@ func TestRefusedCameraQualityChange(t *testing.T) {
 	}
 	if c := h.camera("bad"); c.State != "unsupported" || c.LastError.Code != "stream_error" || c.LastError.Message != errSchemeRefused.Error() {
 		t.Errorf("bad: %+v %+v", c, c.LastError)
+	}
+}
+
+// setSearcher swaps the LAN searcher for the rest of the test.
+func setSearcher(t *testing.T, f wyzeSearcher) {
+	old := searchWyze.Swap(&f)
+	t.Cleanup(func() { searchWyze.Store(old) })
+}
+
+// M6.9: a camera that does not answer at its reported IP is searched for
+// once; found, it plays on the LAN route and later dials go straight to the
+// found address. Neither address nor UID is logged.
+func TestWyzeLANSearch(t *testing.T) {
+	const stale, found = "192.0.2.7", "192.0.2.50:32761"
+	var mu sync.Mutex
+	var dials []string
+	searches := 0
+	setDialer(t, func(raw string) (wyzeProducer, error) {
+		mu.Lock()
+		dials = append(dials, raw)
+		mu.Unlock()
+		if u, _ := url.Parse(raw); u.Host == stale {
+			return nil, fmt.Errorf("wyze: connect failed: %w", errors.New("discovery timeout"))
+		}
+		return newFakeProducer(raw)
+	})
+	setSearcher(t, func(raw string) (wyzeProducer, string, error) {
+		mu.Lock()
+		searches++
+		mu.Unlock()
+		p, err := newFakeProducer(raw)
+		return p, found, err
+	})
+	stdout := captureStdout(t)
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL(stale), Path: "tutk", Quality: "hd"}}})
+	c := h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" })
+	if c.Route == nil || *c.Route != "lan" || *c.Width != 1280 || c.LastError != nil {
+		t.Errorf("live: %+v", c)
+	}
+
+	if res, body := h.post("/cameras/w/quality", "application/json", `{"quality":"sd"}`); res.StatusCode != 204 {
+		t.Fatalf("quality: %d %s", res.StatusCode, body)
+	}
+	h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" && c.Width != nil && *c.Width == 640 })
+
+	mu.Lock()
+	if searches != 1 || len(dials) != 2 {
+		t.Errorf("searches %d, dials %d", searches, len(dials))
+	}
+	if len(dials) == 2 {
+		if u, _ := url.Parse(dials[1]); u.Host != found || u.Query().Get("subtype") != "sd" {
+			t.Errorf("redial went to %q at %q", u.Host, u.Query().Get("subtype"))
+		}
+	}
+	mu.Unlock()
+	logs := h.stderr.String()
+	if !strings.Contains(logs, `"event":"lan_search","camera":"w"`) {
+		t.Errorf("no lan_search in logs:\n%s", logs)
+	}
+	_, raw := h.status()
+	for name, text := range map[string]string{"stderr": logs, "stdout": stdout(), "status": raw} {
+		for _, host := range []string{stale, "192.0.2.50"} {
+			if f := secretsIn(text, host); len(f) > 0 {
+				t.Errorf("%s contains %q:\n%s", name, f, text)
+			}
+		}
+	}
+}
+
+// A search that finds nothing reports timeout (so the engine's stale-IP
+// refresh still runs); a camera that answered at its IP (refused its keys,
+// or sent no video) is not searched for.
+func TestWyzeSearchFails(t *testing.T) {
+	var fail error = fmt.Errorf("wyze: connect failed: %w", errors.New("discovery timeout"))
+	var mu sync.Mutex
+	searches := 0
+	setDialer(t, func(string) (wyzeProducer, error) { mu.Lock(); defer mu.Unlock(); return nil, fail })
+	setSearcher(t, func(string) (wyzeProducer, string, error) {
+		mu.Lock()
+		searches++
+		mu.Unlock()
+		return nil, "", fmt.Errorf("wyze: search failed: %w", dtls.ErrSearchTimeout)
+	})
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.7")}}})
+	c := h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "offline" })
+	if c.LastError == nil || c.LastError.Code != codeTimeout {
+		t.Errorf("searched: %+v", c)
+	}
+
+	mu.Lock()
+	fail = fmt.Errorf("wyze: connect failed: %w", errors.New("dtls: client handshake failed: x"))
+	mu.Unlock()
+	if res, _ := h.post("/cameras/w/restart", "application/json", ""); res.StatusCode != 204 {
+		t.Fatalf("restart: %d", res.StatusCode)
+	}
+	c = h.waitFor("w", 3*time.Second, func(c CameraStatus) bool {
+		return c.State == "offline" && c.LastError != nil && c.LastError.Code == codeAuth
+	})
+
+	// A camera that answered at its IP but sent no video in the probe is a
+	// timeout too, but nothing to search for.
+	mu.Lock()
+	fail = fmt.Errorf("wyze: probe: %w", io.EOF)
+	mu.Unlock()
+	if res, _ := h.post("/cameras/w/restart", "application/json", ""); res.StatusCode != 204 {
+		t.Fatalf("restart: %d", res.StatusCode)
+	}
+	c = h.waitFor("w", 3*time.Second, func(c CameraStatus) bool {
+		return c.State == "offline" && c.LastError != nil && c.LastError.Code == codeTimeout
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if searches != 1 {
+		t.Errorf("searches: %d", searches)
+	}
+	if strings.Contains(h.stderr.String(), "lan_search") {
+		t.Errorf("logged a search that found nothing:\n%s", h.stderr)
+	}
+}
+
+// The real searcher sends go2rtc's IOTC discovery for the camera's UID to
+// the search target, with the auth key field empty, and reports timeout
+// when nothing answers. The target is a silent loopback socket standing in
+// for an interface's broadcast address.
+func TestWyzeSearchSends(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	searchAt(t, conn.LocalAddr().(*net.UDPAddr))
+	got := make(chan []byte, 256)
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, _, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			got <- tutk.ReverseTransCodeBlob(append([]byte(nil), buf[:n]...))
+		}
+	}()
+	w, err := parseWyzeSource(wyzeURL("192.0.2.7", "verbose", "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := captureStdout(t)
+	_, found, err := (*searchWyze.Load())(w.url("hd")) // as playWyze passes it: verbose dropped
+	if errorCode(classifyWyze(err)) != codeTimeout || found != "" {
+		t.Errorf("search: %q %v", found, err)
+	}
+	if out := stdout(); out != "" {
+		t.Errorf("printed: %q", out)
+	}
+	if len(got) < 10 {
+		t.Fatalf("%d requests", len(got))
+	}
+	for len(got) > 0 {
+		req := <-got
+		if len(req) != 88 || binary.LittleEndian.Uint16(req[8:]) != 0x0601 || req[16+48] != 1 {
+			t.Fatalf("not a stage 1 discovery: %d bytes", len(req))
+		}
+		body := req[16:]
+		if string(body[:len(testUID)]) != testUID {
+			t.Errorf("request does not name the UID")
+		}
+		for _, b := range body[58:72] {
+			if b != 0 {
+				t.Fatalf("auth key field not empty")
+			}
+		}
+	}
+}
+
+func TestFoundHost(t *testing.T) {
+	for in, want := range map[string]string{"192.168.1.20:32761": "192.168.1.20:32761", "[::ffff:10.0.0.5]:40000": "10.0.0.5:40000"} {
+		if got, ok := foundHost(in); !ok || got != want {
+			t.Errorf("%s: %q %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"", "192.168.1.20", "[::1]:32761", "192.168.1.20:0", "host:1"} {
+		if got, ok := foundHost(in); ok {
+			t.Errorf("%s accepted as %q", in, got)
+		}
 	}
 }

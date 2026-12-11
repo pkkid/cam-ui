@@ -8,11 +8,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/h264"
+	"github.com/AlexxIT/go2rtc/pkg/tutk/dtls"
 	"github.com/AlexxIT/go2rtc/pkg/wyze"
 	"github.com/pion/rtp"
 )
@@ -20,6 +22,9 @@ import (
 // The Wyze source, "wyze://<ip>[:port]?uid=..&enr=..&mac=..&model=..&dtls=true",
 // is the URL shape go2rtc v1.10.0's pkg/wyze takes, built by the Wyze
 // backend. It plays over go2rtc's LAN TUTK producer only: no relay, no KVS.
+// When the camera does not answer at that IP, streamd searches the LAN for
+// its UID once (the pkkid/go2rtc search patch in PATCHES.md) and plays the
+// camera it finds there, still on the LAN.
 // The URL carries the camera's keys, so no part of it is ever logged or
 // put in an error; failures become fixed messages with a code the engine
 // can act on (docs/architecture/stream-server.md#wyze-paths-per-camera).
@@ -157,22 +162,57 @@ type wyzeProducer interface {
 	Stop() error
 }
 
-// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
-var _ ptzSession = (*wyze.Client)(nil)
+// ioSession is a camera session that takes raw K-command frames: go2rtc's
+// wyze.Client (through the pkkid/go2rtc patch in PATCHES.md), or a test stub.
+type ioSession interface {
+	WriteIOCtrl(frame []byte) error
+}
 
-// ptzSessionOf is the session pan and tilt go over: go2rtc's client behind
-// its producer, or the producer itself when it takes frames (a test stub).
-func ptzSessionOf(prod wyzeProducer) ptzSession {
-	if s, ok := prod.(ptzSession); ok {
+// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
+var _ ioSession = (*wyze.Client)(nil)
+
+// sessionOf is the session pan, tilt and settings go over: go2rtc's client
+// behind its producer, or the producer itself when it takes frames (a test
+// stub).
+func sessionOf(prod wyzeProducer) ioSession {
+	if s, ok := prod.(ioSession); ok {
 		return s
 	}
 	if p, ok := prod.(*wyze.Producer); ok {
-		if s, ok := p.Transport.(ptzSession); ok {
+		if s, ok := p.Transport.(ioSession); ok {
 			return s
 		}
 	}
 	return nil
 }
+
+// sessionHolder is a Wyze camera's open session, shared by pan and tilt
+// (ptz.go) and settings (settings.go), while one is open. Its own lock, so
+// a request never waits on s.mu while a camera is sent a frame, and frames
+// from both go out one at a time.
+type sessionHolder struct {
+	mu      sync.Mutex
+	session ioSession
+}
+
+func (h *sessionHolder) set(s ioSession) {
+	h.mu.Lock()
+	h.session = s
+	h.mu.Unlock()
+}
+
+// send writes one frame to the open session, if any.
+func (h *sessionHolder) send(frame []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.session == nil {
+		return errNotConnected
+	}
+	return h.session.WriteIOCtrl(frame)
+}
+
+// errNotConnected answers 409 not_connected: no session is open.
+var errNotConnected = errors.New("camera is not connected")
 
 type wyzeDialer func(rawURL string) (wyzeProducer, error)
 
@@ -188,6 +228,56 @@ func init() {
 		return p, nil
 	})
 	dialWyze.Store(&d)
+}
+
+// wyzeSearcher dials a camera found by a LAN search for its UID, and
+// returns the address ("ip:port") it was found at. The URL's host is not
+// used.
+type wyzeSearcher func(rawURL string) (wyzeProducer, string, error)
+
+// searchWyze holds the searcher; atomic so a test can swap it.
+var searchWyze atomic.Pointer[wyzeSearcher]
+
+// searchTargets lists where a search is sent: the directed broadcast
+// address of each up IPv4 interface. Tests point it at loopback, so no
+// test ever broadcasts on a real interface.
+var searchTargets atomic.Pointer[func() ([]dtls.SearchTarget, error)]
+
+func init() {
+	t := dtls.SearchTargets
+	searchTargets.Store(&t)
+	s := wyzeSearcher(func(rawURL string) (wyzeProducer, string, error) {
+		targets, err := (*searchTargets.Load())()
+		if err != nil || len(targets) == 0 {
+			return nil, "", errWyzeTimeout
+		}
+		p, err := wyze.NewSearchProducer(rawURL, targets)
+		if err != nil {
+			return nil, "", err
+		}
+		found, ok := foundHost(p.RemoteAddr)
+		if !ok {
+			_ = p.Stop()
+			return nil, "", errWyzeFailed
+		}
+		return p, found, nil
+	})
+	searchWyze.Store(&s)
+}
+
+// foundHost is a search's "ip:port" when it is an IPv4 address and a port,
+// as a wyze:// source holds them.
+func foundHost(addr string) (string, bool) {
+	h, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", false
+	}
+	ip := net.ParseIP(h).To4()
+	n, err := strconv.Atoi(p)
+	if ip == nil || err != nil || n < 1 || n > 65535 {
+		return "", false
+	}
+	return ip.String() + ":" + strconv.Itoa(n), true
 }
 
 // classifyWyze maps a go2rtc dial error to a coded one. It reads go2rtc's
@@ -210,7 +300,8 @@ func classifyWyze(err error) error {
 	case strings.Contains(s, "handshake failed"), strings.Contains(s, "av login"),
 		strings.Contains(s, "K10001"), strings.Contains(s, "K10002"), strings.Contains(s, "K10003"):
 		return errWyzeAuth
-	case strings.Contains(s, "discovery timeout"), strings.Contains(s, "wyze: probe"),
+	case errors.Is(err, dtls.ErrSearchTimeout),
+		strings.Contains(s, "discovery timeout"), strings.Contains(s, "wyze: probe"),
 		errors.As(err, &ne) && ne.Timeout():
 		return errWyzeTimeout
 	}
@@ -295,10 +386,11 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 	defer close(done)
 	report := s.reporter(cam, gen)
 	defer close(report)
-	dial := *dialWyze.Load()
+	dial, search := *dialWyze.Load(), *searchWyze.Load()
 	type dialed struct {
-		prod wyzeProducer
-		err  error
+		prod  wyzeProducer
+		found string // the address a LAN search found the camera at, if one did
+		err   error
 	}
 	ch := make(chan dialed) // unbuffered: the player or the dial owns the producer, never both
 	go func() {
@@ -317,8 +409,19 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		default:
 		}
 		p, err := dial(src)
+		found := ""
+		if err != nil && strings.Contains(err.Error(), "discovery timeout") {
+			// Nothing answered at the IP Wyze reported (a probe that got no
+			// video is not this): search the LAN for it once.
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			p, found, err = search(src)
+		}
 		select {
-		case ch <- dialed{p, err}:
+		case ch <- dialed{p, found, err}:
 			handed = true
 		case <-stop:
 			if p != nil {
@@ -351,7 +454,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		return
 	}
 	track.Input = cam.wyzeFeed(codec)
-	cam.ptz.set(ptzSessionOf(prod))
+	cam.session.set(sessionOf(prod))
 
 	width, height := spsSize(codec)
 	report <- func() {
@@ -361,7 +464,12 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		}
 		cam.feed.Unlock()
 		cam.status.setLive("h264", width, height, 0)
-		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only
+		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only, searched or not
+		if d.found != "" {
+			// Redials go to the found address until the source changes.
+			cam.wyze.host = d.found
+			s.log.Info("lan_search", Entry{Camera: cam.cfg.ID, Msg: "found the camera by a LAN search"})
+		}
 		s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
 	}
 
@@ -374,12 +482,12 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 	for {
 		select {
 		case <-stop:
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			<-ended
 			return
 		case <-ended:
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			s.wyzeFailed(cam, report, errWyzeStopped)
 			return
@@ -388,7 +496,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 			if time.Since(time.Unix(0, cam.lastVideo.Load())) < stall {
 				continue
 			}
-			cam.ptz.set(nil)
+			cam.session.set(nil)
 			_ = prod.Stop()
 			<-ended
 			s.wyzeFailed(cam, report, errWyzeStopped)

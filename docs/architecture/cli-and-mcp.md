@@ -75,6 +75,18 @@ in to (demo mode has only `demo`).
   the end of input cancels (exit 130). Success prints
   `Signed in to Wyze as <account>.`, or the `auth.login.*` envelope with
   `--format json`.
+- **Sign-in values from the environment.** Before asking for a field,
+  `login` uses `<BRAND>_<FIELD>` in upper snake case when it is set and not
+  empty: for Wyze `WYZE_EMAIL`, `WYZE_PASSWORD`, `WYZE_KEY_ID` and
+  `WYZE_API_KEY`. It asks for any that are missing, prints
+  `Using WYZE_EMAIL from the environment.` (the name, never the value) and
+  always asks for the second-factor code on the terminal. It still needs a
+  terminal, a failed sign-in is still not retried, and the password is
+  still never stored: it is read from the environment for that one sign-in.
+  Under the fake Wyze (`CAM_UI_FAKE_ORIGIN` set) the variables are ignored.
+  Set them only for that one command, loaded from your own secrets file,
+  outside the repo. Only `cam-ui login` and `pnpm wyze:capture` read them:
+  never the window, the engine, `run`, CLI scripts, MCP or tests.
 - **logout** asks `Sign out of Wyze? Its tokens and camera keys are
   forgotten on this computer. [y/N]`; anything but yes leaves it signed in
   (exit 3). `--confirm` skips the question; without a terminal and without

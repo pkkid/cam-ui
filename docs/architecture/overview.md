@@ -179,5 +179,9 @@ written fresh here. See [stream-server.md](stream-server.md#licensing).
 - No setup or onboarding of new cameras (the Wyze app does that).
 - No Cam Plus or Cam Unlimited features beyond reading what the API returns
   for the account (events). No upsells.
-- No cloud of our own, no telemetry, no remote access. Cam UI talks only to
-  the brands' own services and the cameras.
+- No cloud of our own, no telemetry, no remote access service of our own.
+  Cam UI talks only to the brands' own services and the cameras. Paths
+  through the brand's own servers are in scope: Wyze's WebRTC (KVS)
+  signaling with the STUN and TURN servers it hands out, and its TUTK
+  relay. Tunnels (`ngrok`, `pinggy`), port forwarding and any server we
+  run are not.

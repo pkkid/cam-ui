@@ -31,7 +31,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
-| M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | planned |
+| M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
 | M7 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
@@ -915,94 +915,111 @@ then M6.9), `streamd/wyze.go` and `streamd/ptz.go` (M6.4, then M6.9),
 (`logOnFirstUse`, `keepQuality`, demo streams, `noStreams`, the fake
 stream server).
 
-### M6.1 Path capture ☐
+### M6.1 Path capture ✅ (#164)
 - after: M5.R
 - docs: wyze-api/captures.md, wyze-api/endpoints.md (Hosts, Streaming), open-questions.md (1, 2, 11), architecture/security.md, m0-proof-of-concept.md
 - files: scripts/wyze-capture.mjs, scripts/wyze-capture.test.ts, docs/wyze-api/captures.md, docs/open-questions.md, docs/m0-proof-of-concept.md
 - scope: A read-only `--paths` mode in the capture. (a) KVS signaling: once per camera model, ask Wyze for the WebRTC stream info as public clients describe it (`get-streams`, written fresh; wyzeapy is GPL-3.0, read for behaviour only): first M5's signed app-core form; only if Wyze refuses it, the web app's public constants (decided at M5.R); the mars host only if neither answers. Keep only key names, value types, small enums, the URL scheme and host suffix (`wss`, `*.kinesisvideo.<region>.amazonaws.com`), the count and schemes of ICE servers (`stun`, `turn`, `turns`), expiry fields and the online and power properties; never a URL, credential, client id, channel ARN or IP. No websocket is opened and no SDP is sent. (b) P2P fields per model from the list and `get_device_Info`: `p2p_type`, `dtls`, `main_device_dtls`, whether `public_ip` is present, `conn_state`, firmware. (c) Carried from M5: product model names out of file names and progress lines (index the models). Part C of `m0-proof-of-concept.md` gives the maintainer's steps.
 - done when: tests run `--paths` against a stub server inside the test with planted signaling URLs, AWS query credentials, TURN usernames and passwords, client ids, MACs, IPs and names: none reaches the output; file names hold no model name; the script still refuses without a TTY or under CI. The lead then asks the maintainer for the run.
 
-### M6.2 Path contract, scope wording and core types ☐
+### M6.2 Path contract, scope wording and core types ✅ (#161)
 - after: M5.R
 - docs: AGENTS.md (Scope), architecture/overview.md, architecture/security.md, architecture/stream-server.md (Wyze paths, Fallback), architecture/data-model.md, architecture/backends.md, architecture/brands.md, architecture/commands.md (stream)
 - files: AGENTS.md, docs/architecture/overview.md, docs/architecture/security.md, docs/architecture/stream-server.md, docs/architecture/data-model.md, docs/architecture/backends.md, docs/architecture/brands.md, docs/architecture/commands.md, docs/ux/pages/settings.md, src/core/model.ts, src/core/backend.ts, src/core/streams/protocol.ts, src/core/streams/client.test.ts, src/core/demo/fixtures.ts, src/renderer/src/features/settings/AboutSection.tsx, src/renderer/src/features/settings/AgentsSection.tsx
 - scope: Small and first, so wave 2 fans out. "No cloud of our own, no telemetry, no remote access" becomes "no remote access service of our own" in AGENTS.md and overview.md, naming the paths through Wyze's own servers as in scope. security.md: the camera-side peer may use the ICE servers (STUN, TURN) the brand hands out for that camera, on the camera leg only; the renderer leg stays loopback only; signaling URLs, client ids and ICE credentials are secrets handled exactly as camera keys. stream-server.md: the `kvs:` source (brand-neutral; signaling URL wss only, client id, ICE servers, expiry; stdin only), lazy connect (dials on the first viewer, closes some seconds after the last), a new `lastError` code `expired`, the refresh loop (the engine sends a fresh source; a changed source redials), the fallback rule restated precisely (which codes count, what resets the count, Retry after #146, lasts until restart), and the route values. Types: `StreamStatus.route` gains `direct`; `Backend.streamSource?(camera, path)` (an optional on-demand fresh source for one camera and path, documented in backends.md); the protocol parser takes the new route and code. brands.md keeps `ngrok`, `pinggy` and `webtorrent` refused and says why `kvs:` differs (the brand's own service). Demo fixtures match the restated rule. The "M6" mentions meaning installers and updates (About, Agents, settings.md) become M7.
 - done when: protocol tests accept the new route and code and reject unknown ones; `pnpm check` passes with the optional method unimplemented; a grep finds no unreworded "no remote access"; security.md names the camera leg and the new secrets; no "M6" left meaning installers or updates.
 
-### M6.3 TUTK remote path spike ☐
+### M6.3 TUTK remote path spike ✅ (#163)
 - after: M5.R
 - docs: architecture/stream-server.md (Wyze paths), m0-proof-of-concept.md; go2rtc v1.10.0 `pkg/tutk/session0.go` (`connectRemote`), `pkg/tutk/dtls/conn_dtls.go` (`discovery`)
 - files: docs/architecture/tutk-paths.md, docs/README.md
 - scope: A written spike; no product code and no real camera. Compare (a) LAN search by broadcasting the UID on the local subnet (fixes stale IPs on the same subnet, not VLANs), (b) server-assisted P2P through the TUTK master servers as go2rtc's classic `pkg/tutk` does for Xiaomi on port 10001, ported to the DTLS stack Wyze uses, and (c) true relay through TUTK relay servers (no MIT or Unlicense description found while planning). For each: what go2rtc has, what public non-AGPL sources describe, the protocol work and fork patch it needs, what only a real camera can prove, and one maintainer runbook step that would prove it without an agent touching a camera. End with a recommendation and its size.
 - done when: the doc is merged with a recommendation; the maintainer's choice is written into M6.9 (its scope, or "moved to M7").
 
-### M6.4 Settings over the camera session: plumbing ☐
+### M6.4 Settings over the camera session: plumbing ✅ (#166)
 - after: M6.2
 - docs: architecture/stream-server.md (Pan and tilt), architecture/commands.md (camera), architecture/backends.md, reviews/M5.md (question 2)
 - files: streamd/settings.go, streamd/settings_test.go, streamd/api.go, streamd/ptz.go, streamd/wyze.go, streamd/demo.go, streamd/demo_test.go, src/core/streams/client.ts, src/core/streams/client.test.ts, src/core/streams.ts, src/core/demo/streams.ts, src/main/streamd.ts, src/main/streamd.test.ts, src/core/commands/camera.ts, src/core/commands/camera.test.ts, src/core/model.ts (small: `logo`), src/core/backend.ts (small: the session route in `CAPABILITY_METHODS`), test/fake-streamd/server.ts, src/cli/format.ts, docs/architecture/stream-server.md (a Settings section), docs/architecture/commands.md (small)
 - scope: streamd gains `POST /cameras/{id}/settings` (`{"name":"night_vision|status_light|flip|logo","value":...}`), answered only for a source whose query lists the setting (`settings=night_vision,flip`), so streamd never decides by brand: 204 sent, 409 `not_connected`, 501 not offered, 502 a failed write; nothing logged. The open-session holder M4.6 built for PTZ becomes shared by pan and settings. The frame builder is a per-setting table, empty for Wyze here (M6.8 fills it). A demo source keeps the values as it keeps its virtual pan position. `StreamServer.setting?()` through every wrapper. `camera.night_vision.set`, `.status_light.set` and `.flip.set` go to `ctx.streams.setting` when the backend marks that capability's route as the session; `camera.logo.set` (write, needs `logo`) joins the catalogue.
 - done when: Go tests cover each body shape, 400 for a bad one, 501 for a setting the source does not list, 409 while not connected, the demo value surviving a restart, and nothing in the logs; tests through `engine.execute` on demo cover each setting on the session route plus `camera.logo.set` (`bad_params`, `not_supported`, `camera_offline`); the wrappers and the fake stream server pass it on (test); the CLI format is tested.
 
-### M6.5 Wyze WebRTC sources ☐
+### M6.5 Wyze WebRTC sources ✅ (#175)
 - after: M6.1 (and the maintainer's capture commit), M6.2
 - docs: wyze-api/endpoints.md (Hosts, Streaming), wyze-api/captures.md, architecture/wyze-client.md, architecture/security.md, architecture/brands.md
 - files: src/core/brands/wyze/kvs.ts, src/core/brands/wyze/kvs.test.ts, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, src/core/brands/wyze/models.ts, src/core/brands/wyze/models.test.ts, src/core/brands/wyze/backend.ts, src/core/brands/wyze/signing.ts, src/core/brands/wyze/signing.test.ts, test/fixtures/wyze/ (the capture commit), test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, test/fake-wyze/shapes.test.ts, test/fake-wyze/README.md, docs/wyze-api/endpoints.md, docs/architecture/wyze-client.md
 - scope: The Wyze backend's `streamSource(camera, "webrtc")` asks Wyze for the camera's stream info with the host and signature the capture proved, and maps the answer to a `kvs:` source: a query, inside the limiter, single-flight per camera, never kept past its expiry, never logged. Offline or off in the answer is `camera_offline`; a refusal is `brand_error`. `models.ts` offers `["tutk", "webrtc"]` for TUTK models the capture shows answering, and prefers `webrtc` only for models the capture or a named public report shows on KVS; Gwell models stay `null` without evidence. `sourceUrl` adds `settings=` from the controls whose route is the session (from `properties.ts`), as it adds `ptz=true` today. The fake answers the captured shape, pointing at a loopback signaling URL.
 - done when: tests against the fake cover success, offline, off, a refusal, an expired answer asked again, the shared budget, and the shapes test; a scan finds no URL, client id or ICE credential in any result, log or error; endpoints.md marks the endpoint checked with the capture date and settles the mars host row.
 
-### M6.6 KVS WebRTC source in streamd ☐
+### M6.6 KVS WebRTC source in streamd ✅ (#169)
 - after: M6.2
 - docs: architecture/stream-server.md (Sources, the `kvs:` source), architecture/security.md, streamd/PATCHES.md; go2rtc v1.10.0 `internal/webrtc/kinesis.go` (MIT)
 - files: streamd/kvs.go, streamd/kvs_test.go, streamd/webrtc.go, streamd/sources.go, streamd/sources_test.go, streamd/status.go, streamd/status_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, THIRD_PARTY_NOTICES.md
 - scope: `kvs:` on the allowlist, checked on arrival (wss only, an AWS Kinesis host suffix, a client id, ICE servers parsed, an expiry; anything else leaves the camera `unsupported`); a loopback `ws://` URL only under the host's dev flag. Lazy connect on the first viewer, close after the last; a recvonly offer (H.264, audio), trickle ICE, only the source's ICE servers; `route` from the selected candidate pair; frames into the same receiver and WebRTC path as `wyze:`. Codes: `timeout`, `auth` (signaling refused), `expired`, `unsupported` (no H.264), `stream_error`. No URL, candidate or ICE credential is ever logged (candidates carry public IPs). Built on go2rtc's Kinesis client exported in the `pkkid/go2rtc` fork (`pkg/webrtc/kinesis`), offered upstream, listed in PATCHES.md; take master's unknown-track fix in `pkg/webrtc/conn.go` into the fork only if renegotiation needs it.
 - done when: Go tests with an in-test signaling websocket and a pion peer as the camera sending a demo clip see `live`, the route, viewers, lazy start and stop, `expired`, a refused signaling mapped to `auth`, a non-wss or foreign-host URL refused (and loopback refused without the dev flag), and no secret in the logs; `go test ./...` passes; PATCHES.md and THIRD_PARTY_NOTICES.md are current.
 
-### M6.7 Fallback and signaling refresh in the engine ☐
+### M6.7 Fallback and signaling refresh in the engine ✅ (#167)
 - after: M6.2
 - docs: architecture/stream-server.md (Fallback, Stale IPs, process contract), reviews/M5.md (carried: streamd confirms lists by ids only)
 - files: src/core/session.ts, src/core/session.test.ts, src/core/streams/process.ts, src/core/streams/process.test.ts, src/core/streams/protocol.ts (small), src/core/commands/stream.ts, src/core/commands/stream.test.ts, src/core/demo/backend.ts (small), streamd/stdin.go, streamd/logging.go, streamd/main_test.go, docs/architecture/stream-server.md (small)
 - scope: Per camera, count consecutive TUTK failures in the run (`timeout`, `auth`, DTLS); `live` resets it. At five, a camera that offers `webrtc` and is not pinned gets `backend.streamSource(camera, "webrtc")`, and the list is resent with that source and `reason: "fallback"` until the app restarts; the DHCP hint and auth re-import still run first. A `kvs:` camera reporting `expired`, or asked to connect with an old source, gets one fresh source (single-flight, inside the Wyze budget). `stream.restart` (Retry, #146) on a fallen-back camera refreshes the signaling and stays on WebRTC. Carried from M5: the `cameras` stdin message gets a sequence number that streamd echoes in its log line, so the engine knows the new sources are applied, not only the ids.
 - done when: tests with a stub stream server and backend show four failures do not move the camera, the fifth does, a `live` between failures resets the count, a pinned camera never moves, a camera without `webrtc` keeps the DHCP hint, `expired` gets exactly one fresh source, the budget holds, and `stream.status` reports `reason: "fallback"`; the echoed sequence is tested in Go and in the client.
 
-### M6.8 Wyze settings over the session ☐
+### M6.8 Wyze settings over the session ✅ (#177)
 - after: M6.4, M6.5
 - docs: wyze-api/endpoints.md (property ids), open-questions.md (5), reviews/M5.md (question 2)
 - files: streamd/wyzesettings.go, streamd/wyzesettings_test.go, src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, docs/wyze-api/endpoints.md, docs/open-questions.md
 - scope: Fill M6.4's frame table for night vision, status light, flip and the logo, per model, only where a public non-AGPL source shows the K-command and its payload, cited beside it. While planning none was found: go2rtc has no settings K-commands; kroo/wyzecam (MIT) has only reads (K10620 night mode, K10640 spotlight); wyze-sdk has none; wyzeapy (GPL-3.0) and docker-wyze-bridge (AGPL) are read-only references. Read back state through K10020 or K10620 where an MIT description makes the reply parseable; otherwise the setting reads `null`. `properties.ts` marks those controls' route as the session, so the capability is granted only from a map entry. If no source is found by the time wave 3 starts, the story closes with the search recorded in endpoints.md and the controls hidden (decided at M5.R).
 - done when: Go tests show the exact frame bytes per mapped setting against a stub session; core tests grant only mapped controls; endpoints.md lists each id with its source, or the search; MANUAL lines cover each mapped write.
 
-### M6.9 TUTK remote path ☐
+### M6.9 TUTK remote path: LAN search ✅ (#174)
 - after: M6.3, M6.4, M6.5, M6.6
-- blocked: the maintainer's choice after M6.3 (build option a, b or c, or move to M7)
+- decided: option a of tutk-paths.md, LAN search by UID broadcast (maintainer, after M6.3 #163). Option b moves to M7, only if the capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer; c is not planned.
 - docs: architecture/tutk-paths.md, architecture/stream-server.md
-- files: streamd/wyze.go, streamd/wyze_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, src/core/brands/wyze/sources.ts, src/core/brands/wyze/sources.test.ts, docs/architecture/stream-server.md (small)
-- scope: As decided after M6.3, with any protocol change carried as a fork patch listed in PATCHES.md and offered upstream. Status reports `route: "relay"` or `direct` as the path really runs.
-- done when: Go tests against a stub master or relay server inside the test; no address, UID or key in the logs; a MANUAL line covers a camera on another VLAN.
+- files: streamd/wyze.go, streamd/wyze_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, docs/architecture/stream-server.md (small)
+- scope: A fork patch in `pkkid/go2rtc` (listed in PATCHES.md, not yet offered upstream) adds a search mode to go2rtc's DTLS dial: IOTC framing only, the stage 1 discovery with the auth key field empty sent to the directed broadcast address of each up IPv4 interface on port 32761; answers from inside those subnets are candidates that only the DTLS handshake authenticates. `streamd/wyze.go` searches once after unicast discovery times out; a found camera plays with `route: "lan"` and keeps its found address until the source changes. No address or UID is logged.
+- done when: Go tests with a stub camera on loopback and an injectable broadcast target (never a real interface) cover a found camera, a failed handshake skipped for the next candidate, answers from outside the subnet or naming another UID ignored, and the empty auth key field; streamd tests cover a search after a timeout, redials to the found address, a failed search reporting `timeout`, no search after `auth`, and no address, UID or key in the logs; MANUAL lines cover a camera whose Wyze-reported IP is stale on the same subnet playing after a search, the camera answering with the auth key field empty, and the handshake after a search.
 
-### M6.10 Paths in the window ☐
+### M6.10 Paths in the window ✅ (#165)
 - after: M6.2, M6.4
 - docs: ux/pages/camera.md (Details, control bar), ux/pages/wall.md (badge), mockups/02-camera.html, design/design-system.md
 - files: src/renderer/src/features/camera/DetailsSection.tsx, src/renderer/src/features/camera/ControlBar.tsx, src/renderer/src/features/camera/ControlsSection.tsx, src/renderer/src/features/camera/controls.test.ts, src/renderer/src/features/camera/camera.test.ts, src/renderer/src/features/wall/cameraState.ts, src/renderer/src/features/wall/cameraState.test.ts, src/renderer/src/features/settings/CamerasSection.tsx, src/renderer/src/features/settings/logic.ts, src/renderer/src/components/ui/status.tsx, test/ui-shots/shots.ts, docs/ux/pages/camera.md, docs/ux/pages/wall.md
 - scope: People's names for each path and route ("LAN", "Wyze cloud", "Relay", "Direct"), the badge ("HD · Cloud"), and Details showing path, route and reason ("Switched to Wyze cloud after 5 failed LAN tries; LAN again after a restart"). The offline state from #146 gains **Try Wyze cloud** (a `stream.path.set` pin, a write) where the camera offers it. The Settings path choice lists the offered paths, with a note that the cloud path goes through the internet. A Logo switch joins Controls when the camera has `logo`.
 - done when: component tests on demo cover each label, the fallback reason, Try Wyze cloud and its hidden case, the path choice, and the Logo switch and its hidden case; `ui:shot` of Details, a tile badge and the offline state, light and dark.
 
-### M6.11 M5 carry-overs ☐
+### M6.11 M5 carry-overs ✅ (#162)
 - after: M5.R
 - docs: reviews/M5.md (Carried from M5), testing.md, architecture/security.md (audit)
 - files: scripts/cam-ui-dev.mjs, scripts/e2e-smoke.mjs, scripts/cam-ui-dev.test.ts, src/core/audit.ts, src/core/audit.test.ts
 - scope: Dev scripts refuse any `--fake` flow without `CAM_UI_FAKE_ORIGIN` (M5's near miss). The audit's redaction also matches by value shape (source URLs, `kvs:` and `wyze://` sources, AWS signed queries, TURN credentials), not only by field name, since M6 adds new secret shapes.
 - done when: tests show a `--fake` run without the origin exits before any request, and planted secret-shaped values in any field are redacted in the audit.
 
-### M6.12 Paths end to end on the fake ☐
+### M6.12 Paths end to end on the fake ✅ (#178)
 - after: M6.5, M6.6, M6.7, M6.10, M6.11
 - docs: testing.md (main and streamd together)
 - files: streamd/cmd/fake-kvs/main.go, streamd/cmd/fake-kvs/main_test.go, test/e2e/paths-fake.test.ts, test/fake-wyze/server.ts, test/fake-wyze/fixtures.ts, src/main/streamd.ts, scripts/e2e-smoke.mjs, scripts/cam-ui-dev.mjs, docs/testing.md
 - scope: A fake KVS peer, a Go helper never shipped (`pnpm streamd` builds only the main package): a KVS-shaped signaling websocket on 127.0.0.1 and a pion peer playing a demo clip. The fake Wyze points `get-streams` at it and marks one TUTK camera unreachable; `fakeSource` leaves `kvs:` sources alone; the host passes streamd's dev flag only with `CAM_UI_FAKE_ORIGIN` set. The e2e signs in, sees a WebRTC-path camera play (decoded frames), watches the unreachable camera fall back after five tries with the reason shown, and checks a pinned camera stays put.
 - done when: `pnpm test:e2e` passes locally on Linux headless with the new test, and fails when signaling, the fallback count or the reason breaks (shown by breaking each on purpose).
 
-### M6.R Review ☐
+### M6.R Review ✅
 - owner: maintainer
 - after: M6.1, M6.2, M6.3, M6.4, M6.5, M6.6, M6.7, M6.8, M6.9, M6.10, M6.11, M6.12
+
+Carried from M6 (to M7 unless a later plan says otherwise):
+- Unverified on real cameras: the `get-streams` answer for an offline camera; how long the TURN credentials last; whether firmware answers a LAN search with the auth key field empty (see the Manual checks in reviews/M6.md).
+- Preflight for M7 (decided at M6.R): the manual checks in reviews/M3.md to M6.md have run before M7 starts.
+- Floodlight lamp: a public note says `P1056` does not switch the HL_CFL2 lamp from the cloud; the mapping stays, marked unverified in endpoints.md, until an HL_CFL2 owner captures it (decided at M6.R).
+- Night vision, status light, flip and the logo stay hidden on Wyze: no public non-AGPL source for their camera commands (#177). Recheck if one appears; a mapped entry also needs the Wyze backend's `sessionSettings`.
+- TUTK master servers (option b in tutk-paths.md): only if a capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer. CC51 framing is not searched.
+- The go2rtc fork branches `cam-ui/ptz`, `cam-ui/kvs` and `cam-ui/lan-search` stay a fork, not offered upstream (decided at M6.R); recheck when moving off go2rtc v1.10.0.
+- WebRTC path: audio is received and dropped; a viewer's keyframe request is not passed to the camera.
+- The main process's IPC guard checks field names only; a check by value shape, as the audit does since #162, would be extra safety (#179).
+- The Try Wyze cloud click handler is copied in `TileState.tsx` and `ControlBar.tsx`; share one.
+- The demo's `all_live` scenario resets path and reason after a fallback but not the route.
+- `test/fake-wyze/README.md` does not document the fake's `unreachable` and `signalingOrigin` options (#178). The paths e2e can miscount by one if an unrequested redial fails at the same moment as the deciding failure (#178).
+- `cam-ui login` does not trim values from the environment (a secrets file with Windows line endings would fail sign-in).
+- Windows CI timing flakes seen once each: `src/core/streams/client.test.ts` "resends the camera list when cameras change" and a 5 s demo test in `src/main/streamd.test.ts`; fix if they recur.
+- Wyze reads shared in flight (#180) are not cleared on sign-out, like the settings cache; `get_object_list` is not shared yet, which would give the Camera view e2e more budget headroom.
+- If a TUTK remote route is ever built, "LAN, relay" in Details may need new words.
 
 ## M7: Polish and release
 

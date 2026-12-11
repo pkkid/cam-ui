@@ -25,7 +25,7 @@ import { createWyzeControls } from "./controls";
 import { BRAND } from "./errors";
 import { listEvents, wyzeEvent, wyzeEventMedia } from "./events";
 import type { RateLimiter } from "./limiter";
-import { listSources } from "./sources";
+import { createWyzeStreamSource, listSources } from "./sources";
 import { wyzeThumbnail } from "./thumbnails";
 
 export const WYZE_LABEL = "Wyze";
@@ -174,6 +174,7 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
   const ctx = createWyzeContext(deps);
   const auth = createWyzeAuth(ctx);
   const controls = createWyzeControls(ctx);
+  const streamSource = createWyzeStreamSource(ctx);
 
   return {
     brand: BRAND,
@@ -191,6 +192,8 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     cameras: async () => controls.withSettings(await listCameras(ctx)),
     // wyze:// URLs for supported cameras, from the stored connection details.
     sources: (opts) => listSources(ctx, opts?.fresh),
+    // One fresh source per camera and path: get-streams mapped to kvs: for WebRTC (kvs.ts), single-flight per camera.
+    streamSource,
     // camera.snapshot's fallback: the latest cloud thumbnail from the list (thumbnails.ts).
     thumbnail: (id) => wyzeThumbnail(ctx, id),
     // set_property and run_action as the property map says; writes are never retried.

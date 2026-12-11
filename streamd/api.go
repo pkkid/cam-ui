@@ -17,12 +17,18 @@ import (
 // changes.
 type camera struct {
 	cfg     CameraConfig
-	clip    string      // demo clip name; "" unless a demo source
-	wyze    *wyzeSource // nil unless a Wyze source
-	canPTZ  bool        // the source says "ptz=true" (ptz.go)
-	ptz     ptzState    // the Wyze session pan and tilt go over
-	status  CameraStatus
-	viewers map[*webrtc.Conn]struct{}
+	clip    string        // demo clip name; "" unless a demo source
+	wyze    *wyzeSource   // nil unless a Wyze source
+	kvs     *kvsCam       // nil unless a kvs source (kvs.go)
+	canPTZ  bool          // the source says "ptz=true" (ptz.go)
+	session sessionHolder // the Wyze session pan, tilt and settings go over (wyze.go)
+	// offers is the settings the source lists ("settings=night_vision,flip",
+	// settings.go); demoSettings keeps a demo camera's values, as its
+	// virtual pan position, across restarts and quality switches.
+	offers       map[string]bool
+	demoSettings map[string]any
+	status       CameraStatus
+	viewers      map[*webrtc.Conn]struct{}
 
 	recv *core.Receiver
 	// feed serializes frames into recv with viewers attaching to and
@@ -88,6 +94,10 @@ func (s *Server) SetCameras(list []CameraConfig) {
 			}
 			continue
 		}
+		if old := s.cameras[c.ID]; old != nil && s.swapKVS(old, c) { // viewers stay attached
+			next[c.ID] = old
+			continue
+		}
 		cam := &camera{cfg: c, status: CameraStatus{ID: c.ID, State: "connecting"}, viewers: map[*webrtc.Conn]struct{}{}}
 		if c.Path != "" {
 			cam.status.Path = ptr(c.Path)
@@ -127,13 +137,18 @@ func (s *Server) accept(cam *camera) error {
 			return err
 		}
 		cam.canPTZ = sourcePTZ(cam.cfg.Source)
+		cam.offers = sourceSettings(cam.cfg.Source)
 		return nil
+	}
+	if scheme == "kvs" {
+		return cam.acceptKVS()
 	}
 	name, err := demoClipName(cam.cfg.Source)
 	if err != nil {
 		return err
 	}
 	cam.clip = name
+	cam.offers, cam.demoSettings = sourceSettings(cam.cfg.Source), map[string]any{}
 	if cam.canPTZ = sourcePTZ(cam.cfg.Source); cam.canPTZ {
 		cam.status.PTZ = &PTZPosition{}
 	}
@@ -147,6 +162,10 @@ func (s *Server) restart(cam *camera) {
 	cam.status.State, cam.status.Since = "connecting", nil
 	if cam.wyze != nil {
 		s.startWyze(cam)
+		return
+	}
+	if cam.kvs != nil {
+		s.startKVS(cam)
 		return
 	}
 	c, err := loadClip(s.demoDir, cam.clip, cam.cfg.Quality)
@@ -226,7 +245,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *camera {
 		writeError(w, http.StatusNotFound, "not_found", "unknown camera")
 		return nil
 	}
-	if cam.clip == "" && cam.wyze == nil {
+	if cam.clip == "" && cam.wyze == nil && cam.kvs == nil {
 		writeError(w, http.StatusNotImplemented, "not_supported", "camera source is not supported")
 		return nil
 	}
@@ -272,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /cameras/{id}/ptz", s.handlePTZ)
+	mux.HandleFunc("POST /cameras/{id}/settings", s.handleSetting)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})

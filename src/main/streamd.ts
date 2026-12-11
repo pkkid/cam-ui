@@ -27,7 +27,11 @@
  * stops the server when the last account signs out; the next sign-in
  * starts a new one. Under
  * `pnpm dev:fake` (`fakeSources`) each fake Wyze source is rewritten to a
- * `demo:` clip and the server gets `--clips`; never in a packaged app.
+ * `demo:` clip and the server gets `--clips`, except `kvs:` sources (the fake
+ * KVS peer plays those) and a source to a loopback address (the fake's
+ * unreachable camera); the server also gets `--dev-loopback-signaling`, so
+ * it takes the fake's loopback signaling URL. Never in a packaged app: main
+ * sets `fakeSources` only with `CAM_UI_FAKE_ORIGIN`, unpackaged.
  *
  * No Electron imports, so tests drive it with plain objects.
  */
@@ -78,26 +82,50 @@ export function findStreamd(inputs: BinaryInputs, exists: (file: string) => bool
 export const MISSING_STREAMD = "stream server not found; demo shows simulated stream status (run pnpm streamd to build it)";
 export const MISSING_STREAMD_LIVE = "stream server not found; cameras show no video (run pnpm streamd to build it)";
 
+/** streamd's dev flag: loopback `ws://` signaling and loopback candidates (stream-server.md, kvs source as built). */
+export const DEV_LOOPBACK_SIGNALING = "--dev-loopback-signaling";
+
+/** True for a source URL whose host is a loopback IP literal (the fake's unreachable camera). */
+function loopbackSource(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `pnpm dev:fake` only: the fake Wyze's sources play the demo clips, in turn.
  * A source marked `ptz=true` keeps the mark, so the fake's Pan camera pans
- * the stream server's demo position.
+ * the stream server's demo position, and a `settings=` list is kept, so
+ * the settings it offers keep their demo values there. A `kvs:` source
+ * (the fake KVS peer, streamd/cmd/fake-kvs) and a source to a loopback
+ * address (the fake's unreachable camera, which answers discovery and
+ * nothing after) go to the server as they are.
  */
 export function fakeSource(source: StreamSource, index: number): string {
+  if (source.url.startsWith("kvs:") || loopbackSource(source.url)) return source.url;
   const clips = Object.values(DEMO_CLIPS);
-  return `demo:${clips[index % clips.length]}${hasPtz(source.url) ? "?ptz=true" : ""}`;
+  const q = source.url.indexOf("?");
+  const params = new URLSearchParams(q >= 0 ? source.url.slice(q + 1) : "");
+  const keep = new URLSearchParams();
+  // src/core/brands/wyze/sources.ts adds ptz=true for `ptz` cameras.
+  if (params.getAll("ptz").includes("true")) keep.set("ptz", "true");
+  const settings = params.getAll("settings");
+  if (settings.length === 1 && settings[0]) keep.set("settings", settings[0]);
+  const query = keep.toString().replaceAll("%2C", ",");
+  return `demo:${clips[index % clips.length]}${query ? `?${query}` : ""}`;
 }
-
-/** Whether a source URL carries `ptz=true` (src/core/brands/wyze/sources.ts adds it for `ptz` cameras). */
-const hasPtz = (url: string): boolean => {
-  const q = url.indexOf("?");
-  return q >= 0 && new URLSearchParams(url.slice(q + 1)).getAll("ptz").includes("true");
-};
 
 export type LiveStreamsHostOptions = {
   /** The engine's settings: saved paths and qualities. */
   settings?: () => Promise<AppSettings>;
-  /** `pnpm dev:fake` and tests only: play every source as a demo clip (`fakeSource`). */
+  /**
+   * `pnpm dev:fake` and tests only: play the fake's sources as demo clips
+   * (`fakeSource`), and start the server with `--dev-loopback-signaling`.
+   * Main sets it only with `CAM_UI_FAKE_ORIGIN`.
+   */
   fakeSources?: boolean;
 };
 
@@ -142,6 +170,7 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
     restart: (camera) => (once(), inner.restart(camera)),
     setQuality: (camera, quality) => (once(), inner.setQuality(camera, quality)),
     ...(inner.ptz ? { ptz: (camera, action) => (once(), (inner.ptz as NonNullable<StreamServer["ptz"]>)(camera, action)) } : {}),
+    ...(inner.setting ? { setting: (camera, setting) => (once(), (inner.setting as NonNullable<StreamServer["setting"]>)(camera, setting)) } : {}),
   };
 }
 
@@ -183,6 +212,7 @@ export function keepQuality(server: RealStreamServer & { stop?(): Promise<void> 
     restart: (camera) => server.restart(camera),
     ...(server.revive ? { revive: () => (server.revive as () => Promise<void>)() } : {}),
     ...(server.ptz ? { ptz: (camera, action) => (server.ptz as NonNullable<StreamServer["ptz"]>)(camera, action) } : {}),
+    ...(server.setting ? { setting: (camera, setting) => (server.setting as NonNullable<StreamServer["setting"]>)(camera, setting) } : {}),
     ...(server.stop ? { stop: () => (server.stop as () => Promise<void>)() } : {}),
     setCameras: (cameras) => {
       built = cameras;
@@ -214,7 +244,8 @@ export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
         return { ...none, resync: async () => {}, afterExecute: () => {}, idle: async () => {} };
       }
       const clips = live.fakeSources && opts.clips ? ["--clips", opts.clips] : [];
-      const client = createStreamClient({ ...opts.client, args: [...(opts.client?.args ?? []), ...clips], command: opts.command });
+      const dev = live.fakeSources ? [DEV_LOOPBACK_SIGNALING] : [];
+      const client = createStreamClient({ ...opts.client, args: [...(opts.client?.args ?? []), ...clips, ...dev], command: opts.command });
       clients.push(client);
       return createLiveStreams({
         backends,

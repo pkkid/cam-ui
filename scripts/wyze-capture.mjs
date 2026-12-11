@@ -5,8 +5,10 @@
  *   pnpm wyze:capture
  *
  * Run by the maintainer only, on a terminal. Never by tests, CI or agents.
- * It asks for email, password, Key ID and API Key (and a second-factor code
- * when Wyze asks), signs in once, then calls only `get_object_list`;
+ * It takes email, password, Key ID and API Key from WYZE_EMAIL,
+ * WYZE_PASSWORD, WYZE_KEY_ID and WYZE_API_KEY when set (loaded from your own
+ * secrets file for this one command), asks for any missing (and always for a
+ * second-factor code when Wyze asks), signs in once, then calls only `get_object_list`;
  * `get_device_Info`, `get_iotc_info` and `get_event_list` (last 24 hours, a
  * few events) for one camera of each model; and `get_device_Info` for every
  * other camera, keeping only its `property_list`. Every response is reduced
@@ -17,6 +19,17 @@
  * check refuses to write anything if anything other than a type or an
  * allowed enum would be written (see checkShape and checkProperties). Shapes
  * go to test/fixtures/wyze/ for the maintainer to review and commit.
+ *
+ *   pnpm wyze:capture --paths
+ *
+ * The stream path capture (M6.1): after the same sign-in and the device
+ * list, for one camera of each model, `get_device_Info` (its P2P fields) and
+ * `get-streams` (the WebRTC stream info), in the Android signed form and,
+ * only if Wyze refuses it, the web app's form. It keeps only key names,
+ * types, small enums, the URL scheme and Kinesis host suffix, ICE server
+ * schemes and counts, expiry and the online and power properties, in
+ * test/fixtures/wyze/paths/ with models indexed (`model1`) in file names.
+ * No websocket is opened and no SDP is sent.
  *
  *   pnpm wyze:capture --diff <a> <b>
  *
@@ -437,7 +450,11 @@ export async function httpPost(url, body, headers = {}) {
   });
   const text = await res.text();
   try {
-    return JSON.parse(text);
+    const parsed = JSON.parse(text);
+    // A failed status rides along unseen: not enumerable, so never redacted or written.
+    if (!res.ok && parsed && typeof parsed === "object") Object.defineProperty(parsed, "_http_status", { value: res.status, enumerable: false });
+    else if (!res.ok) return { _not_json: true, _http_status: res.status };
+    return parsed;
   } catch {
     return { _not_json: true, _http_status: res.status };
   }
@@ -445,28 +462,43 @@ export async function httpPost(url, body, headers = {}) {
 
 const isCamera = (d) => /cam|doorbell|flood/i.test(`${d.product_type ?? ""}`);
 
-/**
- * The capture itself. `ask(question, { hidden })` reads a line, `post(url,
- * body, headers)` sends one request, `log` prints progress (never values),
- * `wait(ms)` spaces requests. Returns the files to write, already checked.
- */
-export async function capture({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const email = (await ask("Wyze email: ")).trim();
-  const password = await ask("Wyze password: ", { hidden: true });
-  const keyId = (await ask("Key ID: ", { hidden: true })).trim();
-  const apiKey = (await ask("API Key: ", { hidden: true })).trim();
-  const phoneId = randomUUID();
-  const secrets = [email, password, hashPassword(password), keyId, apiKey, phoneId];
-  const blocked = new Set();
-  const files = [];
-  const record = (name, endpoint, response) => {
-    leaves(response, blocked);
-    files.push({ name, endpoint, raw: response });
+/** One run's state: the raw responses to write, the values that must never be written, and the values no key may hold. */
+function newRun() {
+  const run = { files: [], secrets: [], blocked: new Set(), phoneId: randomUUID() };
+  run.record = (name, endpoint, response) => {
+    leaves(response, run.blocked);
+    run.files.push({ name, endpoint, raw: response });
   };
+  return run;
+}
 
-  // Sign in once, as go2rtc v1.10.0 does. Never retried; a second call
-  // happens only to send the code Wyze asked for. The second-factor calls
-  // follow wyze-sdk: the app key header, and the code goes to /user/login.
+/** The environment variables the sign-in reads before asking (docs/m0-proof-of-concept.md, Part C). */
+export const ENV_NAMES = ["WYZE_EMAIL", "WYZE_PASSWORD", "WYZE_KEY_ID", "WYZE_API_KEY"];
+
+/**
+ * Takes each sign-in value from `env` (WYZE_EMAIL, WYZE_PASSWORD,
+ * WYZE_KEY_ID, WYZE_API_KEY) when set, else asks; the second-factor code is
+ * always asked. Progress names the variable, never its value. Then signs in once, as go2rtc v1.10.0 does. Never
+ * retried; a second call happens only to send the code Wyze asked for. The
+ * second-factor calls follow wyze-sdk: the app key header, and the code goes
+ * to /user/login. Returns the access token, or null (the shapes are recorded).
+ */
+async function signIn({ ask, post, log, wait, env }, run) {
+  const { secrets, record } = run;
+  const value = async (name, question, hidden) => {
+    const given = typeof env?.[name] === "string" ? env[name] : "";
+    if (given !== "") {
+      log(`Using ${name} from the environment.`);
+      return given;
+    }
+    return ask(question, hidden ? { hidden: true } : undefined);
+  };
+  const email = (await value("WYZE_EMAIL", "Wyze email: ", false)).trim();
+  const password = await value("WYZE_PASSWORD", "Wyze password: ", true);
+  const keyId = (await value("WYZE_KEY_ID", "Key ID: ", true)).trim();
+  const apiKey = (await value("WYZE_API_KEY", "API Key: ", true)).trim();
+  secrets.push(email, password, hashPassword(password), keyId, apiKey, run.phoneId);
+
   const authHeaders = { keyid: keyId, apikey: apiKey };
   const mfaHeaders = { "x-api-key": AUTH_APP_KEY };
   const loginBody = { email, password: hashPassword(password) };
@@ -490,7 +522,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
       verify = { mfa_type: "PrimaryPhone", verification_id: sms?.session_id };
     } else {
       log("No second-factor kind this script knows. The login shape is saved; stopping.");
-      return finish(files, secrets, [...blocked]);
+      return null;
     }
     const code = (await ask("Code: ", { hidden: true })).trim();
     secrets.push(code);
@@ -502,11 +534,26 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const accessToken = login?.access_token;
   if (!accessToken) {
     log("Sign-in did not return a token. The response shape is saved; stopping (no retry).");
-    return finish(files, secrets, [...blocked]);
+    return null;
   }
   secrets.push(accessToken);
   if (login.refresh_token) secrets.push(login.refresh_token);
   if (login.user_id) secrets.push(String(login.user_id));
+  return accessToken;
+}
+
+/**
+ * The capture itself. `ask(question, { hidden })` reads a line, `post(url,
+ * body, headers)` sends one request, `log` prints progress (never values),
+ * `wait(ms)` spaces requests, `env` holds the WYZE_* sign-in values (only
+ * main passes process.env). Returns the files to write, already checked.
+ */
+export async function capture({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), env = {} }) {
+  const run = newRun();
+  const { files, secrets, blocked, record } = run;
+  const accessToken = await signIn({ ask, post, log, wait, env }, run);
+  if (!accessToken) return finish(files, secrets, [...blocked]);
+  const phoneId = run.phoneId;
 
   log("Listing devices...");
   await wait(GAP_MS);
@@ -558,7 +605,7 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
       );
       record(`get_event_list_v2.${tag}.json`, "POST /app/v2/device/get_event_list", v2);
     }
-    log(`  ${tag}: done`);
+    log(`  model ${picked.indexOf(d) + 1}: done`);
   }
 
   // Every other camera's properties, so two runs can be diffed per camera.
@@ -573,6 +620,352 @@ export async function capture({ ask, post, log = () => {}, wait = (ms) => new Pr
   const properties = propertySnapshot(cameras.filter((d) => infos.has(d)).map((d) => ({ model: d.product_model, mac: String(d.mac), info: infos.get(d) })), [...blocked]);
 
   return finish(files, secrets, [...blocked], properties);
+}
+
+// ---------------------------------------------------------------------------
+// --paths: which stream paths each camera model offers
+
+/** The paths capture writes here, so the default capture's fixtures and their shapes test are untouched. */
+export const PATHS_DIR = join(OUT_DIR, "paths");
+/** The web app's public host for `get-streams`, as wyzeapy calls it. */
+const WEB_API_HOST = "https://app.wyzecam.com";
+const GET_STREAMS = "/app/v4/camera/get-streams";
+/**
+ * Public constants of Wyze's web app (my.wyze.com) for signed requests, as
+ * wyzeapy describes them (GPL-3.0, read for behaviour only; written fresh).
+ * Not secrets of the account. Sent only if Wyze refuses the Android form.
+ */
+const WEB_APP_ID = "strv_e7f78e9e7738dc50";
+const WEB_APP_INFO = "wyze_web_2.3.1";
+const WEB_SIGNING_SECRET = "gbJojEBViLklgwyyDikx5ztSvKBXI5oU";
+
+/** The two request forms, tried in this order (decided at M5.R). */
+export const STREAM_FORMS = ["android", "web"];
+
+/** JSON with every object's keys sorted, as the app's client signs it (signing.ts `sortedJson`). */
+function sortedJson(value) {
+  const sort = (v) =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v;
+  return JSON.stringify(sort(value));
+}
+
+/**
+ * One `get-streams` request for one camera, in either form. The body asks for
+ * the WebRTC stream info with trickle ICE, as wyzeapy describes it. Both forms
+ * sign the exact body text with HMAC-MD5 keyed by MD5(access token + secret);
+ * they differ in host, app id, app info and secret.
+ */
+export function streamsRequest(form, device, accessToken, phoneId, nonce) {
+  const body = sortedJson({
+    device_list: [{ device_id: device.mac, device_model: device.product_model, provider: "webrtc", parameters: { use_trickle: true } }],
+    nonce: String(nonce),
+  });
+  const md5 = (t) => createHash("md5").update(t).digest("hex");
+  if (form === "android") return { url: `${APP_CORE_HOST}${GET_STREAMS}`, body, headers: signedHeaders(body, accessToken, phoneId, nonce) };
+  const headers = {
+    appid: WEB_APP_ID,
+    appinfo: WEB_APP_INFO,
+    access_token: accessToken,
+    authorization: accessToken,
+    requestid: md5(md5(String(nonce))),
+    signature2: createHmac("md5", md5(`${accessToken}${WEB_SIGNING_SECRET}`)).update(body).digest("hex"),
+  };
+  return { url: `${WEB_API_HOST}${GET_STREAMS}`, body, headers };
+}
+
+/** True when Wyze accepted the request form: it answered the per-camera list (an offline camera included). */
+const streamsAnswered = (r) => Array.isArray(r?.data);
+/** No answer to judge the form by (not JSON, HTTP 429 or 5xx, or Wyze's rate limit code): stop, never try the other form. */
+const streamsNoAnswer = (r) => r?._not_json === true || r?._http_status === 429 || r?._http_status >= 500 || String(r?.code) === "1015";
+
+/** The two Wyze IoT properties get-streams reports (online, power). Kept as keys; values only when small numbers. Any other `::` key becomes `<key>`. */
+const isIotKey = (k) => k === "iot-device::iot-state" || k === "iot-device::iot-power";
+/** The AWS SigV4 and Kinesis query keys a signaling URL may carry; only these names are kept, never their values. */
+const AMZ_QUERY_KEYS = new Set(["X-Amz-Algorithm", "X-Amz-ChannelARN", "X-Amz-ClientId", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Security-Token", "X-Amz-Signature", "X-Amz-SignedHeaders"]);
+
+/** An AWS region in a host name: us-east-1, eu-west-2, us-gov-west-1. */
+const REGION = "[a-z]{2}(?:-gov)?-[a-z]+-\\d";
+const KVS_HOST = new RegExp(`(?:^|\\.)kinesisvideo\\.(${REGION})\\.amazonaws\\.com$`);
+const ICE_SCHEMES = ["stun", "stuns", "turn", "turns"];
+
+/**
+ * The paths capture's markers for strings that carry a URL: the scheme and,
+ * for a Kinesis host, only its suffix with the region. Never the host's
+ * endpoint prefix, path, query, user or port.
+ *   string:url:wss:kinesisvideo.us-east-1.amazonaws.com
+ *   string:url:https:other
+ *   string:ice:turn:udp     (an ICE server URL: scheme and transport only)
+ */
+export function pathsMarker(value) {
+  if (typeof value !== "string") return null;
+  const ice = /^(stuns?|turns?):/i.exec(value);
+  if (ice) {
+    const transport = /[?&]transport=(udp|tcp)\b/i.exec(value);
+    return `string:ice:${ice[1].toLowerCase()}${transport ? `:${transport[1].toLowerCase()}` : ""}`;
+  }
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return null;
+  try {
+    const u = new URL(value);
+    const scheme = ["wss", "ws", "https", "http"].includes(u.protocol.slice(0, -1)) ? u.protocol.slice(0, -1) : "other";
+    const m = KVS_HOST.exec(u.hostname);
+    return `string:url:${scheme}:${m ? `kinesisvideo.${m[1]}.amazonaws.com` : "other"}`;
+  } catch {
+    return "string:url";
+  }
+}
+
+const PATHS_MARKER = new RegExp(`^(string:url:(wss|ws|https|http|other):(kinesisvideo\\.${REGION}\\.amazonaws\\.com|other)|string:ice:(${ICE_SCHEMES.join("|")})(:(udp|tcp))?)$`);
+/** A number under an expiry key: seconds or milliseconds since 1970, or a plain count (a lifetime). */
+const EXPIRY_MARKERS = new Set(["integer:epoch_s", "integer:epoch_ms", "integer:seconds"]);
+const isExpiryKey = (k) => /expir|ttl/i.test(k);
+
+function expiryMarker(value) {
+  const n = typeof value === "string" && /^\d{1,13}$/.test(value) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return null;
+  if (n > 1e12) return "integer:epoch_ms";
+  if (n > 1e9) return "integer:epoch_s";
+  return "integer:seconds";
+}
+
+/**
+ * Redaction for `get-streams` answers: as `redact`, plus IoT property keys,
+ * their small values, URL and ICE markers, and expiry markers. Everything
+ * else (the signaling URL, client ids, credentials, ARNs, MACs) becomes its type.
+ */
+export function redactStreams(value, key = "", blocked = [], kept = new Map(), path = "$") {
+  if (Array.isArray(value)) {
+    const out = [];
+    const seen = new Set();
+    for (const item of value) {
+      const mine = new Map();
+      const shaped = redactStreams(item, key, blocked, mine, `${path}[${out.length}]`);
+      const sig = JSON.stringify(shaped);
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        out.push(shaped);
+        for (const [k, v] of mine) kept.set(k, v);
+      }
+    }
+    return out;
+  }
+  if (value !== null && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      const iot = isIotKey(k) && !blocked.some((b) => b.length >= 4 && k.toLowerCase().includes(b));
+      const name = iot ? k : safeKey(k, blocked);
+      const at = `${path}.${name}`;
+      if ((iot && isPropertyValue(v)) || keepEnum(k, v)) {
+        out[name] = v;
+        kept.set(at, v);
+      } else out[name] = redactStreams(v, k, blocked, kept, at);
+    }
+    return out;
+  }
+  return (isExpiryKey(key) && expiryMarker(value)) || pathsMarker(value) || typeOf(value);
+}
+
+/** The allowlist for a `get-streams` file: `checkShape` plus the paths markers and IoT keys. */
+export function checkStreamsShape(shape, kept, blocked, path = "$") {
+  const fail = () => {
+    throw new CaptureError("Refusing to write: a value Wyze returned would appear in the output.");
+  };
+  if (Array.isArray(shape)) shape.forEach((v, i) => checkStreamsShape(v, kept, blocked, `${path}[${i}]`));
+  else if (shape !== null && typeof shape === "object") {
+    for (const [k, v] of Object.entries(shape)) {
+      if (k !== "<key>" && safeKey(k, blocked) !== k && !(isIotKey(k) && !blocked.some((b) => b.length >= 4 && k.toLowerCase().includes(b)))) fail();
+      checkStreamsShape(v, kept, blocked, `${path}.${k}`);
+    }
+  } else if (TYPE_MARKERS.has(shape) || EXPIRY_MARKERS.has(shape) || (typeof shape === "string" && PATHS_MARKER.test(shape))) {
+    // A type or marker, never a value.
+  } else if (kept.get(path) !== shape || !(isAnyEnum(shape) || isPropertyValue(shape))) fail();
+}
+
+/** A firmware version cut to its first three parts (4.36.11), so a build number never looks like an IP. */
+export function firmwareMajor(value) {
+  const m = typeof value === "string" ? /^(\d{1,2}\.\d{1,3}\.\d{1,4})(\.\d{1,6})?$/.exec(value) : null;
+  return m ? m[1] : null;
+}
+
+/** A small Wyze flag or enum (p2p_type 4, dtls 1, conn_state 0), else null. */
+const smallFlag = (v) => (isPropertyValue(v) ? Number(v) : null);
+
+/**
+ * The P2P fields of one camera from its list entry and `get_device_Info`:
+ * `p2p_type`, `dtls`, `main_device_dtls`, `conn_state` as small numbers,
+ * whether `public_ip` is present (never its value), and the firmware cut to
+ * three parts.
+ */
+export function p2pFields(device, info) {
+  const params = device?.device_params ?? {};
+  const data = info?.data && typeof info.data === "object" && !Array.isArray(info.data) ? info.data : {};
+  const pick = (k) => smallFlag(params[k] ?? device?.[k] ?? data[k] ?? data.device_params?.[k]);
+  const publicIp = (o) => typeof o?.public_ip === "string" && o.public_ip !== "";
+  return {
+    p2p_type: pick("p2p_type"),
+    dtls: pick("dtls"),
+    main_device_dtls: pick("main_device_dtls"),
+    conn_state: smallFlag(device?.conn_state ?? data.conn_state),
+    public_ip: publicIp(params) || publicIp(device) || publicIp(data) || publicIp(data.device_params),
+    firmware: firmwareMajor(device?.firmware_ver ?? data.firmware_ver),
+  };
+}
+
+/** Walks a `get-streams` answer for what the summary keeps: ICE URLs by scheme, the signaling URL's form, expiry, online and power. */
+export function streamsFacts(answer, now = Date.now()) {
+  const facts = { iceServers: 0, iceSchemes: {}, signaling: [], amzQueryKeys: new Set(), urlExpiresSeconds: null, expiresInMinutes: null, online: null, power: null };
+  const walk = (v, key) => {
+    if (Array.isArray(v)) {
+      if (/ice/i.test(key)) facts.iceServers += v.filter((x) => x && typeof x === "object").length || v.length;
+      for (const x of v) walk(x, key);
+    } else if (v !== null && typeof v === "object") {
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "iot-device::iot-state") facts.online = smallFlag(x);
+        else if (k === "iot-device::iot-power") facts.power = smallFlag(x);
+        walk(x, k);
+      }
+    } else if (typeof v === "string") {
+      const marker = pathsMarker(v);
+      if (marker?.startsWith("string:ice:")) {
+        const scheme = marker.split(":")[2];
+        facts.iceSchemes[scheme] = (facts.iceSchemes[scheme] ?? 0) + 1;
+      } else if (marker?.startsWith("string:url:") && marker !== "string:url") {
+        facts.signaling.push(marker.slice("string:url:".length));
+        try {
+          for (const [q, val] of new URL(v).searchParams) {
+            if (AMZ_QUERY_KEYS.has(q)) facts.amzQueryKeys.add(q);
+            if (q === "X-Amz-Expires" && /^\d{1,5}$/.test(val)) facts.urlExpiresSeconds = Number(val);
+          }
+        } catch {
+          // Not a URL after all.
+        }
+      }
+    }
+    if (isExpiryKey(key) && facts.expiresInMinutes === null) {
+      const m = expiryMarker(v);
+      const n = Number(v);
+      const at = m === "integer:epoch_ms" ? n : m === "integer:epoch_s" ? n * 1000 : m === "integer:seconds" ? now + n * 1000 : null;
+      if (at !== null) facts.expiresInMinutes = Math.max(-1, Math.min(10_080, Math.round((at - now) / 60_000)));
+    }
+  };
+  walk(answer, "");
+  return {
+    ...facts,
+    signaling: [...new Set(facts.signaling)].sort(),
+    amzQueryKeys: [...facts.amzQueryKeys].sort(),
+  };
+}
+
+/** The allowlist for `summary.json`: every value is a model code, a small number, a boolean, a fixed word or a marker. */
+export function checkPathsSummary(file) {
+  const fail = () => {
+    throw new CaptureError("Refusing to write: the paths summary holds something other than models, flags and markers.");
+  };
+  const small = (v) => v === null || (Number.isInteger(v) && v >= -1 && v <= 1_000_000);
+  const flag = (v) => v === null || (Number.isInteger(v) && Math.abs(v) < 1000);
+  if (!file || typeof file !== "object" || typeof file.models !== "object" || Array.isArray(file.models)) fail();
+  for (const [label, m] of Object.entries(file.models)) {
+    if (!/^model\d{1,2}$/.test(label) || !m || typeof m !== "object") fail();
+    if (!(isModel(m.product_model) || m.product_model === "unknown")) fail();
+    if (!small(m.cameras) || !small(m.online)) fail();
+    const p = m.p2p ?? {};
+    for (const k of ["p2p_type", "dtls", "main_device_dtls", "conn_state"]) if (!flag(p[k])) fail();
+    if (typeof p.public_ip !== "boolean" || !(p.firmware === null || firmwareMajor(p.firmware) === p.firmware)) fail();
+    const s = m.streams ?? {};
+    if (!(s.form === null || STREAM_FORMS.includes(s.form))) fail();
+    if (!Array.isArray(s.tried) || !s.tried.every((t) => t && STREAM_FORMS.includes(t.form) && (t.code === null || isCode(t.code)) && typeof t.answered === "boolean")) fail();
+    if (!flag(s.online) || !flag(s.power) || !small(s.iceServers) || !small(s.urlExpiresSeconds) || !small(s.expiresInMinutes)) fail();
+    if (!s.iceSchemes || typeof s.iceSchemes !== "object" || !Object.entries(s.iceSchemes).every(([k, n]) => ICE_SCHEMES.includes(k) && small(n))) fail();
+    if (!Array.isArray(s.signaling) || !s.signaling.every((x) => PATHS_MARKER.test(`string:url:${x}`))) fail();
+    if (!Array.isArray(s.amzQueryKeys) || !s.amzQueryKeys.every((q) => AMZ_QUERY_KEYS.has(q))) fail();
+  }
+  return file;
+}
+
+/**
+ * The paths capture. Signs in once, lists devices, then for one camera of
+ * each model (an online one when there is one): `get_device_Info` and
+ * `get-streams`, first in the Android form, then in the web form only if
+ * Wyze refused the first. Nothing else: no websocket is opened, no SDP is
+ * sent, and nothing on any camera is changed. Models are indexed (`model1`)
+ * in file names and progress lines.
+ */
+export async function capturePaths({ ask, post, log = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)), env = {} }) {
+  const run = newRun();
+  const { secrets, blocked } = run;
+  const accessToken = await signIn({ ask, post, log, wait, env }, run);
+  if (!accessToken) return finish(run.files, secrets, [...blocked]);
+
+  log("Listing devices...");
+  await wait(GAP_MS);
+  const list = await post(`${API_HOST}/app/v2/home_page/get_object_list`, appBody("get_object_list", accessToken, run.phoneId));
+  leaves(list, blocked);
+  if (!Array.isArray(list?.data?.device_list)) throw new CaptureError("The device list did not answer a list; stopping.");
+  const devices = list.data.device_list;
+  const cameras = devices.filter((d) => isCamera(d) && typeof d.product_model === "string" && d.mac);
+  const byModel = new Map();
+  for (const d of cameras) {
+    const had = byModel.get(d.product_model);
+    if (!had || (smallFlag(had.conn_state) !== 1 && smallFlag(d.conn_state) === 1)) byModel.set(d.product_model, d);
+  }
+  const picked = [...byModel.values()].slice(0, MAX_MODELS);
+  log(`${cameras.length} cameras, ${byModel.size} camera models; capturing ${picked.length} models.`);
+
+  const files = [];
+  const models = {};
+  for (const [i, d] of picked.entries()) {
+    const label = `model${i + 1}`;
+    await wait(GAP_MS);
+    const info = await post(`${API_HOST}/app/v2/device/get_device_Info`, appBody("get_device_Info", accessToken, run.phoneId, { device_mac: d.mac, device_model: d.product_model }));
+    leaves(info, blocked);
+
+    const tried = [];
+    let answered = null;
+    let form = null;
+    for (const f of STREAM_FORMS) {
+      const nonce = Date.now();
+      const req = streamsRequest(f, d, accessToken, run.phoneId, nonce);
+      secrets.push(req.headers.signature2, req.headers.requestid);
+      await wait(GAP_MS);
+      const answer = await post(req.url, req.body, req.headers);
+      leaves(answer, blocked);
+      const ok = streamsAnswered(answer);
+      tried.push({ form: f, code: isCode(answer?.code) ? answer.code : null, answered: ok });
+      files.push({ name: `${label}.get-streams.${f}.json`, endpoint: `POST ${f === "android" ? "app-core" : "app"} ${GET_STREAMS} (${f} signed)`, raw: answer });
+      if (!ok && streamsNoAnswer(answer)) break;
+      if (ok) {
+        answered = answer;
+        form = f;
+        break;
+      }
+    }
+    const cams = cameras.filter((c) => c.product_model === d.product_model);
+    const facts = answered ? streamsFacts(answered) : streamsFacts(null);
+    models[label] = {
+      product_model: isModel(d.product_model) ? d.product_model : "unknown",
+      cameras: cams.length,
+      online: cams.filter((c) => smallFlag(c.conn_state) === 1).length,
+      p2p: p2pFields(d, info),
+      streams: { form, tried, ...facts },
+    };
+    log(`  ${label}: ${form ? `get-streams answered (${form} form)` : `get-streams did not answer a list (${tried.length} of ${STREAM_FORMS.length} forms tried)`}`);
+  }
+
+  const captured = new Date().toISOString().slice(0, 10);
+  const blockedList = [...blocked];
+  const out = files.map(({ name, endpoint, raw }) => {
+    const kept = new Map();
+    const response = redactStreams(raw, "", blockedList, kept);
+    checkStreamsShape(response, kept, blockedList);
+    const text = `${JSON.stringify({ endpoint, captured, response }, null, 2)}\n`;
+    assertNoSecrets(text, secrets);
+    return { name, text };
+  });
+  for (const m of Object.values(models)) if (blocked.has(m.product_model.toLowerCase())) m.product_model = "unknown";
+  const summary = checkPathsSummary({ endpoint: "get_object_list, get_device_Info and get-streams, one camera per model", captured, models });
+  const text = `${JSON.stringify(summary, null, 2)}\n`;
+  assertNoSecrets(text, secrets);
+  out.push({ name: "summary.json", text });
+  return out;
 }
 
 /**
@@ -662,6 +1055,26 @@ function diffMain(args) {
   }
 }
 
+/** `--paths`: the read-only stream path capture, written to test/fixtures/wyze/paths/. */
+async function pathsMain() {
+  process.stdout.write(
+    "Read-only Wyze stream path capture. Signs in once, then calls get_object_list, and for one camera\n" +
+      `of each model (up to ${MAX_MODELS}) get_device_Info and get-streams (the WebRTC stream info; the web\n` +
+      "form only if Wyze refuses the app form). No websocket is opened, no SDP is sent, nothing on any camera\n" +
+      `is changed. Redacted shapes and a summary go to ${PATHS_DIR}. The password is not stored.\n\n`,
+  );
+  try {
+    const files = await capturePaths({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`), env: process.env });
+    mkdirSync(PATHS_DIR, { recursive: true });
+    for (const f of files) writeFileSync(join(PATHS_DIR, f.name), f.text);
+    process.stdout.write(`\nWrote ${files.length} files to test/fixtures/wyze/paths/. Review with git diff before committing.\n`);
+  } catch (err) {
+    const message = err instanceof CaptureError ? err.message : "a request or response failed";
+    process.stderr.write(`wyze:capture --paths failed: ${message}. Nothing was written.\n`);
+    process.exitCode = 1;
+  }
+}
+
 async function main(argv = process.argv.slice(2)) {
   const at = argv.indexOf("--diff");
   if (at !== -1) return diffMain(argv.slice(at + 1));
@@ -671,6 +1084,7 @@ async function main(argv = process.argv.slice(2)) {
     process.exitCode = 2;
     return;
   }
+  if (argv.includes("--paths")) return pathsMain();
   process.stdout.write(
     "Read-only Wyze capture. Signs in once, then calls get_object_list; get_device_Info, get_iotc_info\n" +
       `and get_event_list for one camera of each model (up to ${MAX_MODELS}); and get_device_Info for every\n` +
@@ -678,7 +1092,7 @@ async function main(argv = process.argv.slice(2)) {
       `Redacted shapes go to ${OUT_DIR}. The password is not stored.\n\n`,
   );
   try {
-    const files = await capture({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`) });
+    const files = await capture({ ask: askTty, post: httpPost, log: (m) => process.stdout.write(`${m}\n`), env: process.env });
     mkdirSync(OUT_DIR, { recursive: true });
     const current = join(OUT_DIR, "properties.json");
     const before = join(OUT_DIR, "properties.before.json");

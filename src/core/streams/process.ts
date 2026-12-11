@@ -17,6 +17,11 @@
  * the ready line comes before `hello`. Its stderr and our own lifecycle
  * notes go to a 500-line log, every line scrubbed of every token and
  * source URL ever sent before it is kept.
+ *
+ * Each camera list carries a sequence number (`seq`) that streamd echoes in
+ * its `applied` log line once the list, sources included, is in `/status`;
+ * `setCameras` resolves on that echo, so a caller knows new sources are in
+ * use, not only the ids.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
@@ -24,7 +29,7 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 
 import { BackendError } from "../errors";
-import { encodeMessage, parseReadyLine, type StdinMessage, type StreamCamera } from "./protocol";
+import { encodeMessage, parseAppliedLine, parseReadyLine, type StdinMessage, type StreamCamera } from "./protocol";
 
 export const LOG_LINES = 500;
 /** Restarts allowed inside the window before giving up. */
@@ -32,6 +37,8 @@ export const MAX_RESTARTS = 3;
 export const RESTART_WINDOW_MS = 60_000;
 export const READY_TIMEOUT_MS = 10_000;
 export const STOP_TIMEOUT_MS = 3_000;
+/** How long `setCameras` waits for streamd's `applied` echo before it gives up waiting. */
+export const APPLIED_TIMEOUT_MS = 2_000;
 
 export type StreamdOptions = {
   /** The binary, e.g. `resources/bin/cam-ui-streamd`. */
@@ -74,6 +81,11 @@ export class StreamdProcess {
   private waiters: { resolve: (e: Endpoint) => void; reject: (e: unknown) => void }[] = [];
   /** `close()` was called: no `stop()` brings it back (only `start()`). */
   private closedForGood = false;
+  /** The current list's sequence number (the last `setCameras`), and the highest one streamd has echoed. */
+  private seq = 0;
+  private appliedSeq = 0;
+  /** `setCameras` callers waiting for their list's echo. */
+  private appliedWaiters: { seq: number; done: () => void }[] = [];
 
   constructor(opts: StreamdOptions) {
     this.opts = opts;
@@ -126,11 +138,33 @@ export class StreamdProcess {
     return this.ready();
   }
 
-  /** Stores the camera list and sends it if the server is up. A later start sends it too. */
-  setCameras(cameras: StreamCamera[]): void {
+  /**
+   * Stores the camera list and sends it if the server is up. A later start sends it too.
+   * Resolves once streamd echoes the list's `seq` (it is in `/status`, sources included), at once when no
+   * server is running, or after `APPLIED_TIMEOUT_MS` (an older streamd that never echoes). Never rejects.
+   */
+  setCameras(cameras: StreamCamera[], timeoutMs = APPLIED_TIMEOUT_MS): Promise<void> {
     this.cameras = cameras.map((c) => ({ ...c }));
+    this.seq++;
     for (const c of cameras) if (c.source) this.secrets.add(c.source);
-    if (this.state === "running") this.send({ type: "cameras", cameras: this.cameras });
+    if (this.state !== "running") return Promise.resolve();
+    const seq = this.seq;
+    const applied = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => finish(), timeoutMs);
+      const finish = () => {
+        clearTimeout(timer);
+        this.appliedWaiters = this.appliedWaiters.filter((w) => w.done !== finish);
+        resolve();
+      };
+      this.appliedWaiters.push({ seq, done: finish });
+    });
+    this.sendCameras();
+    return applied;
+  }
+
+  /** The highest list sequence number streamd has echoed (tests). */
+  get applied(): number {
+    return this.appliedSeq;
   }
 
   /** Stops the server and any restart, for good (the app or CLI is quitting). */
@@ -157,6 +191,7 @@ export class StreamdProcess {
     if (this.restartTimer) clearTimeout(this.restartTimer);
     this.restartTimer = null;
     this.flushWaiters(new BackendError("stream_error", "The stream server is stopped."));
+    for (const w of [...this.appliedWaiters]) w.done();
     const child = this.child;
     this.child = null;
     this.endpoint = null;
@@ -195,7 +230,7 @@ export class StreamdProcess {
         this.state = "running";
         this.endpoint = endpoint;
         // A setCameras() during the readiness probe only updated the cache: send the latest list.
-        this.send({ type: "cameras", cameras: this.cameras });
+        this.sendCameras();
         this.pending = null;
         this.flushWaiters(null, endpoint);
         return endpoint;
@@ -240,7 +275,7 @@ export class StreamdProcess {
         if (!ready) return fail("stream server printed something other than its ready line");
         gotReady = true;
         this.send({ type: "hello", token }, child);
-        this.send({ type: "cameras", cameras: this.cameras }, child);
+        this.sendCameras(child);
         // The ready line comes before hello, so wait until the server takes the token.
         void this.untilAuthorized(ready.port, token, () => settled).then(() => {
           if (settled) return;
@@ -311,6 +346,12 @@ export class StreamdProcess {
     }, delay);
   }
 
+  /** streamd echoed a list's `seq`: every caller waiting on that list or an older one is done. */
+  private onApplied(seq: number): void {
+    if (seq > this.appliedSeq) this.appliedSeq = seq;
+    for (const w of [...this.appliedWaiters]) if (w.seq <= seq) w.done();
+  }
+
   private flushWaiters(err: unknown, endpoint?: Endpoint): void {
     const waiters = this.waiters;
     this.waiters = [];
@@ -318,6 +359,10 @@ export class StreamdProcess {
       if (endpoint) w.resolve(endpoint);
       else w.reject(err);
     }
+  }
+
+  private sendCameras(child: ChildProcess | null = this.child): void {
+    this.send({ type: "cameras", cameras: this.cameras, seq: this.seq }, child);
   }
 
   private send(msg: StdinMessage, child: ChildProcess | null = this.child): void {
@@ -334,6 +379,8 @@ export class StreamdProcess {
 
   /** Scrubs a line of the token and every source URL, then keeps it. */
   private keep(line: string): void {
+    const seq = parseAppliedLine(line);
+    if (seq !== null) this.onApplied(seq);
     const safe = this.redact(line);
     this.log.push(safe);
     if (this.log.length > LOG_LINES) this.log.splice(0, this.log.length - LOG_LINES);

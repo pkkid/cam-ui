@@ -12,10 +12,14 @@
  * engine scrubs them, and puts them in each status lastError); `slow-hello`
  * (applies stdin 300ms late).
  *
+ * `POST /cameras/{id}/settings` answers as streamd does: 204 for a setting
+ * the camera's source lists (`settings=`), 501 for one it does not, 400 for
+ * a bad body; the settings it took are in `seen`.
+ *
  * Test-only endpoints, behind the token like the rest: `GET /__fake/seen`
  * (argv, whether any secret reached the environment, what arrived on stdin,
- * every request with whether it carried the token) and `POST /__fake/crash`
- * (exits 1).
+ * every request with whether it carried the token, the settings taken) and
+ * `POST /__fake/crash` (exits 1).
  *
  * Imported by tests (not run), it only exports the helpers at the bottom.
  */
@@ -43,6 +47,19 @@ function main(): void {
   let token: string | null = null;
   let cameras: Camera[] = [];
   let quality: Record<string, string> = {};
+  const settings: { camera: string; name: string; value: unknown }[] = [];
+  const SETTING_VALUES: Record<string, (v: unknown) => boolean> = {
+    night_vision: (v) => v === "auto" || v === "on" || v === "off",
+    status_light: (v) => typeof v === "boolean",
+    flip: (v) => typeof v === "boolean",
+    logo: (v) => typeof v === "boolean",
+  };
+  /** The settings a source lists: one `settings=` key, comma separated. */
+  const offered = (source: string): string[] => {
+    const q = source.indexOf("?");
+    const all = q >= 0 ? new URLSearchParams(source.slice(q + 1)).getAll("settings") : [];
+    return all.length === 1 ? (all[0] as string).split(",") : [];
+  };
   const requests: { method: string; path: string; authorized: boolean }[] = [];
   const started = new Date().toISOString();
 
@@ -52,7 +69,7 @@ function main(): void {
   // slow-hello applies stdin late, as a busy server might, to prove the engine waits for the token.
   const apply = (fn: () => void) => (mode === "slow-hello" ? setTimeout(fn, 300) : fn());
   createInterface({ input: process.stdin }).on("line", (line) => apply(() => {
-    let msg: { type?: string; token?: string; cameras?: Camera[] };
+    let msg: { type?: string; token?: string; cameras?: Camera[]; seq?: number };
     try {
       msg = JSON.parse(line);
     } catch {
@@ -67,6 +84,8 @@ function main(): void {
     } else if (msg.type === "cameras" && Array.isArray(msg.cameras)) {
       cameras = msg.cameras;
       log("cameras", { count: cameras.length });
+      // As streamd: echo the list's seq once it is in /status, so setCameras resolves on it.
+      if (typeof msg.seq === "number") log("applied", { seq: msg.seq });
       if (mode === "leaky") for (const c of cameras) log("cameras", { camera: c.id, msg: `source ${c.source}` });
     } else if (msg.type === "quit") {
       process.exit(0);
@@ -111,7 +130,7 @@ function main(): void {
     if (!authorized) return send(res, 401, { error: { code: "unauthorized", message: "unauthorized" } });
 
     if (req.method === "GET" && url.pathname === "/__fake/seen") {
-      return send(res, 200, { argv, secretInEnv: secretInEnv(), hello: token !== null, cameras: cameras.map((c) => c.id), requests });
+      return send(res, 200, { argv, secretInEnv: secretInEnv(), hello: token !== null, cameras: cameras.map((c) => c.id), requests, settings });
     }
     if (req.method === "POST" && url.pathname === "/__fake/crash") {
       send(res, 204);
@@ -157,6 +176,19 @@ function main(): void {
         return send(res, 204);
       }
       if (action === "ptz") return send(res, 501, { error: { code: "not_supported", message: "not supported" } });
+      if (action === "settings") {
+        let parsed: { name?: unknown; value?: unknown } = {};
+        try {
+          parsed = JSON.parse(body) as typeof parsed;
+        } catch {}
+        const name = typeof parsed.name === "string" ? parsed.name : "";
+        const check = SETTING_VALUES[name];
+        if (!check || !check(parsed.value) || Object.keys(parsed).length !== 2) return send(res, 400, { error: { code: "bad_request", message: "bad setting" } });
+        const source = cameras.find((c) => c.id === id)?.source ?? "";
+        if (!offered(source).includes(name)) return send(res, 501, { error: { code: "not_supported", message: "not offered" } });
+        settings.push({ camera: id, name, value: parsed.value });
+        return send(res, 204);
+      }
     }
     send(res, 404, { error: { code: "not_found", message: "not found" } });
   });
@@ -190,7 +222,7 @@ export const FAKE_CAMERAS = [
   { id: "cam-2", source: "wyze://192.0.2.11?uid=FAKEUID0002&enr=s3cr3t-enr-two&mac=AABBCCDDEE02&model=WYZE_CAKP2JFUS", path: "tutk", quality: "sd" as const },
 ];
 
-export type Seen = { argv: string[]; secretInEnv: boolean; hello: boolean; cameras: string[]; requests: { method: string; path: string; authorized: boolean }[] };
+export type Seen = { argv: string[]; secretInEnv: boolean; hello: boolean; cameras: string[]; requests: { method: string; path: string; authorized: boolean }[]; settings: { camera: string; name: string; value: unknown }[] };
 
 /** What the fake has seen: argv, stdin and every request. */
 export async function seen(ep: Endpoint): Promise<Seen> {

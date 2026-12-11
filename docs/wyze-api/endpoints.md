@@ -40,6 +40,13 @@ shapes.
   `P18` to `P21`, `P30`, `P1001` to `P1081`, `P1301` to `P1312`, `P1622`,
   `P1623`, `P1901`, `P3000`. `P6`, `P7`, `P13` and `P50` (older tables)
   were not among them, so nothing uses them.
+- **`get-streams`** (path capture, 2026-12-10, `test/fixtures/wyze/paths/`).
+  `POST /app/v4/camera/get-streams` on app-core, signed with M5's Android
+  scheme, answered `code` "1" for `HL_CAM4` (3 cameras, firmware 4.52.x)
+  and `WYZE_CAKP2JFUS` (5 cameras, firmware 4.36.x). The web form was never
+  needed, and the mars host was not called. Both models showed `p2p_type`
+  3, `dtls` 1, `main_device_dtls` 0, `conn_state` 1 and a `public_ip`.
+  Details under [Streaming](#streaming).
 - **`get_event_list`** (second capture, 2026-12-06). The signed app-core
   call answered the envelope with `code` "1": `data.event_list` and
   `data.next_page`. The fields and the codes Cam UI maps are under
@@ -52,7 +59,7 @@ shapes.
 | `https://auth-prod.api.wyze.com` | Sign-in, token refresh |
 | `https://api.wyzecam.com/app` | Device list, properties, actions, P2P info |
 | `https://app-core.cloud.wyze.com/app` | Newer endpoints (events), signed requests (`signature2` header, see architecture/wyze-client.md). **Checked 2026-12-06** with `get_event_list` |
-| `https://wyze-mars-service.wyzecam.com` | WebRTC (KVS) signaling credentials, used for WebRTC-path cameras |
+| `https://wyze-mars-service.wyzecam.com` | **Not needed** (path capture, 2026-12-10): `get-streams` on app-core answered for every captured model, so Cam UI never calls this host. Public clients used it for KVS credentials before `get-streams` |
 
 ## Sign-in
 
@@ -91,7 +98,7 @@ power), restart only for wyze-sdk's camera models, hardware controls
 | Online | `P5` | 1 online | read only, not used | wyze-sdk, wyzeapy; captured |
 | Motion detection | `P1047` and `P1001` | 1 on, 0 off | `set_property` both, `P1047` first; read `P1047` | wyzeapy (wyze-sdk names `P1047`); captured |
 | Siren | `P1049` | 1 on, 2 off | read only; set with `run_action` `siren_on` / `siren_off` | wyzeapy; captured on both models (value 2) |
-| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2) |
+| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2). Unverified on an `HL_CFL2`: a public note says it does not switch that lamp (see Camera session settings) |
 | Spotlight | `P1063` | 2 on, 1 off | `set_property`, `HL_CAM4` only | **Captured 2026-12-06** on `HL_CAM4`: the maintainer toggled spotlight only, and only `P1063` moved (#138) |
 | Outdoor cam motion | `P1029` | 1 on, 0 off | not used (`set_property_list`) | wyzeapy |
 
@@ -100,10 +107,42 @@ light and flip on every model, and spotlight on every model but `HL_CAM4`.
 On `HL_CAM4` night vision, status light, flip (rotate 180) and the Wyze
 logo are **not in `property_list`** (capture of 2026-12-06: the maintainer
 changed all four between two runs and no id moved but the spotlight's
-`P1063`), so they need the P2P session, not `set_property`. The capture
+`P1063`), so they need the P2P session, not `set_property` (see
+[Camera session settings](#camera-session-settings)). The capture
 showed no control changes on `WYZE_CAKP2JFUS`. Older tables (and this
 doc before M4) gave `P1` as the status light and `P3` as night vision; both public clients read
 them as notifications and power, and the capture's values fit that.
+
+### Camera session settings
+
+Night vision, status light, flip and the logo would go over the camera
+session as K-commands (`via: "session"` in `properties.ts`, streamd's
+`wyzeSettingFrames` in `streamd/settings.go`). An entry joins only where a
+public, non-AGPL source shows the K-command and its payload, cited beside
+it. **None does (M6.8, searched 2026-12-09)**, so the table is empty, no
+model is granted these controls, and they stay hidden on Wyze cameras.
+`streamd/wyzesettings_test.go` and `properties.test.ts` hold that. No
+source describes the reply of `K10020` or `K10620` well enough to read
+state back, so a mapped setting would read `null`.
+
+| Source | Licence | What it has |
+| --- | --- | --- |
+| go2rtc `pkg/wyze`, v1.10.0 and master | MIT | Session K-commands only: `K10000` to `K10003`, `K10010`, `K10052`, `K10056`. No settings |
+| IDisposable/go2rtc (fork) | MIT | As go2rtc, plus pan and tilt work. No settings |
+| kroo/wyzecam | MIT | Reads only: `K10020` camera info (reply is JSON, keys not described: "not terribly well understood"), `K10620` night check and `K10640` spotlight status (no reply format). No writes |
+| wyze-sdk | Unlicense | Cloud API only. No K-commands |
+| jdeath/WYZE-HL_CFL2-LightToggle | MIT (its own code; `pkg/` is go2rtc's) | Only the `HL_CFL2` integrated floodlight lamp over the session. None of the four settings. It also says `P1056` does not switch that lamp from the cloud (see below) |
+| apocaliss92/wyze-bridge-js and scrypted-wyze-native | "Apache" in `package.json` only; no licence file, GitHub detects none | Get and set for all four settings, but its command table matches docker-wyze-bridge's command for command (unrelated ones included) with no credit; it credits only go2rtc, for the session code. Treated as derived from AGPL code: **not acceptable** |
+| docker-wyze-bridge | AGPL-3.0 | Read for behaviour only, to check the row above. Never a citation |
+| itskiwi/Wyze-Tunnel | AGPL-3.0 | Not read. Never a citation |
+| wyzeapy | GPL-3.0 | Cloud API. Never a sole citation |
+| TUTK / ThroughTek public material | n/a | IOTC and AV transport only; Wyze's command ids are Wyze's own and not in it |
+| Wyze support pages | n/a | The app's toggles only, no protocol |
+| GitHub code search for the command ids | n/a | Only the rows above |
+
+The `HL_CFL2` note above disagrees with the Floodlight row of
+[Property ids](#property-ids). Decided at M6.R: the mapping stays, marked
+unverified, until an `HL_CFL2` owner's capture settles it.
 
 ## Events
 
@@ -134,4 +173,33 @@ client:
 | Path | What |
 | --- | --- |
 | TUTK / IOTC | P2P to the camera's `p2p_id`, LAN first then relay, DTLS with `enr`, then K-commands (`K10000` challenge, `K10002` auth, `K10010` start video and audio, `K10056` resolution and bitrate) |
-| WebRTC | KVS signaling with credentials from the mars service, then standard WebRTC |
+| WebRTC | KVS signaling with the pre-signed URL and ICE servers from `get-streams` (below), then standard WebRTC. streamd's `kvs:` source dials it (architecture/stream-server.md#kvs-source) |
+
+The Wyze client asks for the WebRTC stream info; the stream server never
+calls Wyze:
+
+| Endpoint | Effect | Notes |
+| --- | --- | --- |
+| `POST /app/v4/camera/get-streams` (app-core host) | query | **Checked 2026-12-10** (`HL_CAM4`, `WYZE_CAKP2JFUS`): signed as Cam UI signs app-core requests (Android form: `signature2`, `requestid`, sorted body with a `nonce`); Wyze answered `code` "1". Body: `device_list` of one `{ device_id: <MAC>, device_model, provider: "webrtc", parameters: { use_trickle: true } }`. `data[]` per device: `device_id`, `provider`, `property` (`iot-device::iot-state` online, `iot-device::iot-power` on; 1 and 1 seen), and `params`: `signaling_url` (`wss://` to `kinesisvideo.us-west-2.amazonaws.com`, pre-signed: `X-Amz-Algorithm`, `X-Amz-ChannelARN`, `X-Amz-ClientId`, `X-Amz-Credential`, `X-Amz-Date`, `X-Amz-Expires` 1800, `X-Amz-Security-Token`, `X-Amz-Signature`, `X-Amz-SignedHeaders`), `auth_token` (not used), and `ice_servers[]` of `{ url, username, credential }` (2 `turn:`, 3 `stun:` with empty username and credential). No expiry field in the body. Asked per camera only when it plays on WebRTC, as a query in the shared budget, never kept: `src/core/brands/wyze/kvs.ts` |
+
+How Cam UI maps the answer to a `kvs:` source (decided in M6.5):
+
+- **Client id:** the URL's own `X-Amz-ClientId`, the viewer id Wyze
+  signed into the URL; go2rtc's Kinesis client sends it as the viewer's
+  `recipientClientId`. A URL without one is refused.
+- **Expiry:** the body has none, so `expires` is the URL's `X-Amz-Date`
+  plus `X-Amz-Expires`, less one minute (`EXPIRY_MARGIN_MS`), and handed out only with more than a minute left (the engine's near-expiry window). The ICE
+  credentials come in the same answer and share it. An answer already
+  inside that minute on arrival is asked for once more; a second is `brand_error`
+  (the computer's clock is likely off).
+- **ICE:** each server as `{ urls: [url] }`, with its username and
+  credential only when not empty; at most 8, `stun:`, `turn:` or `turns:`.
+- **URL check:** only `wss://` to a `kinesisvideo` host under
+  `.amazonaws.com`, no user info or fragment (`ws://` to a loopback IP
+  literal only when the client is pointed at a loopback fake).
+- **Offline or off:** `iot-state` 0 or `iot-power` 0 is `camera_offline`.
+  What Wyze answers for an offline camera is **not captured** (the capture
+  asked one online camera per model); the fake answers the IoT state 0.
+- **Refused** (any code but "1"), or an answer without the camera or a
+  usable URL: `brand_error`, with a message that never holds the URL,
+  client id or credentials.

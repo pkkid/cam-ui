@@ -45,13 +45,22 @@ it gets the whole window: no hero, no sections, no 1000px column.
   on or off, toggled with `camera.spotlight.set` or
   `camera.floodlight.set`), Open. Nothing disruptive is one click away on a
   tile; the siren and power off are on Camera.
-- **Stream badge**, top left on hover: "HD · LAN" or "SD · Relay" in
-  `text-2xs` mono, so a slow tile explains itself.
+- **Stream badge**, top left on hover: "HD · LAN", "SD · Relay",
+  "HD · Direct" or "HD · Cloud" (any camera on the Wyze cloud path) in
+  `text-2xs` mono, so a slow tile explains itself. The words are in
+  [camera.md, Paths and routes](camera.md#paths-and-routes).
 - **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
   the SDP goes through `stream.connect`, so the window never sees the stream
   server's port or token. Until the first frame the tile is blank; a camera
   with no stream to play (no stream server, as in a dev checkout without Go)
   keeps M1's illustrated placeholder.
+- A camera on the WebRTC path that reports Connecting dials only when its
+  first viewer's offer arrives (the stream server's lazy connect,
+  [stream-server.md](../../architecture/stream-server.md#kvs-source)), so a
+  visible tile starts its player while Connecting. Offers refused while it
+  is still dialing (the stream server's 503 after 10 s) are offered again
+  after 1s and never count towards the placeholder. A TUTK camera keeps its
+  own connection and its tile still waits for Live.
 - Audio is muted on every tile by default. Unmuting one tile mutes the rest
   (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
@@ -71,6 +80,11 @@ it gets the whole window: no hero, no sections, no 1000px column.
   again first) and shows Connecting at once; the tile says why it is
   offline in `text-2xs` under "Last seen" (the reasons are in
   [../overview.md#camera-states](../overview.md#camera-states)).
+  Beside Retry, a camera that offers the cloud path and is neither on it
+  nor pinned to it gets **Try Wyze cloud** (`stream.path.set`, a write: the
+  same pin as Settings, Cameras, Stream path), as on the Camera view's
+  control bar; both read `tryPath` from `cameraState.ts`. It is hidden
+  while Retry runs.
 - Settings, Wall applies here: Default layout (until a layout is picked for
   the group), Show camera names (off: the name chip shows only for Motion),
   and Show stream badge on hover.

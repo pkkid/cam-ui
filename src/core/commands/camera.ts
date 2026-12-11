@@ -3,15 +3,19 @@
  * choices (local name, wall order, group, hidden) and their stream state.
  * M1 has the reads, M3 `camera.import`, M4 the controls (rename, power,
  * restart, the settings, lights and siren), each through the backend's
- * `setProperty` or `runAction`.
+ * `setProperty` or `runAction`. M6 sends night vision, the status light,
+ * flip and the logo over the camera's stream session instead
+ * (`ctx.streams.setting`) when the backend routes them there (`onSession`).
  * See docs/architecture/commands.md#camera.
  */
 
 import { z } from "zod";
+import { onSession } from "../backend";
 import { CommandError } from "../errors";
 import type { AppSettings, BrandId, Camera, CameraAction, CameraChange, CameraId, CameraProperty, Capability, CameraState, CameraView, StreamStatus } from "../model";
 import { POLL } from "../poll";
 import { type AnyCommand, type CommandContext, cameraParam, defineCommand } from "../spec";
+import type { CameraSetting } from "../streams";
 
 /**
  * A camera's state when the stream server does not report it: from the brand's view of the camera.
@@ -110,6 +114,19 @@ async function setProperty(ctx: CommandContext, camera: Camera, prop: CameraProp
   await backend.setProperty(camera.id, prop, value);
 }
 
+/** Sends one setting over the camera's stream session; a stream server without settings answers `not_supported`. */
+async function sendSetting(ctx: CommandContext, camera: Camera, setting: CameraSetting): Promise<void> {
+  if (!ctx.streams.setting) throw new CommandError("not_supported", `${camera.name} cannot change that here.`, { capability: setting.name });
+  await ctx.streams.setting(camera.id, setting);
+}
+
+/** Writes a setting the backend may route over the camera's stream session (`onSession`), else through `setProperty`. */
+async function writeSetting(ctx: CommandContext, camera: Camera, prop: CameraProperty, setting: CameraSetting): Promise<void> {
+  const backend = await ctx.backendFor(camera.id);
+  if (onSession(backend, setting.name)) return sendSetting(ctx, camera, setting);
+  await setProperty(ctx, camera, prop, setting.value);
+}
+
 /** Runs one action through the camera's backend. */
 async function runAction(ctx: CommandContext, camera: Camera, action: CameraAction): Promise<void> {
   const backend = await ctx.backendFor(camera.id);
@@ -127,7 +144,9 @@ type Toggle = {
   label: string;
   description: string;
   icon: string;
-  prop: CameraProperty;
+  /** Written through `setProperty`, or (`session`) over the stream session when the backend routes it there. */
+  prop: CameraProperty | null;
+  session?: "status_light" | "flip" | "logo";
   needs: Capability;
   /** The param name and the `Camera.settings` field. */
   param: "enabled" | "flipped" | "on";
@@ -159,7 +178,9 @@ function toggle(t: Toggle): AnyCommand {
     run: async (ctx, p: P): Promise<CameraChange> => {
       const camera = await camOf(ctx, p);
       const value = valueOf(p);
-      await setProperty(ctx, camera, t.prop, value);
+      if (t.session && t.prop) await writeSetting(ctx, camera, t.prop, { name: t.session, value });
+      else if (t.session) await sendSetting(ctx, camera, { name: t.session, value });
+      else if (t.prop) await setProperty(ctx, camera, t.prop, value);
       const name = await nameOf(ctx, camera);
       return { camera: camera.id, name, setting: t.setting, value, message: t.message(value, name) };
     },
@@ -369,7 +390,7 @@ export const commands: AnyCommand[] = [
     invalidates: ["cameras"],
     run: async (ctx, p): Promise<CameraChange> => {
       const camera = await target(ctx, p.camera);
-      await setProperty(ctx, camera, "night_vision", p.mode);
+      await writeSetting(ctx, camera, "night_vision", { name: "night_vision", value: p.mode });
       const name = await nameOf(ctx, camera);
       return { camera: camera.id, name, setting: "nightVision", value: p.mode, message: `Night vision ${p.mode} for ${name}.` };
     },
@@ -381,6 +402,7 @@ export const commands: AnyCommand[] = [
     description: "Turns the camera's status light on or off.",
     icon: "lightbulb",
     prop: "status_light",
+    session: "status_light",
     needs: "status_light",
     param: "enabled",
     setting: "statusLight",
@@ -394,11 +416,26 @@ export const commands: AnyCommand[] = [
     description: "Rotates the camera's picture 180 degrees, for a camera mounted upside down.",
     icon: "flip-vertical",
     prop: "flip",
+    session: "flip",
     needs: "flip",
     param: "flipped",
     setting: "flipped",
     paramHelp: "true to rotate the picture 180 degrees.",
     message: (v, name) => `Picture ${v ? "flipped" : "upright"} for ${name}.`,
+  }),
+
+  toggle({
+    id: "camera.logo.set",
+    label: "Set logo",
+    description: "Shows or hides the brand's logo on the camera's picture. Sent over the camera's stream session, so the camera must be streaming.",
+    icon: "stamp",
+    prop: null,
+    session: "logo",
+    needs: "logo",
+    param: "enabled",
+    setting: "logo",
+    paramHelp: "true to show the logo.",
+    message: (v, name) => `Logo ${v ? "shown" : "hidden"} for ${name}.`,
   }),
 
   toggle({

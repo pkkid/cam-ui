@@ -27,8 +27,11 @@
  * spotlight) go only to models the capture or a client names. Night
  * vision, status light, flip and the logo are not in `property_list` on
  * `HL_CAM4` (the same capture changed them and nothing moved), and no
- * client names a cloud route for them, so no model gets them here: they
- * need the P2P session. See docs/wyze-api/endpoints.md#property-ids.
+ * client names a cloud route for them: they need the camera session
+ * (`via: "session"`, sent by streamd as a K-command). An entry joins only
+ * where a public, non-AGPL source shows the K-command and its payload; the
+ * M6.8 search found none, so no model gets them. See
+ * docs/wyze-api/endpoints.md#camera-session-settings.
  */
 
 import type * as M from "../../model";
@@ -40,7 +43,13 @@ export type ControlSpec =
   /** `set_property` each id in `pids` (in order) to `on` or `off`. */
   | { via: "property"; pids: readonly string[]; on: string; off: string; read: ReadBack; source: string }
   /** `run_action` with `on` (or `off`); a one-off action has no `off`. */
-  | { via: "action"; on: string; off?: string; read?: ReadBack; source: string };
+  | { via: "action"; on: string; off?: string; read?: ReadBack; source: string }
+  /**
+   * Over the camera session: streamd sends the setting's K-command
+   * (`settings=` in the source, sources.ts). Never read back from
+   * `property_list`, so the setting reads `null`.
+   */
+  | { via: "session"; read?: never; source: string };
 
 export type ModelControls = Partial<Record<M.Capability, ControlSpec>>;
 

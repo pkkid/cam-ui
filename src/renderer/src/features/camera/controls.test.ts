@@ -49,12 +49,26 @@ describe("which controls show", () => {
   it("only the rows a camera has, in panel order", async () => {
     const engine = demoEngine();
     const titles = async (id: string) => controlRows(await get(engine, id)).map((r) => r.title);
-    expect(await titles(DEMO_IDS.driveway)).toEqual(["Motion detection", "Notifications", "Night vision", "Status light", "Flip picture", "Spotlight"]);
+    expect(await titles(DEMO_IDS.driveway)).toEqual(["Motion detection", "Notifications", "Night vision", "Status light", "Flip picture", "Logo", "Spotlight"]);
     expect(await titles(DEMO_IDS.backyard)).toEqual(["Motion detection", "Notifications", "Night vision", "Status light", "Flip picture", "Floodlight"]);
     // The doorbell has no flip, no light, no power and no siren.
     expect(await titles(DEMO_IDS.frontDoor)).toEqual(["Motion detection", "Notifications", "Night vision", "Status light"]);
     expect(actionRows(await get(engine, DEMO_IDS.frontDoor)).map((r) => r.key)).toEqual(["restart"]);
     expect(actionRows(await get(engine, DEMO_IDS.driveway)).map((r) => r.label)).toEqual(["Sound siren…", "Restart camera…", "Turn off camera…"]);
+  });
+
+  it("the Logo switch shows only for a camera with logo, and writes camera.logo.set", async () => {
+    const engine = demoEngine();
+    const driveway = await get(engine, DEMO_IDS.driveway);
+    const logo = controlRows(driveway).find((r) => r.title === "Logo");
+    expect(logo).toMatchObject({ needs: "logo", command: "camera.logo.set" });
+    if (logo) expect(controlWrite(driveway, logo, true).params).toEqual({ camera: DEMO_IDS.driveway, enabled: true });
+    for (const id of [DEMO_IDS.backyard, DEMO_IDS.frontDoor, DEMO_IDS.nursery]) {
+      const camera = await get(engine, id);
+      expect(camera.capabilities.includes("logo")).toBe(false);
+      expect(controlRows(camera).map((r) => r.title)).not.toContain("Logo");
+      expect(html(createElement(ControlsSection, { camera }))).not.toContain(">Logo<");
+    }
   });
 
   it("hides both sections for a camera without any of them", async () => {
@@ -68,9 +82,9 @@ describe("which controls show", () => {
   it("renders a switch per switch row, the night vision dropdown and the Disruptive labels", async () => {
     const driveway = await get(demoEngine(), DEMO_IDS.driveway);
     const controls = html(createElement(ControlsSection, { camera: driveway }));
-    expect(controls.match(/data-slot="switch"/g)).toHaveLength(5);
+    expect(controls.match(/data-slot="switch"/g)).toHaveLength(6);
     expect(controls).toContain('aria-label="Night vision for Driveway"');
-    for (const t of ["Motion detection", "Notifications", "Status light", "Flip picture", "Spotlight"]) expect(controls).toContain(`>${t}<`);
+    for (const t of ["Motion detection", "Notifications", "Status light", "Flip picture", "Logo", "Spotlight"]) expect(controls).toContain(`>${t}<`);
     expect(controls).not.toContain("Floodlight");
     const actions = html(createElement(ActionsSection, { camera: driveway }));
     expect(actions.match(/>Disruptive</g)).toHaveLength(3);
@@ -85,6 +99,7 @@ describe("each control writes through the engine", () => {
     { camera: DEMO_IDS.driveway, title: "Night vision", value: "off", setting: "nightVision" },
     { camera: DEMO_IDS.driveway, title: "Status light", value: false, setting: "statusLight" },
     { camera: DEMO_IDS.driveway, title: "Flip picture", value: true, setting: "flipped" },
+    { camera: DEMO_IDS.driveway, title: "Logo", value: false, setting: "logo" },
     { camera: DEMO_IDS.driveway, title: "Spotlight", value: true, setting: "spotlight" },
     { camera: DEMO_IDS.backyard, title: "Floodlight", value: true, setting: "floodlight" },
   ];

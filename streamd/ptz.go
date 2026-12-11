@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 )
 
 // Pan and tilt: POST /cameras/{id}/ptz takes exactly one of
@@ -21,8 +20,8 @@ import (
 // query (the engine adds it from the camera's capabilities), so streamd
 // never decides by brand or model. Demo cameras move a virtual position
 // that GET /status reports; Wyze cameras get K-commands over the TUTK
-// session that is already streaming. See
-// docs/architecture/stream-server.md#pan-and-tilt.
+// session that is already streaming (the holder in wyze.go, shared with
+// settings.go). See docs/architecture/stream-server.md#pan-and-tilt.
 
 // The ranges and step sizes match the demo backend (src/core/demo/backend.ts).
 const (
@@ -125,14 +124,23 @@ func clampInt(v, limit int) int {
 	return max(-limit, min(limit, v))
 }
 
-// sourcePTZ reports whether a source's query says the camera can pan.
-func sourcePTZ(source string) bool {
+// sourceQuery is a source's query, or nil when it has none or it is malformed.
+func sourceQuery(source string) url.Values {
 	i := strings.IndexByte(source, '?')
 	if i < 0 {
-		return false
+		return nil
 	}
 	q, err := url.ParseQuery(source[i+1:])
-	return err == nil && len(q["ptz"]) == 1 && q.Get("ptz") == "true"
+	if err != nil {
+		return nil
+	}
+	return q
+}
+
+// sourcePTZ reports whether a source's query says the camera can pan.
+func sourcePTZ(source string) bool {
+	q := sourceQuery(source)
+	return len(q["ptz"]) == 1 && q.Get("ptz") == "true"
 }
 
 // Wyze K-commands for pan and tilt (open question 4). Each is an HL frame:
@@ -179,40 +187,7 @@ func kCommand(req ptzRequest) []byte {
 	return hlFrame(kCmdPTZRelative, p)
 }
 
-// ptzSession is a camera session that takes raw K-command frames: go2rtc's
-// wyze.Client (through the pkkid/go2rtc patch in PATCHES.md), or a test stub.
-type ptzSession interface {
-	WriteIOCtrl(frame []byte) error
-}
-
-// ptzState is a camera's pan and tilt: the demo position, or the Wyze
-// session while one is open. Its own lock, so a move never waits on s.mu
-// while a camera is sent a frame.
-type ptzState struct {
-	mu      sync.Mutex
-	session ptzSession
-}
-
-func (p *ptzState) set(s ptzSession) {
-	p.mu.Lock()
-	p.session = s
-	p.mu.Unlock()
-}
-
-// send writes one frame to the open session, if any.
-func (p *ptzState) send(frame []byte) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.session == nil {
-		return errPTZNotConnected
-	}
-	return p.session.WriteIOCtrl(frame)
-}
-
-var (
-	errPTZNotConnected = errors.New("camera is not connected")
-	errPTZFailed       = errors.New("camera did not take the move")
-)
+var errPTZFailed = errors.New("camera did not take the move")
 
 // handlePTZ answers POST /cameras/{id}/ptz.
 func (s *Server) handlePTZ(w http.ResponseWriter, r *http.Request) {
@@ -242,9 +217,9 @@ func (s *Server) handlePTZ(w http.ResponseWriter, r *http.Request) {
 	}
 	id := cam.cfg.ID
 	s.mu.Unlock()
-	if err := cam.ptz.send(kCommand(req)); err != nil {
-		if errors.Is(err, errPTZNotConnected) {
-			writeError(w, http.StatusConflict, "not_connected", errPTZNotConnected.Error())
+	if err := cam.session.send(kCommand(req)); err != nil {
+		if errors.Is(err, errNotConnected) {
+			writeError(w, http.StatusConflict, "not_connected", errNotConnected.Error())
 			return
 		}
 		// go2rtc's error text is not logged: keep only a fixed message.

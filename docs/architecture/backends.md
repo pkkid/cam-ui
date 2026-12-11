@@ -14,6 +14,7 @@ interface Backend {
   label: string;                                        // "Wyze"
   setup: SetupSpec;                                     // how a person connects this brand
   capabilities: readonly Capability[];                  // every capability any of its cameras can have
+  sessionSettings?: readonly Capability[];              // settings it sends over the camera session, not setProperty
 
   // Required: every brand
   login(fields: Record<string, string>): Promise<LoginResult>; // may ask for a code
@@ -21,7 +22,8 @@ interface Backend {
   logout(): Promise<void>;
   status(): Promise<BrandStatus>;                       // signed in, account label
   cameras(): Promise<Camera[]>;                         // model.ts types, never raw responses
-  sources(): Promise<StreamSource[]>;                   // secret: stream server only
+  sources(opts?: { fresh?: CameraId[] }): Promise<StreamSource[]>; // secret: stream server only
+  streamSource?(camera: CameraId, path: StreamPath): Promise<StreamSource | null>; // secret: one fresh source on demand
 
   // Optional: only what the brand really supports, matched by capabilities
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
@@ -49,11 +51,29 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   through `events`, `eventMedia` and `deleteEvents`; quality, talk,
   snapshots and stream paths come from the stream server), and
   `brands.test.ts` checks that for every registered backend and demo.
+- `sessionSettings` is optional. A brand that sets night vision, the
+  status light or flip over the camera's stream session (Wyze's
+  K-commands, not its cloud) lists them there; those commands then go to
+  `StreamServer.setting` instead of `setProperty`, and `brands.test.ts`
+  does not ask for `setProperty` behind them. `logo` has no backend
+  method at all: it always goes over the session. `onSession(backend,
+  capability)` in `backend.ts` is the one rule
+  ([stream-server.md](stream-server.md#settings)).
 - `event` is optional and not a capability. A brand that can read one
   event cheaply by id (Wyze: one camera, a narrow time window) implements
   it, and `event.get` and `event.clip.save` use it. It returns null for an
   event the brand does not have. A backend without it (demo today) falls
   back to searching its `events` list for the id.
+- `streamSource` is optional and not a capability. A brand whose sources
+  expire (Wyze's WebRTC path: a pre-signed signaling URL and ICE
+  credentials that last minutes) implements it to hand the engine one
+  fresh source for one camera and path, on demand: when the camera
+  reports `expired` or a signaling `auth`, or a viewer's arrival would
+  start a new dial with a source past or near its expiry (never for a
+  viewer joining an open session), and for the fallback to WebRTC
+  ([stream-server.md](stream-server.md#kvs-source)). It returns null when
+  the brand has no source for that camera and path now. It is secret
+  exactly as `sources` is. Without it the engine reads `sources` again.
 - `src/core/brands/index.ts` registers each brand as
   `{ brand, label, create(deps) }`. The host passes `deps`: the brand's own
   section of the `SecretStore` and, in tests, a fake `fetch`.

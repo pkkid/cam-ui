@@ -205,12 +205,20 @@ export const DEVICES: readonly FakeDevice[] = [
   camera("02AA00000009", "Driveway", "HL_DB2", 9),
   camera("02AA0000000A", "Office", "HL_CAM3P", 10, { params: { power_switch: 2 } }),
   camera("02AA0000000B", "Garage", "WYZE_CAKP2JFUS", 11, { conn_state: 0 }),
-  // WebRTC (KVS) only: listed, not supported in M3.
+  // A Gwell model (Video Doorbell Pro): listed, not supported (no evidence it is on KVS).
   camera("02AA0000000C", "Gate", "GW_BE1", 12, { enr: "", params: { ip: "192.0.2.22", p2p_id: "", dtls: 0 } }),
   // Not cameras: kept out of the camera list.
   { ...device("02AA0000000D", "Lamp", "WLPP1CFH", "Plug", 13, { power_switch: 1 }), firmware_ver: "1.2.0.1" },
   { ...device("02AA0000000E", "Back door lock", "YD.LO1", "Lock", 14, {}), firmware_ver: "1.0.0" },
 ];
+
+/**
+ * The camera the fake makes unreachable on TUTK when started with
+ * `unreachable: true` (server.ts; the paths e2e and `pnpm dev:fake`):
+ * Kitchen, a Cam v3, which also offers WebRTC, so after five failed TUTK
+ * tries the engine moves it to the fake KVS peer.
+ */
+export const UNREACHABLE_MAC = "02AA00000002";
 
 export const EXPECTATIONS: readonly FakeExpectation[] = DEVICES.map((d) => ({
   mac: d.mac,

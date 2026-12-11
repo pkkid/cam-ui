@@ -46,9 +46,16 @@ describe("renderTable", () => {
     expect(renderTable({ message: "Hi.", demo: true }, plain, NOW)).toBe("message  Hi.\ndemo     true\n");
   });
 
-  it("keeps a camera's seven settings inline", () => {
-    const settings = { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false, spotlight: false, floodlight: null };
-    expect(cell("settings", settings, NOW)).toBe("motionDetection true, notifications true, nightVision auto, statusLight true, flipped false, spotlight false, floodlight -");
+  it("keeps a camera's eight settings inline", () => {
+    const settings = { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: false, logo: true, spotlight: false, floodlight: null };
+    expect(cell("settings", settings, NOW)).toBe(
+      "motionDetection true, notifications true, nightVision auto, statusLight true, flipped false, logo true, spotlight false, floodlight -",
+    );
+  });
+
+  it("prints camera.logo.set's answer as its message", () => {
+    const change = { camera: "wyze:02DE00000002", name: "Driveway", setting: "logo", value: false, message: "Logo hidden for Driveway." };
+    expect(renderTable(change, plain, NOW)).toBe("Logo hidden for Driveway.\n");
   });
 
   it("right-aligns numeric columns", () => {

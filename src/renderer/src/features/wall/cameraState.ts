@@ -10,7 +10,7 @@
  */
 import type { CameraLook } from "~/components/ui/status";
 import { formatRelative } from "../../../../core/format";
-import type { CameraId, CameraState, CameraView, EventType, EventView, Iso, StreamStatus } from "../../../../core/model";
+import type { CameraId, CameraState, CameraView, EventType, EventView, Iso, StreamPath, StreamRoute, StreamStatus } from "../../../../core/model";
 import { latestByCamera } from "~/lib/events";
 
 /** How long "Motion" shows after an event. */
@@ -40,6 +40,12 @@ export type TileLook = {
   watermark: { icon: WatermarkIcon; title: string; detail: string | null; reason?: string | null } | null;
   /** The one button under a watermark: Retry (offline) or Turn on (off). */
   action: "retry" | "turn_on" | null;
+  /**
+   * Offline only, where the camera offers the cloud path and is not on it:
+   * pin it there (`stream.path.set`, a write). The Camera view's control bar
+   * shows it as **Try Wyze cloud** (`tryPathLabel`).
+   */
+  tryPath?: { camera: CameraId; path: StreamPath } | null;
   /** The tile's accessible name: "Front door, live". */
   label: string;
 };
@@ -71,7 +77,7 @@ export function offlineReason(error: StreamStatus["lastError"] | undefined): str
 /** While Retry runs, an offline camera shows Connecting at once, before the stream server says so. */
 export function retryingLook(look: TileLook, name: string): TileLook {
   if (look.action !== "retry") return look;
-  return { ...look, state: "connecting", look: "connecting", picture: "dim", overlay: "Connecting…", watermark: null, action: null, label: `${name}, connecting` };
+  return { ...look, state: "connecting", look: "connecting", picture: "dim", overlay: "Connecting…", watermark: null, action: null, tryPath: null, label: `${name}, connecting` };
 }
 
 /** The camera's state: the stream server's when it reports the camera, else the camera list's. */
@@ -110,6 +116,73 @@ const ago = (iso: string | null | undefined, now: number): string | null => {
   return text === "-" ? null : text;
 };
 
+// ---------------------------------------------------------------------------
+// Paths and routes in people's words (docs/ux/pages/camera.md, Details)
+
+/** The path whose media and signaling go through the brand's cloud (Wyze's WebRTC over KVS). */
+export const CLOUD_PATH: StreamPath = "webrtc";
+
+/** People's names for stream paths; an unknown one shows as the brand names it. */
+const PATH_NAMES: Record<string, string> = { tutk: "LAN", webrtc: "Wyze cloud", rtsp: "RTSP" };
+export const pathName = (path: StreamPath): string => PATH_NAMES[path] ?? path;
+
+/** People's names for routes: how the media reaches this computer. */
+export const ROUTE_NAMES: Record<StreamRoute, string> = { lan: "LAN", direct: "Direct", relay: "Relay" };
+
+/**
+ * Where a playing camera's video comes from, in one word, for the tile badge
+ * and the topbar subtitle: "Cloud" on the cloud path, else the route
+ * ("LAN", "Relay", "Direct"); null when the server cannot tell yet.
+ */
+export function streamPlace(stream: StreamStatus | undefined): string | null {
+  if (!stream || stream.state !== "live") return null;
+  if (stream.path === CLOUD_PATH) return "Cloud";
+  return stream.route ? ROUTE_NAMES[stream.route] : null;
+}
+
+/** "LAN", "LAN, relay", "Wyze cloud, direct": the path, then the route when it adds something. */
+export function pathRouteText(path: StreamPath, route: StreamRoute | null): string {
+  const name = pathName(path);
+  if (!route) return name;
+  const via = ROUTE_NAMES[route];
+  return via === name ? name : `${name}, ${route === "lan" ? via : via.toLowerCase()}`;
+}
+
+/**
+ * Why the camera is on its path, from `stream.status`'s `reason`; null when
+ * the server does not say. `fallback` follows the engine's rule
+ * (docs/architecture/stream-server.md, Fallback): 5 failed tries on the
+ * brand's own path, until the app restarts.
+ */
+export function pathReason(camera: Pick<CameraView, "modelName" | "path">, stream: StreamStatus | undefined): string | null {
+  if (!stream?.path || !stream.reason) return null;
+  switch (stream.reason) {
+    case "fallback": {
+      const from = pathName(camera.path.preferred ?? "tutk");
+      return `Switched to ${pathName(stream.path)} after 5 failed ${from} tries; ${from} again after a restart`;
+    }
+    case "override":
+      return "Chosen in Settings, Cameras";
+    case "model":
+      return camera.modelName ? `The usual path for ${camera.modelName}` : "The usual path for this model";
+  }
+}
+
+/**
+ * The path an offline camera can try instead: the cloud path, when the camera
+ * offers it (`stream_path` and `path.offered`) and is neither on it nor
+ * pinned to it. Null otherwise, and the control is hidden.
+ */
+export function tryPathFor(camera: Pick<CameraView, "id" | "capabilities" | "path">, stream: StreamStatus | undefined): { camera: CameraId; path: StreamPath } | null {
+  if (!camera.capabilities.includes("stream_path")) return null;
+  if (!(camera.path.offered ?? []).includes(CLOUD_PATH)) return null;
+  if (camera.path.override === CLOUD_PATH || stream?.path === CLOUD_PATH) return null;
+  return { camera: camera.id, path: CLOUD_PATH };
+}
+
+/** The button's words: "Try Wyze cloud". */
+export const tryPathLabel = (path: StreamPath): string => `Try ${pathName(path)}`;
+
 export function tileLook(camera: CameraView, stream: StreamStatus | undefined, now: number): TileLook {
   const state = stateOf(camera, stream);
   const name = camera.displayName;
@@ -131,6 +204,7 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
         picture: "none",
         watermark: { icon: "offline", title: "Offline", detail: seen ? `Last seen ${seen}` : null, reason: offlineReason(stream?.lastError) },
         action: "retry",
+        tryPath: tryPathFor(camera, stream),
         label: `${name}, offline`,
       };
     }
@@ -175,12 +249,12 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
   }
 }
 
-/** The stream badge: "HD · LAN", "SD · Relay"; null while nothing plays. */
+/** The stream badge: "HD · LAN", "SD · Relay", "HD · Cloud"; null while nothing plays. */
 export function streamBadge(stream: StreamStatus | undefined): string | null {
   if (!stream || stream.state !== "live" || stream.height === null) return null;
   const quality = stream.height >= 720 ? "HD" : "SD";
-  const route = stream.route === "lan" ? "LAN" : stream.route === "relay" ? "Relay" : null;
-  return route ? `${quality} · ${route}` : quality;
+  const place = streamPlace(stream);
+  return place ? `${quality} · ${place}` : quality;
 }
 
 /** Words for the subtitle counts, in the order they are listed. */

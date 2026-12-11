@@ -88,6 +88,7 @@ function fakeServer() {
     revive: async () => void calls.push("revive"),
     setQuality: async (camera, q) => void calls.push(`quality ${camera} ${q}`),
     ptz: async (camera, action) => void calls.push(`ptz ${camera} ${action.kind}`),
+    setting: async (camera, setting) => void calls.push(`setting ${camera} ${setting.name}=${String(setting.value)}`),
   };
   return { server, lists, errors, calls, reached: () => reached };
 }
@@ -287,6 +288,21 @@ describe("createLiveStreams", () => {
     await expect(live.ptz?.("wyze:WEBRTC", { kind: "ptz_home" })).rejects.toMatchObject({ code: "not_supported" });
     await live.ptz?.("wyze:A", { kind: "ptz_move", direction: "up", steps: 1 });
     expect(calls).toEqual(["connect wyze:A", "revive", "restart wyze:A", "quality wyze:A sd", "ptz wyze:A ptz_move"]);
+  });
+
+  it("passes a session setting through to the stream server, and has none when the server has none", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await expect(live.setting?.("wyze:WEBRTC", { name: "flip", value: true })).rejects.toMatchObject({ code: "not_supported" });
+    await live.setting?.("wyze:A", { name: "night_vision", value: "on" });
+    await live.setting?.("wyze:A", { name: "logo", value: false });
+    expect(calls).toEqual(["setting wyze:A night_vision=on", "setting wyze:A logo=false"]);
+
+    // A stream server without settings: the session has none either, so camera commands answer not_supported.
+    const { setting: _none, ...bare } = fakeServer().server;
+    const plain = createLiveStreams({ backends: [a.backend], server: bare, listWaitMs: 50 });
+    expect(plain.setting).toBeUndefined();
   });
 
   it("rewrites sources for dev:fake and never logs one", async () => {
@@ -534,5 +550,263 @@ describe("createLiveStreams", () => {
     } finally {
       await wyze.close();
     }
+  });
+});
+
+describe("fallback and signaling refresh", () => {
+  /** A kvs: source (invented values) that expires at `expires`. */
+  const kvs = (camera: string, n: number, expires: number): StreamSource => ({
+    camera,
+    url: `kvs:${JSON.stringify({ url: `wss://v${n}.kinesisvideo.test.amazonaws.com/`, clientId: `viewer-${n}`, ice: [], expires: new Date(expires).toISOString() })}`,
+    path: "webrtc",
+  });
+
+  /** A brand whose cameras offer `offered`, with a `streamSource` that hands out numbered kvs: sources. */
+  function pathBackend(sources: StreamSource[], opts: { offered?: string[]; clock: () => number; ttl?: number }) {
+    const fake = fakeBackend(sources);
+    const asked: { camera: CameraId; path: string }[] = [];
+    let n = 0;
+    let gate: Promise<void> | null = null;
+    Object.assign(fake.backend, {
+      cameras: async () => {
+        fake.state.camerasCalls++;
+        return fake.state.sources.map((s) => ({ id: s.camera, path: { preferred: s.path, override: null, offered: opts.offered ?? ["tutk", "webrtc"] } }));
+      },
+      streamSource: async (camera: CameraId, path: string) => {
+        asked.push({ camera, path });
+        if (gate) await gate;
+        return kvs(camera, ++n, opts.clock() + (opts.ttl ?? 5 * 60_000));
+      },
+    });
+    return { ...fake, asked, hold: (p: Promise<void> | null) => void (gate = p) };
+  }
+
+  function setup(opts: { offered?: string[]; pin?: string; sources?: StreamSource[]; ttl?: number } = {}) {
+    let clock = Date.parse("2026-12-09T12:00:00Z");
+    const b = pathBackend(opts.sources ?? [src("wyze:A", "192.0.2.10")], { offered: opts.offered, clock: () => clock, ttl: opts.ttl });
+    const s = fakeServer();
+    const settings = memorySettings(opts.pin ? { cameras: { "wyze:A": { path: opts.pin } } } : {});
+    const lines: string[] = [];
+    const live = createLiveStreams({ backends: [b.backend], server: s.server, settings: () => settings.get(), clock: () => clock, log: (l) => lines.push(l), listWaitMs: 50 });
+    let at = 0;
+    /** The stream server reports a new failure on wyze:A; the engine reads status and finishes what it started. */
+    const fail = async (code = "timeout", camera = "wyze:A") => {
+      s.errors.set(camera, { code, at: new Date(Date.parse("2026-12-09T11:00:00Z") + ++at * 1000).toISOString() });
+      await live.status();
+      await live.idle();
+    };
+    const sent = (camera = "wyze:A") => s.lists.at(-1)?.find((c) => c.id === camera);
+    return { b, s, live, fail, sent, settings, lines, tick: (ms: number) => void (clock += ms), now: () => clock };
+  }
+
+  it("four failures do not move a camera, the fifth sends it on webrtc and stream.status says fallback", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 4; i++) await fail(i % 2 ? "auth" : "timeout");
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+    await fail("timeout");
+    expect(b.asked).toEqual([{ camera: "wyze:A", path: "webrtc" }]);
+    expect(sent()).toMatchObject({ path: "webrtc", source: expect.stringMatching(/^kvs:/) });
+    s.errors.clear();
+    const [st] = await live.status("wyze:A");
+    expect(st).toMatchObject({ path: "webrtc", reason: "fallback" });
+    // Nothing secret in the status.
+    expect(JSON.stringify(st)).not.toMatch(/kvs:|wss:|viewer-/);
+  });
+
+  it("does not count codes that are not about reaching the camera", async () => {
+    const { b, fail, sent } = setup();
+    for (let i = 0; i < 6; i++) await fail(i % 2 ? "unsupported" : "stream_error");
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+  });
+
+  it("a live between failures resets the count", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 4; i++) await fail();
+    s.errors.clear();
+    expect((await live.status("wyze:A"))[0]).toMatchObject({ state: "live", reason: "model" });
+    for (let i = 0; i < 4; i++) await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+    await fail();
+    expect(sent()?.path).toBe("webrtc");
+  });
+
+  it("a pinned camera never moves, and a change to the pin resets the count and ends a fallback", async () => {
+    const pinned = setup({ pin: "tutk" });
+    for (let i = 0; i < 7; i++) await pinned.fail();
+    expect(pinned.sent()?.path).toBe("tutk");
+    expect(pinned.b.asked).toEqual([]);
+    pinned.s.errors.clear();
+    expect((await pinned.live.status("wyze:A"))[0]?.reason).toBe("override");
+
+    const { b, s, live, fail, sent, settings } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    expect(sent()?.path).toBe("webrtc");
+    // Pinning tutk ends the fallback.
+    await settings.update({ cameras: { "wyze:A": { path: "tutk" } } });
+    s.errors.clear();
+    await live.resync();
+    expect(sent()?.path).toBe("tutk");
+    expect((await live.status("wyze:A"))[0]?.reason).toBe("override");
+    // Back to auto: the count starts from zero, so four more failures do not move it.
+    await settings.update({ cameras: { "wyze:A": { path: null } } });
+    await live.resync();
+    for (let i = 0; i < 4; i++) await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toHaveLength(1);
+  });
+
+  it("a camera without webrtc stays on tutk and keeps the DHCP hint", async () => {
+    const { b, live, fail, sent } = setup({ offered: ["tutk"] });
+    for (let i = 0; i < 6; i++) await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+    const [st] = await live.status("wyze:A");
+    expect(st?.lastError).toMatchObject({ code: "stream_error", message: DHCP_HINT, cause: "stale_ip" });
+  });
+
+  it("a brand with no webrtc source for the camera leaves it on tutk", async () => {
+    const { b, fail, sent, lines } = setup();
+    (b.backend as { streamSource: unknown }).streamSource = async () => null;
+    for (let i = 0; i < 5; i++) await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(lines.join("\n")).not.toMatch(/wyze:\/\/|kvs:/);
+  });
+
+  it("Retry on a fallen-back camera asks for a fresh webrtc source, stays on webrtc and keeps counting nothing", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    const first = sent()?.source;
+    await live.restart("wyze:A");
+    expect(b.asked).toHaveLength(2);
+    expect(b.asked[1]).toEqual({ camera: "wyze:A", path: "webrtc" });
+    expect(sent()).toMatchObject({ path: "webrtc" });
+    expect(sent()?.source).not.toBe(first);
+    // A changed source redials itself: no second redial.
+    expect(s.calls.filter((c) => c.startsWith("restart"))).toEqual([]);
+  });
+
+  it("a failed Retry refresh keeps the fallback and its source", async () => {
+    const { b, live, fail, sent } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    const first = sent()?.source;
+    (b.backend as { streamSource: unknown }).streamSource = async () => Promise.reject(new Error("network"));
+    await live.restart("wyze:A");
+    expect(sent()).toMatchObject({ path: "webrtc", source: first });
+    expect((await live.status("wyze:A"))[0]?.reason).toBe("fallback");
+  });
+
+  it("Retry after a pin to tutk ended the fallback asks for no webrtc source, and a source for another path is ignored", async () => {
+    const { b, live, fail, sent, settings } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    await settings.update({ cameras: { "wyze:A": { path: "tutk" } } });
+    await live.resync();
+    await live.restart("wyze:A");
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.path).toBe("tutk");
+
+    const other = setup();
+    (other.b.backend as { streamSource: unknown }).streamSource = async () => src("wyze:A", "192.0.2.99");
+    for (let i = 0; i < 5; i++) await other.fail();
+    expect(other.sent()).toMatchObject({ path: "tutk", source: src("wyze:A", "192.0.2.10").url });
+  });
+
+  it("an unrelated rebuild keeps an aging fallback source, so a healthy session is not redialed", async () => {
+    const { b, live, fail, sent, tick } = setup({ ttl: 60_000 });
+    for (let i = 0; i < 5; i++) await fail();
+    const first = sent()?.source;
+    tick(10 * 60_000);
+    await live.resync();
+    expect(sent()?.source).toBe(first);
+    expect(b.asked).toHaveLength(1);
+  });
+
+  it("a signaling refresh is used even when it expires no later than the brand's own source", async () => {
+    const until = Date.parse("2026-12-09T13:00:00Z");
+    const { b, live, fail, sent } = setup({ sources: [kvs("wyze:A", 0, until)], ttl: 0 });
+    await live.status();
+    await fail("auth");
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.source).toMatch(/viewer-1/);
+  });
+
+  it("only counts failures on tutk", async () => {
+    const { b, fail, sent } = setup({ sources: [{ ...src("wyze:A", "192.0.2.10"), path: "rtsp" }] });
+    for (let i = 0; i < 6; i++) await fail();
+    expect(sent()?.path).toBe("rtsp");
+    expect(b.asked).toEqual([]);
+  });
+
+  it("does not move a camera that went live while the brand was read for the fifth failure", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 4; i++) await fail();
+    const cameras = b.backend.cameras.bind(b.backend);
+    // The fifth timeout reads the cameras twice: the stale-IP refresh, then the fallback's check of the offered paths.
+    let calls = 0;
+    b.backend.cameras = async () => {
+      const out = await cameras();
+      if (++calls === 2) {
+        s.errors.clear();
+        await live.status();
+      }
+      return out;
+    };
+    await fail();
+    expect(sent()?.path).toBe("tutk");
+    expect(b.asked).toEqual([]);
+  });
+
+  it("an expired kvs: source gets exactly one fresh source, however often status is read", async () => {
+    const { b, s, live, fail, sent } = setup();
+    for (let i = 0; i < 5; i++) await fail();
+    const old = sent()?.source;
+    await fail("expired");
+    for (let i = 0; i < 3; i++) await live.status();
+    await live.idle();
+    expect(b.asked).toHaveLength(2);
+    expect(sent()?.source).not.toBe(old);
+    // A signaling auth refusal is refreshed the same way; a signaling timeout waits for Retry.
+    await fail("auth");
+    expect(b.asked).toHaveLength(3);
+    await fail("timeout");
+    expect(b.asked).toHaveLength(3);
+    expect(sent()?.path).toBe("webrtc");
+    s.errors.clear();
+  });
+
+  it("refreshes a source near its expiry before a viewer's arrival dials it, never for an open session", async () => {
+    const { b, s, live, sent, tick } = setup({ sources: [kvs("wyze:A", 0, Date.parse("2026-12-09T12:10:00Z"))] });
+    await live.status();
+    // Far from expiry: nothing asked.
+    await live.connect("wyze:A", "v=0\r\n");
+    expect(b.asked).toEqual([]);
+    tick(9.5 * 60_000);
+    // Live (a session is open): a joining viewer never refreshes it.
+    await live.connect("wyze:A", "v=0\r\n");
+    expect(b.asked).toEqual([]);
+    // No session open: the dial would use an old source, so one fresh one first.
+    s.errors.set("wyze:A", { code: "stream_error", at: "2026-12-09T12:09:00Z" });
+    await live.connect("wyze:A", "v=0\r\n");
+    expect(b.asked).toEqual([{ camera: "wyze:A", path: "webrtc" }]);
+    expect(sent()?.source).toMatch(/viewer-1/);
+    expect(s.calls.filter((c) => c.startsWith("connect"))).toHaveLength(3);
+  });
+
+  it("keeps refreshes single-flight per camera, so the brand's budget holds", async () => {
+    const { b, s, live, sent, tick } = setup({ sources: [kvs("wyze:A", 0, Date.parse("2026-12-09T12:00:30Z"))] });
+    await live.status();
+    tick(60_000);
+    s.errors.set("wyze:A", { code: "expired", at: "2026-12-09T12:00:40Z" });
+    let release = () => {};
+    b.hold(new Promise<void>((r) => (release = r)));
+    const all = Promise.all([live.connect("wyze:A", "v=0\r\n"), live.connect("wyze:A", "v=0\r\n"), live.status(), live.connect("wyze:A", "v=0\r\n")]);
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    await all;
+    await live.idle();
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.source).toMatch(/viewer-1/);
   });
 });

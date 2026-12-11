@@ -8,14 +8,23 @@
  *   centred in the tile, a muted line under it, for Offline the reason in
  *   smaller words (`text-2xs`, kept on small tiles too), and the state's one
  *   button: Retry (offline) or Turn on (off, a `write`).
+ * - Offline on a camera that offers the cloud path and is not on it
+ *   (`look.tryPath`, shared with the Camera view's control bar) also gets
+ *   **Try Wyze cloud** beside Retry: `stream.path.set`, a write. Hidden
+ *   while Retry runs.
  */
-import { Ban, CloudCog, CloudOff, type LucideIcon, Power, RotateCw, VideoOff } from "lucide-react";
+import { Ban, Cloud, CloudCog, CloudOff, type LucideIcon, Power, RotateCw, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
+import { trackWrite } from "~/components/ui/status";
+import { toast } from "~/components/ui/toast";
+import { tryPathTitle } from "~/features/camera/ControlBar";
 import { VideoChip } from "~/components/ui/video-chip";
 import { cn } from "~/lib/utils";
-import type { TileLook, WatermarkIcon } from "./cameraState";
+import { pathName, type TileLook, tryPathLabel, type WatermarkIcon } from "./cameraState";
+import type { StreamPath } from "../../../../core/model";
 
 const ICONS: Record<WatermarkIcon, LucideIcon> = { offline: CloudOff, off: VideoOff, cloud: CloudCog, unsupported: Ban };
 
@@ -65,10 +74,13 @@ export function TileState({ look, width, onRetry, retrying = false, onTurnOn, tu
         </div>
       )}
       {look.action === "retry" && (
-        <Button variant="outline" size="tool" className="mt-1.5" onClick={onRetry} disabled={retrying || !onRetry} title="Look the camera up again and reconnect">
-          <RotateCw className={cn(retrying && "motion-safe:animate-spin")} />
-          Retry
-        </Button>
+        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+          <Button variant="outline" size="tool" onClick={onRetry} disabled={retrying || !onRetry} title="Look the camera up again and reconnect">
+            <RotateCw className={cn(retrying && "motion-safe:animate-spin")} />
+            Retry
+          </Button>
+          {look.tryPath && !retrying && <TryPathButton camera={look.tryPath.camera} path={look.tryPath.path} />}
+        </div>
       )}
       {look.action === "turn_on" && (
         <Button variant="outline" size="tool" className="mt-1.5" onClick={onTurnOn} disabled={!onTurnOn} title={turnOnTitle}>
@@ -77,5 +89,36 @@ export function TileState({ look, width, onRetry, retrying = false, onTurnOn, tu
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * Pins the camera to `path` (`stream.path.set`, the same write as the Camera
+ * view's Try Wyze cloud and Settings, Cameras, Stream path); the next status
+ * poll shows it connecting there. True when the pin took.
+ */
+export async function tryPath(camera: string, path: StreamPath): Promise<boolean> {
+  const res = await trackWrite(execute("stream.path.set", { camera, path }));
+  if (!res.ok) {
+    toast.error(`Couldn't switch to ${pathName(path)}`, { detail: res.error.message });
+    return false;
+  }
+  invalidate(affectedBy("stream.path.set"));
+  toast.success(`Stream path set to ${pathName(path)}`);
+  return true;
+}
+
+function TryPathButton({ camera, path }: { camera: string; path: StreamPath }) {
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    setRunning(true);
+    await tryPath(camera, path);
+    setRunning(false);
+  };
+  return (
+    <Button variant="outline" size="tool" onClick={() => void run()} disabled={running} title={tryPathTitle(path)}>
+      <Cloud />
+      {tryPathLabel(path)}
+    </Button>
   );
 }
