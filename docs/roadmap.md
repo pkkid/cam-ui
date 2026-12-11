@@ -1006,10 +1006,11 @@ stream server).
 
 Carried from M6 (to M7 unless a later plan says otherwise):
 - Unverified on real cameras: the `get-streams` answer for an offline camera; how long the TURN credentials last; whether firmware answers a LAN search with the auth key field empty (see the Manual checks in reviews/M6.md).
-- Floodlight lamp: a public note says `P1056` does not switch the HL_CFL2 lamp from the cloud; the mapping stays, unverified, until an HL_CFL2 owner captures it (M6 review question 3).
+- Preflight for M7 (decided at M6.R): the manual checks in reviews/M3.md to M6.md have run before M7 starts.
+- Floodlight lamp: a public note says `P1056` does not switch the HL_CFL2 lamp from the cloud; the mapping stays, marked unverified in endpoints.md, until an HL_CFL2 owner captures it (decided at M6.R).
 - Night vision, status light, flip and the logo stay hidden on Wyze: no public non-AGPL source for their camera commands (#177). Recheck if one appears; a mapped entry also needs the Wyze backend's `sessionSettings`.
 - TUTK master servers (option b in tutk-paths.md): only if a capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer. CC51 framing is not searched.
-- The go2rtc fork branches `cam-ui/kvs` and `cam-ui/lan-search` are not offered upstream (M6 review question 2).
+- The go2rtc fork branches `cam-ui/ptz`, `cam-ui/kvs` and `cam-ui/lan-search` stay a fork, not offered upstream (decided at M6.R); recheck when moving off go2rtc v1.10.0.
 - WebRTC path: audio is received and dropped; a viewer's keyframe request is not passed to the camera.
 - The main process's IPC guard checks field names only; a check by value shape, as the audit does since #162, would be extra safety (#179).
 - The Try Wyze cloud click handler is copied in `TileState.tsx` and `ControlBar.tsx`; share one.

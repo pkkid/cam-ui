@@ -98,7 +98,7 @@ power), restart only for wyze-sdk's camera models, hardware controls
 | Online | `P5` | 1 online | read only, not used | wyze-sdk, wyzeapy; captured |
 | Motion detection | `P1047` and `P1001` | 1 on, 0 off | `set_property` both, `P1047` first; read `P1047` | wyzeapy (wyze-sdk names `P1047`); captured |
 | Siren | `P1049` | 1 on, 2 off | read only; set with `run_action` `siren_on` / `siren_off` | wyzeapy; captured on both models (value 2) |
-| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2) |
+| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2). Unverified on an `HL_CFL2`: a public note says it does not switch that lamp (see Camera session settings) |
 | Spotlight | `P1063` | 2 on, 1 off | `set_property`, `HL_CAM4` only | **Captured 2026-12-06** on `HL_CAM4`: the maintainer toggled spotlight only, and only `P1063` moved (#138) |
 | Outdoor cam motion | `P1029` | 1 on, 0 off | not used (`set_property_list`) | wyzeapy |
 
@@ -140,9 +140,9 @@ state back, so a mapped setting would read `null`.
 | Wyze support pages | n/a | The app's toggles only, no protocol |
 | GitHub code search for the command ids | n/a | Only the rows above |
 
-Not followed up (outside M6.8): the `HL_CFL2` note above disagrees with
-the Floodlight row of [Property ids](#property-ids). Only an `HL_CFL2`
-owner's capture can settle it.
+The `HL_CFL2` note above disagrees with the Floodlight row of
+[Property ids](#property-ids). Decided at M6.R: the mapping stays, marked
+unverified, until an `HL_CFL2` owner's capture settles it.
 
 ## Events
 
