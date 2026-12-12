@@ -67,6 +67,22 @@ function deviceKeys(): string[] {
 }
 
 describe("Wyze cameras", () => {
+  it("maps only documented help topics and never passes through account or stream data", () => {
+    const camera = (product_model: string) => {
+      const raw = { product_type: "Camera", mac: "02AA00000003", product_model,
+        guidance: { app: "rtsp://secret.invalid", topics: ["private@example.invalid"] },
+        access_history: ["private@example.invalid"], rtsp_url: "rtsp://secret.invalid" };
+      const mapped = toCamera(raw, ID_KEY);
+      expect(JSON.stringify(mapped)).not.toMatch(/rtsp:|@|secret/i);
+      return mapped;
+    };
+    expect(camera("HL_CAM4")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "access_history", "reset_services"]);
+    expect(camera("WYZE_CAKP2JFUS")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "reset_services", "rtsp"]);
+    expect(camera("HL_PAN3")?.guidance?.topics).toContain("rtsp");
+    expect(camera("HL_DB2")?.guidance?.topics).not.toContain("rtsp");
+    expect(camera("unknown")?.guidance).toBeUndefined();
+  });
+
   it("maps every invented camera model, keeps non-cameras out, and marks unsupported models", async () => {
     const { ctx } = await signedIn();
     const cams = await listCameras(ctx);

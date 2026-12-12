@@ -110,7 +110,7 @@ export function SettingsShell({ camera, stream, overlay, pan, failed, loading, r
         {Page && <Page key={current} camera={camera} stream={stream} overlay={overlay}
           link={id => categories.some(group => group.id === id) && id !== current ? () => open(id) : undefined} />}
       </DirtyEditors>
-      {device && <DetailsSection camera={camera} stream={stream} />}
+      {overview && <DetailsSection camera={camera} stream={stream} />}
       {/* Keep the siren countdown and pending actions across category changes. */}
       <div className={device ? "contents" : "hidden"}>
         <ActionsSection camera={camera} />

@@ -183,7 +183,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | Id | Effect | Params | Needs | Notes | Status |
 | --- | --- | --- | --- | --- | --- |
 | `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
-| `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
+| `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings. Like `camera.list`, may include `guidance` with a companion app label and static help topic IDs. These grant no capabilities and carry no account data | v1 |
 | `camera.settings.get` | query | `camera`, `group`, `fresh?` | group reader | One typed group on demand. No polling. See below | M8 |
 | `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures. Answers each camera "Ready, local" (a stream source exists) or "Not supported", never a key | v1 |
 | `camera.snapshot` | query | `camera`, `out?` | `snapshot` | A live frame from the Cam UI window's `<video>` when it plays the camera, else the brand's cloud thumbnail (`Backend.thumbnail`); `source` and `ageSec` say which. `sensitive: "image"`. The window saves to the snapshot folder; the CLI writes a file (`out`, CLI only); MCP returns an image. Neither: `not_supported`. In `commands/snapshot.ts` | v1 |
