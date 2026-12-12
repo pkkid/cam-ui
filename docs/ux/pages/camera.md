@@ -97,9 +97,16 @@ so the player and Today retain their space even in short windows.
   (`stream.path.set`). Video quality shares HD and SD with the control
   bar (`stream.quality.set`). HD is the default. Choosing HD saves it.
   These choices describe preferences. Details shows what is playing.
+  Where playback choices appear, Hardware decoding explains automatic
+  selection. Cam UI cannot verify which decoder is active, so the row
+  has no status or switch.
 - **Wyze app** sections contain instructions only. Device & access covers
   firmware, sharing, Device Access History on Cam v4 and a warning about
   Reset Services if offered. Advanced points to RTSP on applicable models.
+  On Cam v3 and v4, search for “clock” or “Sync time” to find the
+  mobile instructions in Advanced. Sync uses the phone or tablet's time
+  where available. Cam UI never sets the camera clock. See the
+  [clock and decoder evidence](../../wyze-api/clock-and-decoder.md).
   The app checks firmware and service availability. Cam UI never requests
   sharing records, access history or RTSP credentials for these pages.
 - **microSD card** (demo only) shows card status, capacity, used and free

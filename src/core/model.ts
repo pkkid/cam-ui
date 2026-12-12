@@ -112,7 +112,7 @@ export type NightVision = "auto" | "on" | "off";
 export type Quality = "hd" | "sd";
 
 /** Static help topics only. These confer no permissions or device capabilities. */
-export type CameraGuidance = "firmware_updates" | "sharing" | "access_history" | "reset_services" | "rtsp";
+export type CameraGuidance = "firmware_updates" | "sharing" | "access_history" | "reset_services" | "rtsp" | "sync_time";
 
 export type Camera = {
   id: CameraId;

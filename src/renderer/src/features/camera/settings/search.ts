@@ -79,6 +79,8 @@ export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Qu
     id: "advanced", title: "Advanced", icon: SlidersHorizontal, Page: Advanced,
     description: playback.join(", "),
     keywords: ["playback", ...(paths ?? []).map(p => p.label), ...(quality ?? []).map(q => q.label),
+      paths || quality ? "hardware decoding decoder acceleration" : "",
+      camera.guidance?.topics.includes("sync_time") ? "clock" : "",
       services.length ? camera.guidance?.app : ""].join(" "),
   });
   const actions = actionRows(camera);
