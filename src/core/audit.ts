@@ -67,9 +67,9 @@ export interface AuditLog {
 
 /**
  * Keys whose values are secrets: passwords, codes, tokens, API keys and the
- * camera connection keys (`enr`, `p2pId`). Matched case-insensitively.
+ * camera connection keys (`enr`, `p2pId`) and detection masks. Matched case-insensitively.
  */
-const SECRET_KEY = /password|passphrase|passcode|secret|token|cookie|credential|^code$|^otp$|^(api_?)?key$|^key_?id$|^enr$|^p2p_?id$/i;
+const SECRET_KEY = /^mask$|password|passphrase|passcode|secret|token|cookie|credential|^code$|^otp$|^(api_?)?key$|^key_?id$|^enr$|^p2p_?id$/i;
 const REMOVED = "[removed]";
 const MAX_DEPTH = 6;
 

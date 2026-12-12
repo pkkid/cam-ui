@@ -1,4 +1,4 @@
-import { Bell, Cctv, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Bell, Cctv, Grid3X3, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
@@ -8,6 +8,7 @@ import { detailRows } from "../DetailsSection";
 import { Advanced } from "./Advanced";
 import { Device, guidanceRows } from "./Device";
 import { playbackOptions } from "./Playback";
+import { ZonePage } from "./zone/ZonePage";
 
 export type Destination = SettingsGroup | "pan" | "device" | "advanced";
 
@@ -42,6 +43,10 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
     categories.push({ id, title, icon, description, keywords, controls });
   }
   add("detection", "Detection", ScanLine, ["motionDetection"], "events");
+  if (camera.capabilities.includes("detection_zone")) categories.push({
+    id: "zone", title: "Detection zone", icon: Grid3X3, Page: ZonePage,
+    description: "Choose where motion is detected", keywords: "area grid squares mask",
+  });
   add("alerts", "Notifications", Bell, ["notifications"], "notify");
   add("lights", "Lighting", Lightbulb, ["spotlight", "floodlight"], "lamp");
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
