@@ -38,6 +38,7 @@ export const CAPABILITIES = [
   "restart",
   "firmware",
   "motion_detection",
+  "detection_zone",
   "notifications",
   "night_vision",
   "status_light",

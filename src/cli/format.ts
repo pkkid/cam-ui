@@ -148,6 +148,13 @@ export function renderTable(result: unknown, style: Style, now: number): string 
       const parsed = settingsSnapshot.safeParse(result);
       if (parsed.success) {
         const { fields, ...metadata } = parsed.data;
+        if (parsed.data.group === "zone" && "value" in parsed.data.fields.mask) {
+          const { mask, enabled } = parsed.data.fields;
+          return keyValues(Object.entries({
+            ...metadata, enabled: "value" in enabled ? enabled.value : enabled.availability,
+            selected: `${mask.value.split("1").length - 1} / ${mask.value.length}`,
+          }), style, now);
+        }
         return keyValues(Object.entries(metadata), style, now) + Object.entries(fields)
           .map(([key, field]) => `\n${bold(header(key), style)}\n${keyValues(Object.entries(field), style, now)}`).join("");
       }

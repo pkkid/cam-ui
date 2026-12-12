@@ -10,6 +10,8 @@
  * (LICENSE.txt there), as Mesh UI keeps it.
  */
 
+import { readFileSync } from "node:fs";
+
 export type Shot = {
   out: string;
   route?: string;
@@ -132,6 +134,7 @@ const signInShot = (theme: "light" | "dark", name: string, before: string): Shot
 const SETTINGS_SECTIONS = ["appearance", "wall", "cameras", "account", "agents", "shortcuts", "about"];
 
 export const SHOTS: Record<string, Shot[]> = {
+  "camera-zone": (["dark", "light"] as const).flatMap(zoneShots),
   /** M1.10: each Settings section, dark and light. */
   settings: SETTINGS_SECTIONS.flatMap((s) => [settingsSection("dark", s), settingsSection("light", s)]),
 
@@ -524,4 +527,15 @@ function palette(theme: "light" | "dark", query: string, name: string, enter = f
       input.dispatchEvent(new Event("input", { bubbles: true }));
       ${press}`,
   };
+}
+
+/** M8.9: exercise a Pan camera with Talk, including strokes across skipped cells. */
+function zoneShots(theme: "dark" | "light"): Shot[] {
+  const route = "#/camera/wyze%3A02DE00000004";
+  const before = readFileSync(new URL("./zone.js", import.meta.url), "utf8");
+  return [
+    { out: `zone-wide-${theme}.png`, route, theme, wait: 2600, before, crop: "4,42,1272,518" },
+    { out: `zone-narrow-${theme}.png`, route, theme, wait: 2600, size: "800x1060",
+      before: `document.querySelector('[data-category="zone"]').click();`, crop: "4,42,792,1000" },
+  ];
 }

@@ -139,6 +139,7 @@ export interface Backend {
   };
   /** Skip the optional delayed settings read when the shared request budget is tight. */
   canRecheckSettings?(): Promise<boolean>;
+  setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
@@ -168,7 +169,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetectionZone" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -188,6 +189,7 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   restart: "runAction",
   firmware: "runAction",
   motion_detection: "setProperty",
+  detection_zone: "setDetectionZone",
   notifications: "setProperty",
   night_vision: "setProperty",
   status_light: "setProperty",

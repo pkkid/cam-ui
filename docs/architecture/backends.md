@@ -108,6 +108,21 @@ operations for coupled or structured edits. Keep existing `setProperty`
 and session routes for their established controls. Register new write
 capabilities with their implementing methods and demo tests when they land.
 
+### Detection zone
+
+The optional `settings.zone` reader and `setDetectionZone` operation
+translate between display-order masks and the device's own grid. Include
+the camera, geometry, rotation and pose in the opaque view identifier.
+Recheck it and both coupled values at dispatch. Keep masks in memory,
+outside camera summaries, errors and logs.
+
+[Demo profiles](../../src/core/demo/camera-zone.ts) use invented active-high
+sensor rows starting at top left. Driveway and Garage use 16 × 9 and Front
+door 9 × 13, most significant bit first. Nursery uses 13 × 7, least
+significant bit first. Zero pad the last byte. A 180° flip reverses both
+axes. [Wyze geometry and retention](../wyze-api/settings-session.md)
+remain unverified, so no real reader, capability or setter is registered.
+
 ## `wyze`
 
 The live Wyze backend, in `src/core/brands/wyze/`, over the Wyze client
