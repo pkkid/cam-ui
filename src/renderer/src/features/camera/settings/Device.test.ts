@@ -1,14 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { demoEngine, runOk } from "../../../../../core/commands/testkit";
 import { DEMO_IDS } from "../../../../../core/demo";
 import type { CameraView, StreamStatus } from "../../../../../core/model";
 import { pathChoices } from "../../settings/logic";
 import { detailRows } from "../DetailsSection";
 import { AppGuidance, Device } from "./Device";
-import { playbackOptions } from "./Playback";
+import { Playback, playbackOptions } from "./Playback";
 import { cameraCategories, searchCategories } from "./search";
+
+vi.mock(import("~/app/useCommand"), async original => ({
+  ...await original(),
+  useQuery: vi.fn().mockReturnValue({ loading: true }),
+}));
 
 const get = (camera: string) => runOk<CameraView>("camera.get", { camera }, demoEngine());
 const hits = (camera: CameraView, query: string) => searchCategories(cameraCategories(camera, false), query).map(c => c.id);
@@ -51,6 +56,38 @@ describe("Device & access", () => {
 });
 
 describe("Advanced", () => {
+  it("offers mobile clock instructions only on the intended profiles and page", async () => {
+    for (const id of [DEMO_IDS.backyard, DEMO_IDS.driveway]) {
+      const camera = await get(id);
+      expect(hits(camera, "sync time")).toEqual(["advanced"]);
+      expect(hits(camera, "clock")).toEqual(["advanced"]);
+      expect(html(createElement(AppGuidance, { camera, page: "device" }))).not.toContain("Sync time");
+      const page = html(createElement(AppGuidance, { camera, page: "advanced" }));
+      expect(page).toContain("Sync time");
+      expect(page).toContain("phone or tablet");
+      expect(page.includes("RTSP")).toBe(id === DEMO_IDS.backyard);
+      expect(page).not.toMatch(/<a |<button|<input|role="switch"/);
+    }
+    for (const id of [DEMO_IDS.nursery, DEMO_IDS.frontDoor, DEMO_IDS.shed]) {
+      const camera = await get(id);
+      expect(hits(camera, "sync time")).toEqual([]);
+      expect(hits(camera, "clock")).toEqual([]);
+      expect(html(createElement(AppGuidance, { camera, page: "advanced" }))).not.toContain("Sync time");
+    }
+  });
+
+  it("explains automatic decoding only alongside playback options, without a status or switch", async () => {
+    const camera = await get(DEMO_IDS.driveway);
+    expect(hits(camera, "hardware decoder")).toEqual(["advanced"]);
+    const page = html(createElement(Playback, { camera }));
+    expect(page).toContain("Hardware decoding");
+    expect(page).toContain("automatically");
+    expect(page).not.toMatch(/role="switch"|data-slot="switch"|>On<|>Off</);
+    const limited = await get(DEMO_IDS.shed);
+    expect(hits(limited, "decoder")).toEqual([]);
+    expect(html(createElement(Playback, { camera: limited }))).toBe("");
+  });
+
   it("uses Settings paths, HD and SD, and removes missing choices from search", async () => {
     const camera = await get(DEMO_IDS.frontDoor);
     const { paths, quality } = playbackOptions(camera);
