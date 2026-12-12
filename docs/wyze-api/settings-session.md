@@ -4,6 +4,9 @@ M8.3 · [#185](https://github.com/pkkid/cam-ui/issues/185) · Checked 2026-12-11
 
 **No new session setting qualifies for a real Wyze write.** Preserve the existing Pan v3 movement commands as requests. Keep Cam v4 spotlight disabled. M8.16 also withholds the Floodlight v2 output switch at the backend until an owner verifies the lamp.
 
+See the [M8 support matrix](settings-support.md) for direct controls,
+mobile instructions, demo profiles and outstanding device checks.
+
 ## Which models have a route?
 
 The [model table](../../src/core/brands/wyze/models.ts) selects playback paths. LAN means the worker can try TUTK with DTLS firmware. Only an already open LAN session can carry the worker's camera controls. WebRTC via KVS supplies no such channel. The [December 10 capture](../../test/fixtures/wyze/paths/summary.json) identifies two firmware prefixes and returned signaling details. It establishes no settings support range, even for those builds.

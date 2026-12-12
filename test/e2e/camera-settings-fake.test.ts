@@ -1,10 +1,5 @@
 /** Headless controls, including contradictory reads and late replies from the fake. */
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { buildApp, enabled, openApp, panel, wait } from "./settings-app";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { nodeHost, runCli } from "../../src/cli";
@@ -12,94 +7,11 @@ import { createMcpServer } from "../../src/cli/mcp";
 import { demoEngine, runOk } from "../../src/core/commands/testkit";
 import { createDemoBackend, DEMO_IDS } from "../../src/core/demo";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { PLAIN, SETTINGS_MAC, settingsFixtures } from "../fake-wyze/fixtures";
+import { SETTINGS_MAC, settingsFixtures } from "../fake-wyze/fixtures";
 import { PATHS, startFakeWyze } from "../fake-wyze/server";
 
-const enabled = process.env.npm_lifecycle_event === "test:e2e" || process.env.CAM_UI_E2E === "1";
-const wait = { timeout: 25_000, interval: 100 };
-
-// Drive the built renderer, preload, engine and fake sources together. Each
-// session has its own profile, hidden display, fake and random DevTools port.
-async function openApp(origin: string | null, run: (evaluate: (js: string) => Promise<unknown>) => Promise<void>) {
-  if (origin !== null && !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error("Expected loopback fake");
-  const dir = await mkdtemp(join(tmpdir(), "cam-ui-M8.7-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_USER_DATA_DIR: dir, XDG_CONFIG_HOME: dir };
-  for (const key of ["DISPLAY", "WAYLAND_DISPLAY", "ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "CAM_UI_FAKE_ORIGIN", "CAM_UI_DEMO"]) delete env[key];
-  if (origin) env.CAM_UI_FAKE_ORIGIN = origin;
-  else env.CAM_UI_DEMO = "1";
-  const app = spawn(createRequire(import.meta.url)("electron"), [
-    resolve(__dirname, "../../out/main/index.js"), `--user-data-dir=${dir}`, "--remote-debugging-port=0",
-    "--ozone-platform=headless", "--disable-gpu", "--autoplay-policy=no-user-gesture-required",
-  ], { env, stdio: ["ignore", "ignore", "pipe"] });
-  const exited = once(app, "exit");
-  let port: string | undefined;
-  app.stderr.on("data", line => { port ??= /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(String(line))?.[1]; });
-  let ws: WebSocket | undefined;
-  try {
-    const page = await vi.waitFor(async () => {
-      if (!port) throw new Error("Waiting for headless Electron");
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const target = targets.find((t: { type: string; url: string }) => t.type === "page" && t.url.startsWith("file:"));
-      if (!target) throw new Error("Waiting for the built app");
-      return target.webSocketDebuggerUrl;
-    }, wait);
-    const socket = new WebSocket(page);
-    ws = socket;
-    await once(socket, "open");
-    let id = 0;
-    async function evaluate(expression: string) {
-      socket.send(JSON.stringify({ id: ++id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-      const [event] = await once(socket, "message");
-      const message = JSON.parse(event.data);
-      if (message.id !== id || message.error || message.result.exceptionDetails) throw new Error("Renderer evaluation failed");
-      return message.result.result.value as unknown;
-    }
-    await vi.waitFor(async () => expect(await evaluate("!!window.cam && !!document.querySelector('#root > *')")).toBe(true), wait);
-    if (origin) {
-      const { email, password, keyId, apiKey } = PLAIN;
-      const fields = JSON.stringify({ email, password, keyId, apiKey });
-      expect(await evaluate(`window.cam.execute("auth.login.start", {brand:"wyze",fields:${fields}}).then(r => r.ok)`)).toBe(true);
-      expect(await evaluate('window.cam.execute("camera.import", {brand:"wyze"}).then(r => r.ok)')).toBe(true);
-    }
-    await run(evaluate);
-  } finally {
-    ws?.close();
-    app.kill();
-    await exited;
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-function panel(evaluate: (js: string) => Promise<unknown>) {
-  const until = (js: string) => vi.waitFor(async () => expect(await evaluate(js), js).toBe(true), wait);
-  const click = (selector: string) => evaluate(`{
-    const element = document.querySelector('${selector}');
-    element.focus();
-    element.click();
-  }`);
-  const toggle = '[aria-labelledby="control-notifications"]';
-  const read = (on: boolean) => until(`document.querySelector('${toggle}:not([data-disabled])')?.getAttribute("aria-checked") === "${on}"`);
-  const confirm = async (label: string) => {
-    const button = `[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent === "${label}")`;
-    await until(`!!${button}`);
-    await evaluate(`${button}.click()`);
-    await until(`!document.querySelector('[role="dialog"]')`);
-  };
-  const open = async (name: string) => {
-    const hash = await evaluate(`window.cam.execute("camera.list").then(r => "#/camera/" + encodeURIComponent(r.result.find(c => c.name === "${name}").id))`);
-    await evaluate(`location.hash = ${JSON.stringify(hash)}`);
-    await until(`(() => {
-      const video = document.querySelector('[data-slot="camera-video-column"] video[data-camera-video]');
-      return !!video?.videoWidth && "#/camera/" + encodeURIComponent(video.dataset.cameraVideo) === ${JSON.stringify(hash)};
-    })()`);
-  };
-  return { until, click, toggle, read, confirm, open };
-}
-
 describe.skipIf(!enabled || process.platform !== "linux")("verified Camera controls", () => {
-  beforeAll(() => {
-    for (const script of ["streamd", "build"]) execFileSync("pnpm", [script], { cwd: resolve(__dirname, "../..") });
-  }, 120_000);
+  beforeAll(buildApp, 120_000);
 
   it("cancels and saves in demo, then reads the same value in Notifications", async () => {
     await openApp(null, async evaluate => {

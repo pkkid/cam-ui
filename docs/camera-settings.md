@@ -176,7 +176,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 
 ### Integration and review
 
-- [ ] **M8.20 Integration and regression** ([#202](https://github.com/pkkid/cam-ui/issues/202))
+- [x] **M8.20 Integration and regression** ([#202](https://github.com/pkkid/cam-ui/issues/202)) ✅ ([#224](https://github.com/pkkid/cam-ui/pull/224))
   - **After** M8.7 through M8.19
   - **Scope** Own cross-section behavior, access tests, final UX documentation and support matrix reconciliation.
   - **Files** `test/e2e/settings-*.test.ts`, security and regression tests, `docs/ux/pages/camera.md`, `docs/wyze-api/settings-*.md`, narrowly scoped integration fixes.
