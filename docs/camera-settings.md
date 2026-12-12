@@ -89,7 +89,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `src/renderer/src/features/camera/{ControlsSection,ActionsSection}.tsx`, `settings/{QuickControls,useCameraWrite}.*`, current control tests, `test/e2e/camera-settings-fake.test.ts`.
   - **Acceptance** Toggle Notifications in demo and on the fake, cancel disabling it, simulate a false success, refresh and switch cameras mid-save. UI, CLI and MCP agree. Existing motion, PTZ, siren, restart, power and supported light controls remain reachable.
 
-- [ ] **M8.8 Device and playback** ([#190](https://github.com/pkkid/cam-ui/issues/190))
+- [x] **M8.8 Device and playback** ([#190](https://github.com/pkkid/cam-ui/issues/190)) ✅ ([#211](https://github.com/pkkid/cam-ui/pull/211))
   - **After** M8.5
   - **Scope** Own Device & access and Advanced. Reuse `app.cameras.set` for local name, existing details, `stream.path.set` and `stream.quality.set`. Add relevant Wyze app guidance for firmware updates, RTSP, sharing, access history and Reset Services.
   - **Files** `src/renderer/src/features/camera/settings/{Device,Advanced,Playback}.*`, stream preference tests and `src/core/commands/stream.ts` if needed.
