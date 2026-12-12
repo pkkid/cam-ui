@@ -77,7 +77,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `src/renderer/src/features/camera/{CameraView,VideoPane}.tsx`, `settings/{index,Shell,Navigation,Rows,Overview,drafts,search}.*`, shared settings UI tests and demo shots.
   - **Acceptance** Keyboard navigation, search, no matches, unsaved changes, camera switch, narrow layout and light/dark themes work. Opening a section does not remount video or capture arrow keys meant for controls.
 
-- [ ] **M8.6 Test fixtures** ([#188](https://github.com/pkkid/cam-ui/issues/188))
+- [x] **M8.6 Test fixtures** ([#188](https://github.com/pkkid/cam-ui/issues/188)) ✅ ([#208](https://github.com/pkkid/cam-ui/pull/208))
   - **After** M8.1
   - **Scope** Own the demo and fake entry points, deterministic fault controls and request counters. Provide v4, Pan, doorbell, floodlight and limited-permission profiles.
   - **Files** `src/core/demo/{backend,settings,fixtures}.*`, `test/fake-wyze/{server,fixtures,settings,README}.*`, test helpers and tests for deterministic failure profiles.
