@@ -312,6 +312,87 @@ export const SHOTS: Record<string, Shot[]> = {
         ` },
     ];
   }),
+  /** M8.8: local drafts, shared quality and uninterrupted playback on both settings pages. */
+  "device-playback": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const check = `${TYPE_INTO}
+      const find = sel => document.querySelector(sel);
+      const assert = (ok, why) => { if (!ok) throw new Error(why); };
+      const video = find('video[data-camera-video]');
+      const player = video.srcObject;
+      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      assert(player && frames, "expected demo video");
+      find('[aria-label="Unmute"]').click();
+      const checkPlaying = async () => {
+        await pause(350);
+        assert(video === find('video[data-camera-video]') && player === video.srcObject &&
+          video.getVideoPlaybackQuality().totalVideoFrames > frames && find('[aria-label="Mute"]'), "playback interrupted");
+      };
+    `;
+    const device = `${check}
+      find('[data-category="device"]').click();
+      await pause(80);
+      assert(document.querySelectorAll('[data-camera-details]').length === 1 &&
+        document.querySelectorAll('[data-slot="camera-actions"]').length === 1, "duplicate details or actions");
+      const input = find('#local-camera-name');
+      const edit = async value => { typeInto('#local-camera-name', value); await pause(80); };
+      const button = label => [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === label);
+      await edit("Temporary");
+      find('header [aria-label="Go back"]').click();
+      await pause(220);
+      const cancel = [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent === "Cancel");
+      assert(cancel, "dirty navigation guard");
+      cancel.click();
+      await pause(300);
+      assert(input.value === "Temporary", "lost draft");
+      button("Cancel").click();
+      await pause(80);
+      assert(document.activeElement === input && input.value === "Driveway", "cancel focus or value");
+      await edit("Side gate");
+      button("Save").click();
+      await pause(350);
+      assert(find('header [aria-label^="Side gate:"]'), "rename did not reach switcher");
+      await edit("");
+      button("Save").click();
+      await pause(350);
+      assert(find('header [aria-label^="Driveway:"]'), "name did not reset");
+      await checkPlaying();
+    `;
+    const advanced = `${check}
+      find('[data-category="advanced"]').click();
+      await pause(100);
+      assert(find('[aria-label="Stream path"]') && find('[aria-label="Video quality"]'), "missing playback choices");
+      await checkPlaying();
+      const choose = async (label, value) => {
+        const el = find('[aria-label="' + label + '"]');
+        el.focus();
+        el.click();
+        await pause(180);
+        const item = [...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === value);
+        assert(item, "missing option " + value);
+        item.click();
+        await pause(500);
+      };
+      await choose("Video quality", "SD");
+      assert(find('[aria-label="Quality"]').textContent === "SD", "quality did not reach control bar");
+      await choose("Quality", "HD");
+      assert(find('[aria-label="Video quality"]').textContent === "HD", "quality did not reach Advanced");
+      await choose("Stream path", "LAN");
+      assert(find('[aria-label="Stream path"]').textContent === "LAN", "path pin did not save");
+      await choose("Stream path", "Auto");
+      assert(find('[aria-label="Stream path"]').textContent === "Auto", "path pin did not clear");
+      // Focusing the control bar above the panel can scroll a narrow view back up.
+      find('[data-slot="camera-panel"]').scrollIntoView({ block: "start" });
+    `;
+    return (["wide", "narrow"] as const).flatMap((width): Shot[] => {
+      const narrow = width === "narrow";
+      return [
+        { out: `device-${width}-${theme}.png`, theme, route: "#/camera/wyze%3A02DE00000002", wait: 2200, before: device,
+          size: narrow ? "800x1120" : "1280x1200", crop: '[data-slot="camera-panel"]', cropPad: 6 },
+        { out: `advanced-${width}-${theme}.png`, theme, route: "#/camera/wyze%3A02DE00000003", wait: 2200, before: advanced,
+          size: narrow ? "800x680" : "1280x720", crop: narrow ? "0,44,800,410" : "922,44,358,450" },
+      ];
+    });
+  }),
   /** M4.7: the Camera panel's Controls and Actions (Driveway has every control; Living room is off) and each confirm, light and dark. */
   "camera-controls": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;

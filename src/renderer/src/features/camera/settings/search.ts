@@ -1,10 +1,13 @@
-import { Bell, Cctv, Lightbulb, Moon, Move, ScanLine, type LucideIcon } from "lucide-react";
+import { Bell, Cctv, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
 import { actionRows } from "../ActionsSection";
 import { controlRows, type ControlRow } from "../ControlsSection";
 import { detailRows } from "../DetailsSection";
+import { Advanced } from "./Advanced";
+import { Device, guidanceRows } from "./Device";
+import { playbackOptions } from "./Playback";
 
 export type Destination = SettingsGroup | "pan" | "device" | "advanced";
 
@@ -44,11 +47,23 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
   add("image", "Image", Moon, ["nightVision", "statusLight", "flipped", "logo"],
     [rows.some(r => r.key === "flipped") && "rotate 180 upside down", rows.some(r => r.key === "logo") && "watermark"].filter(Boolean).join(" "));
+  const { paths, quality } = playbackOptions(camera);
+  const services = guidanceRows(camera, "advanced");
+  const playback = [paths && "Stream path", quality && "Video quality", ...services.map(([title]) => title)].filter(Boolean);
+  if (playback.length) categories.push({
+    id: "advanced", title: "Advanced", icon: SlidersHorizontal, Page: Advanced,
+    description: playback.join(", "),
+    keywords: ["playback", ...(paths ?? []).map(p => p.label), ...(quality ?? []).map(q => q.label),
+      services.length ? camera.guidance?.app : ""].join(" "),
+  });
   const actions = actionRows(camera);
+  const guidance = guidanceRows(camera, "device");
   categories.push({
-    id: "device", title: "Device details", icon: Cctv,
-    description: actions.length ? "Camera info, stream and actions" : "Camera info and stream",
-    keywords: [...detailRows(camera, undefined).map(row => row.label), ...actions.map(row => row.label), "wifi network", actions.some(a => a.key === "off") ? "power" : ""].join(" "),
+    id: "device", title: "Device & access", icon: Cctv, Page: Device,
+    description: ["Camera name", "details", camera.guidance?.topics.includes("sharing") && "sharing", actions.length && "actions"].filter(Boolean).join(", "),
+    keywords: ["local rename wifi network", ...detailRows(camera, undefined).map(row => row.label),
+      ...guidance.map(([title]) => title), guidance.length ? camera.guidance?.app : "", ...actions.map(row => row.label),
+      actions.some(a => a.key === "off") ? "power" : ""].join(" "),
   });
   return categories;
 }

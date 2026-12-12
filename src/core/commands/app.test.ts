@@ -47,6 +47,22 @@ describe("app.cameras.order", () => {
 });
 
 describe("app.cameras.set", () => {
+  it("preserves playback, group, visibility and order through local name and group edits", async () => {
+    const camera = DEMO_IDS.driveway;
+    const wall = { hidden: true, order: 0, group: "Outside" };
+    const engine = demoEngine({ settings: { groups: ["Outside"], cameras: { [camera]: wall } } });
+    await runOk("stream.quality.set", { camera, quality: "sd" }, engine);
+    await runOk("stream.path.set", { camera, path: "tutk" }, engine);
+    const prefs = async () => (await runOk<AppSettings>("app.settings.get", {}, engine)).cameras[camera];
+    const saved = { ...wall, quality: "sd", path: "tutk" };
+    await runOk("app.cameras.set", { camera, name: "Gate" }, engine);
+    expect(await prefs()).toEqual({ ...saved, name: "Gate" });
+    await runOk("app.cameras.set", { camera, name: null }, engine);
+    expect(await prefs()).toEqual(saved);
+    await runOk("app.groups.set", { groups: ["outside"] }, engine);
+    expect(await prefs()).toEqual({ ...saved, group: "outside" });
+  });
+
   it("hides, groups, orders and names a camera locally", async () => {
     const engine = demoEngine({ settings: { groups: ["Inside"] } });
     const view = await runOk<CameraView>("app.cameras.set", { camera: "Nursery", hidden: true, group: "inside", order: 2, name: " Baby " }, engine);

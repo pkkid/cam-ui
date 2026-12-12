@@ -32,6 +32,7 @@ function tidy(prefs: CameraPrefs): CameraPrefs | null {
   if (typeof prefs.order === "number") out.order = prefs.order;
   if (prefs.name) out.name = prefs.name;
   if (prefs.path) out.path = prefs.path;
+  if (prefs.quality) out.quality = prefs.quality;
   return Object.keys(out).length ? out : null;
 }
 

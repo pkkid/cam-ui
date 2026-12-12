@@ -60,8 +60,9 @@ export function detailRows(camera: CameraView, stream: StreamStatus | undefined)
 }
 
 export function DetailsSection({ camera, stream }: { camera: CameraView; stream: StreamStatus | undefined }) {
+  const offline = (stream?.state ?? camera.state) === "offline";
   return (
-    <Section title="Details">
+    <Section title="Details" description={offline ? "Offline. Showing last reported network details." : undefined}>
       <Card padded data-camera-details="">
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2.5 text-[13px]">
           {detailRows(camera, stream).map((row) => (
