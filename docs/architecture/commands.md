@@ -265,6 +265,31 @@ after a navigation, camera or account change.
 - A disabled or hidden field grants no write access. An unavailable
   value never means off. A matching read confirms configuration only.
 
+#### Detection controls (M8.10, demo only)
+
+Read `camera.settings.get` with `group: "detection"`. Each edit requires
+`camera` and the field's current `value` as `expected`. Use the returned
+`min`, `max` and `step` from the minimum for each integer separately.
+Use only the returned `choices` for `warningSound`. The motion master
+continues to use `camera.motion_detection.set`.
+
+| Command | Effect | Additional params | Capability | Field |
+| --- | --- | --- | --- | --- |
+| `camera.motion_sensitivity.set` | write, confirm a decrease | `value` integer | `motion_sensitivity` | `motionSensitivity` |
+| `camera.sound_sensitivity.set` | write, confirm a decrease | `value` integer | `sound_sensitivity` | `soundSensitivity` |
+| `camera.motion_tagging.set` | write | `enabled` boolean | `motion_tagging` | `motionTagging` |
+| `camera.motion_warning.enable` | disruptive | `confirm: true` | `motion_warning` | `motionWarning` |
+| `camera.motion_warning.disable` | write | none | `motion_warning` | `motionWarning` |
+| `camera.warning_sound.set` | write | `sound` (`voice` or `tone`) | `warning_sound` | `warningSound` |
+
+Selection never plays a preview or enables a warning. The engine checks
+the baseline in the camera queue and sends a changed value once. A fresh
+read confirms the `CameraChange` result, including numeric sensitivity.
+A conflict or mismatch reports the actual value in the error message.
+Refresh to read again after a failure. No new Wyze route is verified.
+
+#### Registering new groups
+
 - Define a group's fields in `src/core/settings-groups/camera-<feature>.ts`.
   Register its schema once in `settingsSnapshot` in that directory's
   `index.ts`. This supplies the query choices and backend reader types.

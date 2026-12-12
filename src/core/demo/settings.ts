@@ -3,6 +3,7 @@ import { BackendError } from "../errors";
 import type { CameraId, Capability, SettingsSnapshot } from "../model";
 import { settingsSnapshot } from "../settings-groups";
 import { isVisible } from "../settings-groups/field";
+import { detectionFields } from "./camera-detection";
 import { lightFields } from "./camera-lights";
 import { demoRules } from "./camera-rules";
 import type { DemoWorld } from "./backend";
@@ -40,7 +41,7 @@ export function demoSettings(world: DemoWorld, requireSignedIn: () => void, read
     },
     detection: async (id) => {
       const { settings, field, snapshot } = await read(id);
-      return snapshot("detection", { motionDetection: field("motion_detection", settings.motionDetection) });
+      return snapshot("detection", { ...detectionFields(world.camera(id), id === readOnly), motionDetection: field("motion_detection", settings.motionDetection) });
     },
     image: async (id) => {
       const { snapshot } = await read(id);

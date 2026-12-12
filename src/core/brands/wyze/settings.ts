@@ -1,4 +1,5 @@
 /** One device read supplies the wall summary and all applicable settings groups. */
+import { unknownDetection } from "./camera-detection";
 import type { Backend } from "../../backend";
 import { BackendError } from "../../errors";
 import type { CameraId } from "../../model";
@@ -126,7 +127,7 @@ export function createWyzeSettings(ctx: WyzeContext) {
     },
     detection: async (id, options) => {
       const { value, ...stamp } = await group(id, "motion_detection", options);
-      return { ...stamp, group: "detection", fields: { motionDetection: value } };
+      return { ...stamp, group: "detection", fields: { ...unknownDetection, motionDetection: value } };
     },
   };
   return { readers, read, reconcile, invalidate: (id: CameraId) => slots.delete(id) };

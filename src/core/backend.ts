@@ -8,6 +8,7 @@
  * Hotspot owned by M1.1: later stories add only small additive edits.
  */
 
+import type { DetectionKey, DetectionValue } from "./settings-groups/camera-detection";
 import type { RuleValues } from "./settings-groups/camera-rules";
 import type * as M from "./model";
 import type { Baseline, Recording } from "./settings-groups/camera-storage";
@@ -148,6 +149,7 @@ export interface Backend {
   setImage?(id: M.CameraId, update: import("./settings-groups/camera-image").ImageUpdate): Promise<void>;
   setLightPolicy?(id: M.CameraId, policy: LightPolicy, expected: LightPolicy, assertCurrent: () => void): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
+  setDetection?(id: M.CameraId, key: DetectionKey, value: DetectionValue, expected: DetectionValue): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
   /**
@@ -176,7 +178,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -195,6 +197,11 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   power: "setProperty",
   restart: "runAction",
   firmware: "runAction",
+  motion_sensitivity: "setDetection",
+  sound_sensitivity: "setDetection",
+  motion_tagging: "setDetection",
+  motion_warning: "setDetection",
+  warning_sound: "setDetection",
   motion_detection: "setProperty",
   detection_zone: "setDetectionZone",
   notifications: "setProperty",

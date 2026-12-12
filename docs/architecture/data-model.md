@@ -22,6 +22,7 @@ type Capability =
   | "quality" | "talk" | "snapshot" | "stream_path"
   | "rename" | "power" | "restart" | "firmware"
   | "motion_detection" | "notifications" | "night_vision" | "status_light" | "flip"
+  | "motion_sensitivity" | "sound_sensitivity" | "motion_tagging" | "motion_warning" | "warning_sound"
   | "spotlight" | "floodlight" | "light_policy" | "light_smart" | "ambient_light" | "siren"
   | "ptz" | "ptz_presets" | "ptz_tracking"
   | "sd_card" | "sd_recording" | "events" | "event_clips" | "event_delete";
@@ -171,6 +172,11 @@ Detection owns `motionDetection`, Image owns `nightVision`, `statusLight`,
 from the `brightness`, `mode`, `trigger`, `custom` and `ambient` policy fields.
 `light_policy` grants the base editor. `light_smart` adds Smart events and
 Custom choices. `ambient_light` grants the separate after-dark option.
+
+Detection also carries `motionSensitivity` and `soundSensitivity` as
+independent integer ranges, `motionTagging` and `motionWarning` as
+switches, and `warningSound` as a choice. These stay out of the summary.
+
 Each field has one of these availability states.
 
 | Availability | Data and presentation |
