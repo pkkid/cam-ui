@@ -43,6 +43,7 @@ import { createSocket, type Socket } from "node:dgram";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { createFakeSettings } from "./settings";
 import type { FakeAccount, FakeDevice, FakeEvent, FakeProperties } from "./fixtures";
 
 // Loaded at run time so the file also runs under plain node (type stripping needs the extension).
@@ -137,6 +138,8 @@ export type FakeWyzeOptions = {
   /** Default: fixtures.ts. */
   accounts?: readonly FakeAccount[];
   devices?: readonly FakeDevice[];
+  /** A shared camera with no permission to change settings or run actions. */
+  readOnlyCamera?: string;
   /** Requests per window before the fake answers 429 by itself. Default 300. */
   budget?: number;
   /** Default 60 000. */
@@ -170,7 +173,8 @@ export type FakeWyze = {
   hosts: { auth: string; app: string; appCore: string };
   requests: FakeRequest[];
   /** Requests to `path` so far. */
-  count(path: string): number;
+  count(path: string, mac?: string, pid?: string): number;
+  settings: ReturnType<typeof createFakeSettings>["controls"];
   /** SMS codes the fake "sent". */
   smsSent: number;
   /** Every token the fake has issued, for tests that scan output for secrets. */
@@ -211,8 +215,13 @@ export type FakeWyze = {
 if (import.meta.main) void main();
 
 export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<FakeWyze> {
+  const { signalingOrigin, readOnlyCamera } = options;
+  if (signalingOrigin !== undefined && !/^ws:\/\/127\.0\.0\.1:\d+$/.test(signalingOrigin)) {
+    throw new Error("signalingOrigin must be ws://127.0.0.1:<port>");
+  }
   const fx = await loadFixtures();
-  const accounts = (options.accounts ?? fx.ACCOUNTS).map((a) => ({ ...a }));
+  const settingsModule: typeof import("./settings") = await import(new URL("./settings.ts", import.meta.url).href);
+  const accounts = structuredClone(options.accounts ?? fx.ACCOUNTS);
   const allDevices = new Map((options.devices ?? fx.DEVICES).map((d) => [d.mac, structuredClone(d)]));
   const budget = options.budget ?? 300;
   const budgetWindowMs = options.budgetWindowMs ?? 60_000;
@@ -224,15 +233,8 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
   const limits: (FakeRateLimit & { left: number })[] = [];
   const failures: (FakeFailure & { left: number })[] = [];
   const refusals: (FakeRefusal & { left: number })[] = [];
-  const props = new Map<string, Record<string, string>>();
-  const propsOf = (d: FakeDevice): Record<string, string> => {
-    let p = props.get(d.mac);
-    if (!p) {
-      p = { ...fx.properties(d) };
-      props.set(d.mac, p);
-    }
-    return p;
-  };
+  const settings = settingsModule.createFakeSettings(allDevices, fx.properties);
+  const propsOf = settings.current;
   // Media URLs carry this; expireMedia() replaces it so earlier URLs are refused.
   let mediaSig = randomBytes(12).toString("hex");
   const mediaRefusals: { status: number; left: number }[] = [];
@@ -249,7 +251,10 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     eventsAt,
     hosts: { auth: "", app: "", appCore: "" },
     requests: [],
-    count: (path) => fake.requests.filter((r) => r.path === path).length,
+    count: (path, mac, pid) => fake.requests.filter(({ path: route, body }) =>
+      route === path && (mac === undefined || (body.device_mac ?? body.instance_id) === mac) && (pid === undefined || body.pid === pid),
+    ).length,
+    settings: settings.controls,
     smsSent: 0,
     issued: [],
     expireAccessTokens: () => {
@@ -463,11 +468,11 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       const d = device();
       if (!body.device_mac) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
-      const props = propsOf(d);
+      const props = settings.read(d);
       const params = d.device_params;
       // Only cameras have P2P keys: a device Wyze does not type as one keeps the list's (empty) ones.
       const p2p = d.product_type === "Camera" ? fx.iotcInfo(d) : { p2p_id: params.p2p_id ?? "", enr: d.enr, ip: params.ip ?? null, dtls: params.dtls ?? 0 };
-      return ok({
+      const info = {
         mac: d.mac,
         dtls: p2p.dtls,
         main_device_dtls: params.main_device_dtls ?? 0,
@@ -494,7 +499,9 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
         device_setting: {},
         device_setting_channel: params.device_setting_channel ?? 1,
         timezone_gmt_offset: d.timezone_gmt_offset,
-      });
+      };
+      await settings.wait(d.mac);
+      return ok(info);
     }
     if (path === PATHS.setProperty) {
       if (!body.device_mac || typeof body.pid !== "string" || typeof body.pvalue !== "string") return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
@@ -502,10 +509,13 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
       const p = propsOf(d);
       // Only ids the device has, with a numeric value; P3 and P5 are read-only here (power is an action).
-      if (!(body.pid in p) || body.pid === "P3" || body.pid === "P5" || !/^\d+$/.test(body.pvalue)) {
+      if (!Object.hasOwn(p, body.pid) || body.pid === "P3" || body.pid === "P5" || !/^\d+$/.test(body.pvalue)) {
         return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       }
-      p[body.pid] = body.pvalue;
+      if (d.mac === readOnlyCamera || !settings.write(d, body.pid, body.pvalue)) {
+        return send(res, 200, { code: FAKE_CODES.param, msg: "Refused", data: {} }, extra);
+      }
+      await settings.wait(d.mac, body.pid);
       return ok({});
     }
     if (path === PATHS.runAction) {
@@ -514,6 +524,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       if (!mac || !key) return send(res, 200, { code: FAKE_CODES.param, msg: "ParameterError", data: {} }, extra);
       const d = devicesOf(account).find((x) => x.mac === mac && (!body.provider_key || x.product_model === body.provider_key));
       if (!d) return send(res, 200, { code: FAKE_CODES.device, msg: "DeviceNotFound", data: {} }, extra);
+      if (d.mac === readOnlyCamera) return send(res, 200, { code: FAKE_CODES.param, msg: "Refused", data: {} }, extra);
       const p = propsOf(d);
       if (key === "power_on" || key === "power_off") {
         const on = key === "power_on";
@@ -575,7 +586,7 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
       "X-Amz-SignedHeaders": "host",
       "X-Amz-Signature": rand(32),
     });
-    const signaling = `${(options.signalingOrigin ?? fake.origin.replace(/^http/, "ws")).replace(/\/$/, "")}/kvs/?${q.toString()}`;
+    const signaling = `${(signalingOrigin ?? fake.origin.replace(/^http/, "ws")).replace(/\/$/, "")}/kvs/?${q.toString()}`;
     const turnUser = `${Math.floor(now / 1000) + ttlSec}:fake-${rand(6)}`;
     const turnCredential = rand(16);
     const authToken = `fake-kvs-${rand(16)}`;
@@ -609,12 +620,23 @@ export async function startFakeWyze(options: FakeWyzeOptions = {}): Promise<Fake
     unreachable.device_params.ip = silent.address;
     fake.unreachable = { mac: unreachable.mac, address: silent.address };
   }
-  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    const failed = (err: Error) => {
+      silent?.socket.close();
+      reject(err);
+    };
+    server.once("error", failed);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", failed);
+      resolve();
+    });
+  });
   const { port } = server.address() as AddressInfo;
   fake.origin = `http://127.0.0.1:${port}`;
   fake.hosts = { auth: fake.origin, app: fake.origin, appCore: fake.origin };
   fake.close = () =>
     new Promise<void>((resolve) => {
+      fake.settings.reset();
       silent?.socket.close();
       server.closeAllConnections();
       server.close(() => resolve());
@@ -702,8 +724,6 @@ async function main(): Promise<void> {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const signalingOrigin = arg("--signaling-origin");
-  // Only the fake KVS peer's loopback origin: get-streams hands it to the app.
-  if (signalingOrigin !== undefined && !/^ws:\/\/127\.0\.0\.1:\d+$/.test(signalingOrigin)) throw new Error("--signaling-origin must be ws://127.0.0.1:<port>");
   const fake = await startFakeWyze({ port: Number(arg("--port") ?? "0"), ...(signalingOrigin ? { signalingOrigin } : {}), unreachable: argv.includes("--unreachable") });
   process.stdout.write(`${JSON.stringify({ event: "ready", origin: fake.origin })}\n`);
   const parentPid = Number(arg("--parent-pid") ?? "0");

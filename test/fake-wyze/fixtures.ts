@@ -424,3 +424,21 @@ export const PLAIN = ACCOUNTS[0] as FakeAccount;
 export const TOTP = ACCOUNTS[1] as FakeAccount;
 export const SMS = ACCOUNTS[2] as FakeAccount;
 export const EMPTY = ACCOUNTS[3] as FakeAccount;
+
+/** Opt in so the capture and playback suites keep their original device lists. */
+export const SETTINGS_MAC = {
+  v4: "02AA00000003",
+  pan: "02AA00000007",
+  doorbell: "02AA00000009",
+  floodlight: "02AA00000008",
+  limited: "02AA0000000F",
+} as const;
+
+export function settingsFixtures() {
+  const macs: string[] = Object.values(SETTINGS_MAC);
+  const devices = structuredClone(DEVICES.filter((d) => macs.includes(d.mac)));
+  devices.push(camera(SETTINGS_MAC.limited, "Shared", "HL_CAM4", 15));
+  const accounts = [PLAIN, TOTP, SMS].map((a) => ({ ...a, devices: [...macs] }));
+  accounts.push({ ...EMPTY, devices: [] });
+  return { accounts, devices, readOnlyCamera: SETTINGS_MAC.limited };
+}
