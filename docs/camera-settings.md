@@ -8,6 +8,13 @@ Started December 11, 2026 · [Parent #182](https://github.com/pkkid/cam-ui/issue
 
 The maintainer approved M7 commit [`ecc1ca6`](https://github.com/pkkid/cam-ui/commit/ecc1ca6dae9765bb6db342493ae1fa7ff1eba0b7) as the baseline for `milestone/M8`. M7.R and its [streaming and release checks](wyze-streaming.md) remain open.
 
+**Review prepared December 12, 2026.** The [M8 review](reviews/M8.md)
+records the checks and [remaining manual work](reviews/M8.md#manual-checks).
+See the [support matrix](wyze-api/settings-support.md) for each model.
+Notifications and coupled motion now check fresh configuration. The new
+device workflows remain demo only. Both real lamp outputs are withheld.
+Maintainer approval and merge into `main` are pending.
+
 ## What exists and what needs proof
 
 | Starting point at `ecc1ca6` | Consequence for M8 |
@@ -182,7 +189,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
   - **Files** `test/e2e/settings-*.test.ts`, security and regression tests, `docs/ux/pages/camera.md`, `docs/wyze-api/settings-*.md`, narrowly scoped integration fixes.
   - **Acceptance** All scenarios below pass. Every setting has a recorded disposition per relevant profile. Ship a list of what works directly, what needs the mobile app and what remains unknown.
 
-- [ ] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203))
+- [x] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203)) ✅ [Review prepared](reviews/M8.md). Approval and merge remain with the maintainer.
   - **After** M8.20 and any device enablement selected for this release
   - **Scope** Collect manual checks in `docs/reviews/M8.md` and review evidence against each advertised capability.
   - **Files** `docs/reviews/M8.md`, `docs/roadmap.md`, `docs/camera-settings.md`.

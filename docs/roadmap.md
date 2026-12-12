@@ -33,7 +33,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
 | M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | M7.R and release gates remain open |
-| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | In progress ([#182](https://github.com/pkkid/cam-ui/issues/182)) |
+| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | ✅ [Review prepared](reviews/M8.md). Maintainer approval and merge pending ([#182](https://github.com/pkkid/cam-ui/issues/182)) |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
 surfaces, keychain, themes, palette) still fit a brand-neutral camera model
@@ -1029,6 +1029,25 @@ Begin with the [Wyze streaming workstream](wyze-streaming.md). Its release gates
 Goal: full screen wall, settings complete, installers, website, first
 public beta.
 
+**Carried from M8 for M7.R and release polish**
+
+- Keep the [release measurements](wyze-streaming.md#release-measurements)
+  open, including first presented frame, load and resource figures, 100
+  switches, the eight-hour soak, packaged playback and privacy on all
+  three platforms. Reconcile [M6's unchecked list](reviews/M6.md#manual-checks)
+  and the M3 to M5 checks it references with current fallback and recovery.
+- Repeat the [playback and audio checks](wyze-streaming.md#hardware-boundary)
+  on approved equipment. Check real focus loss, microphone release, native
+  controls, keyboard and screen reader feedback, theme contrast and whether
+  the desktop decoder can be identified during fallback. Keep decoding automatic.
+- Qualify delivery, recording and owner versus shared scope for the two
+  existing switches, starting with v3/v4. Narrow the Notifications warning
+  about who stops receiving alerts until that scope is known. Keep Outdoor
+  v2 motion hidden pending separate evidence.
+- Align the CLI, MCP and wall messages for power, siren and restart with
+  the Camera panel. Say that the action was requested until its physical
+  result is observable.
+
 ## M8: Per-camera settings
 
 M8 started on December 11, 2026 under [#182](https://github.com/pkkid/cam-ui/issues/182).
@@ -1044,3 +1063,42 @@ tracks dependencies, file ownership and acceptance for each issue.
 | [Foundations and first usable release](camera-settings.md#foundations-and-first-usable-release) | [M8.1](https://github.com/pkkid/cam-ui/issues/183), [M8.2](https://github.com/pkkid/cam-ui/issues/184), [M8.3](https://github.com/pkkid/cam-ui/issues/185), [M8.4](https://github.com/pkkid/cam-ui/issues/186), [M8.5](https://github.com/pkkid/cam-ui/issues/187), [M8.6](https://github.com/pkkid/cam-ui/issues/188), [M8.7](https://github.com/pkkid/cam-ui/issues/189), [M8.8](https://github.com/pkkid/cam-ui/issues/190) |
 | [Feature stories](camera-settings.md#feature-stories) | [M8.9](https://github.com/pkkid/cam-ui/issues/191), [M8.10](https://github.com/pkkid/cam-ui/issues/192), [M8.11](https://github.com/pkkid/cam-ui/issues/193), [M8.12](https://github.com/pkkid/cam-ui/issues/194), [M8.13](https://github.com/pkkid/cam-ui/issues/195), [M8.14](https://github.com/pkkid/cam-ui/issues/196), [M8.15](https://github.com/pkkid/cam-ui/issues/197), [M8.16](https://github.com/pkkid/cam-ui/issues/198), [M8.17](https://github.com/pkkid/cam-ui/issues/199), [M8.18](https://github.com/pkkid/cam-ui/issues/200), [M8.19](https://github.com/pkkid/cam-ui/issues/201) |
 | [Integration and review](camera-settings.md#integration-and-review) | [M8.20](https://github.com/pkkid/cam-ui/issues/202), [M8.R](https://github.com/pkkid/cam-ui/issues/203) |
+
+### M8.R Review ✅
+
+The [review](reviews/M8.md) is prepared. [#203](https://github.com/pkkid/cam-ui/issues/203)
+and the parent remain In Progress until the maintainer merges the milestone
+PR into `main`. No release is authorized.
+
+### Unassigned follow-up
+
+Carried from M8 outside the milestone. The [device evidence issues](https://github.com/pkkid/cam-ui/issues?q=is%3Aissue%20in%3Abody%20%22Blocked%20on%20device%20evidence%22)
+remain Todo while blocked on evidence. The [manual checks](reviews/M8.md#manual-checks)
+give owners, model limits, expected results and risks. Require a permitted
+route, firmware and role evidence, separate read and write proof, fresh
+readback and negative tests for each combination before enabling it.
+
+- **Lighting** (#225, #226). Keep Cam v4 spotlight and Floodlight v2
+  output withheld. This supersedes M6's provisional floodlight decision.
+  Verify visible output, levels, modes, overrides, each trigger and ambient
+  light separately.
+- **Detection** (#227 to #234). Verify grid encoding, rotation, pose,
+  portrait and PIR behavior by family. Verify the two scales, tagging,
+  silent sound selection and confirmed warning independently.
+- **Events and alerts** (#235, #236). Establish separate recording and
+  delivery rules, eligibility, trigger and schedule interactions, active
+  summaries and independent smoke and CO recognition.
+- **microSD** (#237, #238). Prove status, units, card identity, power limits
+  and footage in each mode. Keep format separate and disabled without a safe
+  same-card, permission, interruption and completion check.
+- **Image and audio** (#239 to #242). Confirm each night mode, threshold,
+  IR choice, indicator, rotation, overlay and recorded sound independently.
+  Fix the [image evidence link](wyze-api/settings-session.md#image-and-recorded-sound-m815)
+  in the support matrix when updating it.
+- **Pan, doorbells and clock** (#243 to #245). Check travel, tracking,
+  speed, Home versus reset, waypoints, scan and zone retention. Prove
+  installed chimes separately from press alerts and phone calls. Establish
+  time source, offsets, drift and a verified sync result.
+- **Integration process.** Add shared registration and catalogue files
+  to the Milestone runs checklist. Test both sides of each conflict
+  resolution and verify CI on the resulting head.
