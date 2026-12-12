@@ -99,7 +99,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
 
 Each feature owns its section under `src/renderer/src/features/camera/settings/`, its command module under `src/core/commands/`, demo behavior, domain fixtures and tests. Use the shared contracts from M8.1. The following stories include real adapters where the evidence is ready. A demo-only outcome must be labelled as such in the PR and review. Record remaining device work using the follow-up rule below.
 
-- [ ] **M8.9 Detection zone** ([#191](https://github.com/pkkid/cam-ui/issues/191))
+- [x] **M8.9 Detection zone** ([#191](https://github.com/pkkid/cam-ui/issues/191)) ✅ ([#216](https://github.com/pkkid/cam-ui/pull/216))
   - **After** M8.3, M8.4, M8.5, M8.6
   - **Scope** Overlay the existing video. Support on/off, paint, erase, undo per stroke, select all, clear, count, Save and Cancel.
   - **Files** `src/renderer/src/features/camera/settings/zone/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-zone.ts`, `test/fake-wyze/zone.ts`, matching tests and domain docs.

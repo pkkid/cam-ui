@@ -111,7 +111,8 @@ purpose (turn off, motion detection off) is `disruptive` or a
   until you turn it back on."
 - **`confirmWhen` writes** ask only when this run reduces monitoring:
   `camera.motion_detection.set` and `camera.notifications.set` with
-  `enabled: false`, `camera.ptz.tracking.set` never.
+  `enabled: false`, and `camera.detection_zone.set` when any previously
+  watched square is excluded. `camera.ptz.tracking.set` never asks.
 - The UI confirms in its dialog, the CLI needs `--confirm`, MCP agents pass
   `confirm: true` themselves. Never remembered between calls.
 
@@ -191,6 +192,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.on` | write | `camera` | `power` | Turns a camera back on. Works on a camera that is off; an offline one answers `camera_offline` | v1 |
 | `camera.off` | disruptive | `camera` | `power` | Privacy mode: stops streaming, recording and detection (and a sounding siren) | v1 |
 | `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
+| `camera.detection_zone.set` | write, `confirmWhen` coverage shrinks | `camera`, `enabled`, `mask`, `expected` | `detection_zone` | Returns the verified zone snapshot. Demo only | M8 |
 | `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
 | `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
 | `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
@@ -261,6 +263,24 @@ after a navigation, camera or account change.
   Send once and verify with fresh data. Narrowing coverage, recording or
   alerts requires confirmation. Destructive actions need independent
   permission even when status is readable.
+
+### Detection zone
+
+Read `camera.settings.get` with `group: "zone"`. Copy the camera id and
+build `expected` from the snapshot's `view`, `fields.enabled.value` and
+`fields.mask.value` as `{ view, enabled, mask }`. Both fields must be
+supported and the snapshot fresh. Each mask is a string of `columns × rows`
+digits, left to right from the displayed top left, row by row. A 1
+includes the square. Rotation is already applied. Table output summarizes
+coverage. Use JSON or MCP to edit. Audit redacts both masks.
+
+Pass `camera`, `expected`, the new `enabled` flag and `mask` to
+`camera.detection_zone.set`. Enable at least one square or turn the zone
+off with the saved mask unchanged. Off covers the entire picture. Removing
+any coverage needs approval even if the count stays the same. Changes
+access is required on CLI and MCP. A changed view or baseline blocks the
+write. On conflict, mismatch or failed verification read again before
+editing. Never automatically replay a save.
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 

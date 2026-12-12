@@ -290,3 +290,15 @@ describe("readAudit", () => {
     expect(await readAudit(file, { now, limit: 20 })).toMatchObject({ weekTotal: 1, mcpLastAt: new Date(now - 60_000).toISOString(), entries: [{ id: "camera.list", surface: "mcp" }] });
   });
 });
+
+it.each(["cli", "mcp"] as const)("redacts both masks from rejected %s inputs before serialization", async surface => {
+  const path = join(dir, "audit.jsonl");
+  const engine = createEngine({ backends: [createDemoBackend()], surface, onExecuted: auditHook(fileAudit(path)) });
+  const params = { camera: "demo", enabled: true, mask: "101010111101", expected: { mask: "001110101110", enabled: false } };
+  expect(await engine.execute("camera.detection_zone.set", params)).toMatchObject({ ok: false, error: { code: "bad_params" } });
+  const text = await readFile(path, "utf8");
+  expect(text).not.toContain(params.mask);
+  expect(text).not.toContain(params.expected.mask);
+  expect(JSON.parse(text).params).toEqual({ ...params, mask: "[removed]", expected: { enabled: false, mask: "[removed]" } });
+  expect(redactParams({ MASK: "hidden", unmasked: true })).toEqual({ MASK: "[removed]", unmasked: true });
+});

@@ -88,6 +88,19 @@ so the player and Today retain their space even in short windows.
   The app checks firmware and service availability. Cam UI never requests
   sharing records, access history or RTSP credentials for these pages.
 
+**Detection zone** (demo) overlays the existing live picture. Letterbox
+bars stay outside the grid. Choose Add or Erase and drag, or Tab into the
+grid, move with the arrow keys and toggle with Space. Selected squares
+have a dot. Undo reverses a stroke, Select all or Clear. The active count
+updates while editing. Editing and Save require live video.
+
+Cancel restores the last confirmed selection. Turning the zone off
+watches the whole picture and keeps the saved squares for next time.
+Save checks for at least one active square and asks before excluding any
+previously watched square. A failed save keeps the draft. Reload reads
+the camera again and keeps the draft if the saved state is unchanged.
+Moving or rotating the camera invalidates edits based on the old view.
+
 The unfiltered overview also keeps these sections available directly,
 stacked 24px apart in the usual section cards.
 
