@@ -77,6 +77,14 @@ so the player and Today retain their space even in short windows.
   saved a change, compare the saved values with the draft and Cancel to
   load them. Retry only reads. These controls currently appear in demo
   only. The [lamp evidence](../../wyze-api/settings-session.md) is incomplete.
+- **Detection** shares the Motion detection switch and its confirmation
+  with Quick controls. When available, Detection zone opens its own editor.
+  In demo, each sensitivity slider shows its own scale and sends one change
+  on release or keyboard adjustment. Lowering sensitivity asks first because
+  the camera may miss events. Motion tagging outlines movement. Enabling
+  Motion warning asks before the camera can make a sound. While enabled,
+  Warning sound offers only this camera's choices. Selection is silent.
+  Failed changes show the requested value and a read-only Refresh.
 - **Device & access** shares Details and Actions with the overview. The
   camera name is local to this computer. Save changes only the name
   (`app.cameras.set`), preserving group, order, visibility, path and quality.

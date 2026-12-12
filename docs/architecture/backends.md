@@ -100,6 +100,13 @@ and validates the snapshot against the feature schema. Check the returned
 camera and group against the request. Keep raw ids, unknown bits, URLs
 and credentials inside the adapter. Use a safe error for invalid responses.
 
+The demo implements `setDetection` for the five additional
+[Detection fields](commands.md#detection-controls-m810-demo-only).
+It rechecks capability, availability, limits and choices at dispatch.
+The existing motion master keeps its own `setProperty` route. Wyze reports
+the five new fields as unknown pending [cloud](../wyze-api/settings-cloud.md)
+or [session](../wyze-api/settings-session.md) evidence.
+
 `fresh: true` asks the reader to bypass its cached value, still respecting
 rate limits. Report a temporary read failure separately from support.
 Reading a group grants no permission to change it or run an action.
