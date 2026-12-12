@@ -149,6 +149,8 @@ export interface Backend {
   setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
   setImage?(id: M.CameraId, update: import("./settings-groups/camera-image").ImageUpdate): Promise<void>;
   setLightPolicy?(id: M.CameraId, policy: LightPolicy, expected: LightPolicy, assertCurrent: () => void): Promise<void>;
+  /** Return the new revision for same-card verification. Never a generic action. */
+  formatSd?(camera: M.Camera, cardRevision: number): Promise<number>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   setDetection?(id: M.CameraId, key: DetectionKey, value: DetectionValue, expected: DetectionValue): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
@@ -179,7 +181,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setPan" | "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setPan" | "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "formatSd" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -230,7 +232,8 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   ptz_scan: "setPan",
   ptz_reset: "setPan",
   ptz_waypoints: null,
-  sd_card: "runAction",
+  sd_card: null, // settings.storage is a reader, not an action.
+  sd_format: "formatSd",
   sd_recording: "setSdRecording",
   events: "events",
   event_rules: "setRules",

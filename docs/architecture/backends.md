@@ -173,7 +173,16 @@ capacity and free space. Its `cardRevision` changes on card replacement
 or scenario reset, even at identical capacity. The revision is local
 to demo and contains no device identifier. `setSdRecording` checks
 `sd_recording`, the same ready card, prior configuration and allowed
-modes at dispatch. No real backend offers either operation pending
+modes at dispatch.
+
+Only the invented Driveway and Nursery profiles explicitly grant
+`sd_format`. Backyard allows local recording without format permission.
+The dedicated `formatSd` method rechecks the target and grant, clears
+only the in-memory used space and advances the revision. It preserves
+local recording preferences, recorded sound and events. Account changes
+and replacement cameras also invalidate outstanding revisions. The generic
+action dispatcher rejects format requests. No real backend offers these
+storage operations pending
 [session evidence](../wyze-api/settings-session.md#microsd-m813-m814).
 
 ### Image and audio

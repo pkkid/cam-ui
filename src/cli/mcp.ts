@@ -157,6 +157,16 @@ export function toolResult(info: CommandInfo, result: unknown): CallToolResult {
   return { structuredContent: structured, content: [{ type: "text", text: JSON.stringify(result ?? null) }] };
 }
 
+// Demo normally has no host grant. Explicit Full-only tools also need the engine's current grant.
+async function permitted(engine: Engine, commands: CommandInfo[], grant: Grant) {
+  const visible = commands.filter(info => allows(grant, info));
+  const ids = new Set<string>();
+  for (const info of visible) {
+    if (info.access !== "full" || await engine.canExecute(info.id)) ids.add(info.id);
+  }
+  return ids;
+}
+
 /**
  * Builds the server for an engine. The caller connects it to a transport.
  * `serverInfo.version` is the app version from package.json.
@@ -176,21 +186,23 @@ export function createMcpServer(engine: Engine, opts: McpOptions = {}, version =
    * until it reconnects.
    */
   let advertised: string | null = null;
-  const grantKey = (g: Grant) => `${g.level}|${g.secrets}|${g.images}`;
-  const checkGrant = async (): Promise<Grant> => {
+  const listing = async () => {
     const grant = await readGrant();
-    if (advertised !== null && grantKey(grant) !== advertised) {
-      advertised = grantKey(grant);
+    const ids = await permitted(engine, exposed, grant);
+    return { ids, key: `${grant.level}|${grant.secrets}|${grant.images}|${[...ids].join(",")}` };
+  };
+  const checkGrant = async () => {
+    const { key } = await listing();
+    if (advertised !== null && key !== advertised) {
+      advertised = key;
       await server.sendToolListChanged().catch(() => undefined);
     }
-    return grant;
   };
 
-  // Listed by the grant set in the window, read on each list; the engine refuses the rest on call.
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const grant = await readGrant();
-    advertised = grantKey(grant);
-    return { tools: tools.filter(({ info }) => allows(grant, info)).map(({ tool }) => tool) };
+    const { ids, key } = await listing();
+    advertised = key;
+    return { tools: tools.filter(({ info }) => ids.has(info.id)).map(({ tool }) => tool) };
   });
 
   const watchMs = opts.watchMs ?? WATCH_MS;
@@ -209,7 +221,12 @@ export function createMcpServer(engine: Engine, opts: McpOptions = {}, version =
     const info = byName.get(request.params.name);
     if (!info) return errorResult("unknown_command", `Unknown tool "${request.params.name}".`);
     const params: Record<string, unknown> = { ...(request.params.arguments ?? {}) };
-    const outcome = await engine.execute(info.id, params);
+    const guard = info.access === "full" ? async () => allows(await readGrant(), info) : undefined;
+    if (guard && !await guard()) {
+      await checkGrant().catch(() => undefined);
+      return errorResult("access_denied", "This command needs Full access.");
+    }
+    const outcome = await engine.execute(info.id, params, undefined, guard);
     // A refusal means the grant may have changed since the client listed; tell it at once.
     if (!outcome.ok && outcome.error.code === "access_denied") await checkGrant().catch(() => undefined);
     if (!outcome.ok) return errorResult(outcome.error.code, outcome.error.message);
@@ -279,7 +296,7 @@ export async function runMcp(argv: string[], io: CliIo, makeEngine: EngineFactor
   });
   await server.connect(transport);
   const now = await grant();
-  const serving = exposedCommands(engine.commands(), args).filter((c) => allows(now, c)).length;
+  const serving = (await permitted(engine, exposedCommands(engine.commands(), args), now)).size;
   const limits = [now.level === "full" ? null : `access: ${now.level}`, now.secrets ? null : "secrets hidden", now.images ? null : "images off"]
     .filter(Boolean)
     .join(", ");

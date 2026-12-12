@@ -110,6 +110,12 @@ so the player and Today retain their space even in short windows.
   keep their confirmed values while saving. A conflict or failed verification
   keeps the requested change visible with an option to discard and reload.
   Record sound links to Image only when the shared setting is available.
+- **Maintenance** appears below microSD settings for a ready demo card
+  with separate format permission. Choose **Format…** and type the exact
+  camera name shown, including capitalization. Cancel or Esc leaves the
+  card alone. The window shows progress, checks status again and reports
+  completion only after verification. On interruption use **Refresh** to
+  check the card. There is no automatic retry.
 
 **Notifications** shares its push switch, pending change and confirmed
 value with Quick controls. Turning it off asks first and keeps recording
@@ -174,8 +180,7 @@ stacked 24px apart in the usual section cards.
    "Disruptive" label, each asking first in the yellow confirm ("Sound siren
    on Driveway?", "Restart Driveway?", "Turn off Driveway?") with the
    engine's message. After the siren sounds its button reads **Stop siren**
-   (no confirm) for the 30 seconds it sounds by itself. Later: Format SD
-   card… with "Destructive".
+   (no confirm) for the 30 seconds it sounds by itself.
 
 The hero rule does not apply here: the video is the header.
 

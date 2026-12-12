@@ -7,6 +7,7 @@ import { Switch } from "~/components/ui/switch";
 import { ChoiceSelect } from "~/features/settings/parts";
 import type { Baseline, Recording, Storage } from "../../../../../../core/settings-groups/camera-storage";
 import { useConfirm } from "../../ControlsSection";
+import { FormatCard } from "../format";
 import { useCameraDraft } from "../drafts";
 import { SettingRow, UnavailableRow } from "../Rows";
 import type { SettingsPageProps } from "../search";
@@ -89,6 +90,7 @@ export function StorageFields({ fields, disabled, change, retry }: {
 export function StoragePage({ camera, link }: SettingsPageProps) {
   const { data, error, loading, refetch } = useQuery<Storage>("camera.sd.get", { camera: camera.id });
   const { confirm, dialog } = useConfirm();
+  const [formatting, setFormatting] = useState(false);
   const [saving, setSaving] = useState<Recording | null>(null);
   const [failure, setFailure] = useState<{ draft: Recording; message: string } | null>(null);
   const generation = useRef(0);
@@ -113,7 +115,7 @@ export function StoragePage({ camera, link }: SettingsPageProps) {
     if (current === generation.current && !result.error) setFailure(null);
   };
   const change = async ({ expected, next }: Edit) => {
-    if (pending.current || failure || loading) return;
+    if (pending.current || failure || loading || formatting) return;
     pending.current = true;
     const current = generation.current;
     const params = { camera: camera.id, ...next, expected };
@@ -147,13 +149,13 @@ export function StoragePage({ camera, link }: SettingsPageProps) {
   const image = camera.capabilities.some((cap: string) => cap === "record_sound") ? link("image") : undefined;
   return (
     <Section title="microSD card" data-storage="" tools={
-      <Button variant="ghost-muted" aria-label="Refresh card status" onClick={refresh} disabled={loading || !!saving || !!failure}>
+      <Button variant="ghost-muted" aria-label="Refresh card status" onClick={refresh} disabled={loading || !!saving || !!failure || formatting}>
         <RefreshCw /> Refresh
       </Button>
     }>
       <Card className="divide-y divide-border/50">
         {error || data?.stale ? <UnavailableRow title="Card status" retry={refresh} loading={loading} />
-          : data ? <StorageFields fields={data.fields} disabled={!!saving || !!failure || loading} change={change} retry={refresh} />
+          : data ? <StorageFields fields={data.fields} disabled={!!saving || !!failure || loading || formatting} change={change} retry={refresh} />
           : <p role="status" className="px-3.5 py-3 text-sm text-muted-foreground">Checking card…</p>}
         {image && <SettingRow title="Record sound" description="Shared with event clips">
           <Button variant="ghost-muted" size="tool" onClick={image}>Image <ChevronRight /></Button>
@@ -167,6 +169,8 @@ export function StoragePage({ camera, link }: SettingsPageProps) {
       </div>}
       <p className="text-xs text-muted-foreground">These settings don’t change cloud recording or alerts.</p>
       {dialog}
+      <FormatCard camera={camera} card={error ? undefined : data} disabled={loading || !!saving || !!failure}
+        setBusy={setFormatting} refresh={() => refetch({ fresh: true })} />
     </Section>
   );
 }

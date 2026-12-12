@@ -54,7 +54,8 @@ export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Qu
   categories.push(...alertsCategory(camera, rows, quick));
   if (camera.capabilities.includes("sd_card")) categories.push({
     id: "storage", title: "microSD card", icon: HardDrive, Page: StoragePage,
-    description: "Storage and local recording", keywords: "sd card space capacity free status recording mode continuous events only",
+    description: "Storage and local recording", keywords: "sd card space capacity free status recording mode continuous events only" +
+      (camera.capabilities.includes("sd_format") ? " maintenance format erase" : ""),
   });
   const outputs = rows.filter(row => row.key === "spotlight" || row.key === "floodlight");
   const policy = camera.capabilities.includes("light_policy");

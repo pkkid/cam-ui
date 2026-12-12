@@ -83,7 +83,10 @@ export function secretField(value: unknown, at = "", seen = new Set<object>()): 
 // ---------------------------------------------------------------------------
 // Main side
 
-export type SenderEvent = { senderFrame?: { url: string } | null };
+export type SenderEvent = {
+  senderFrame?: { url: string; detached?: boolean; isDestroyed?(): boolean } | null;
+  sender?: { isDestroyed(): boolean };
+};
 
 /** The parts of Electron's `ipcMain` used here. */
 export interface IpcMainLike {
@@ -120,8 +123,12 @@ const isColor = (v: unknown): v is string => typeof v === "string" && v.length <
 /** Wires the channels. Returns a function that removes them again. */
 export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void {
   const trusted = (e: SenderEvent) => {
-    const url = e.senderFrame?.url;
-    return typeof url === "string" && opts.isAppUrl(url);
+    try {
+      const url = e.senderFrame?.url;
+      return typeof url === "string" && opts.isAppUrl(url);
+    } catch {
+      return false;
+    }
   };
 
   ipcMain.handle(IPC.execute, async (e, id, params, options) => {
@@ -134,7 +141,20 @@ export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void 
     if (name === "stream.talk.stop") opts.microphone?.cancel();
     let res: ExecuteResult;
     try {
-      res = await opts.engine.execute(name, params, fresh ? { fresh } : undefined);
+      const frame = name === "camera.sd.format" ? e.senderFrame : undefined;
+      const sender = e.sender;
+      const route = frame?.url;
+      const guard = name === "camera.sd.format" ? (camera?: string) => {
+        try {
+          if (!frame || !route || e.senderFrame !== frame || frame.detached || frame.isDestroyed?.() ||
+              !sender || e.sender !== sender || sender.isDestroyed() || frame.url !== route || !trusted(e)) return false;
+          const match = /^#\/camera\/([^/?]+)(?:\?.*)?$/.exec(new URL(route).hash);
+          return !!match?.[1] && decodeURIComponent(match[1]) === camera;
+        } catch {
+          return false;
+        }
+      } : undefined;
+      res = await opts.engine.execute(name, params, fresh ? { fresh } : undefined, guard);
     } catch {
       // execute never throws; this guards the IPC boundary anyway.
       return { ok: false, error: { code: "network_error", message: "The app could not run that command." } };

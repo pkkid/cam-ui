@@ -82,6 +82,10 @@ export interface CommandContext {
   readonly host: HostInfo;
   /** The camera the `camera` param resolved to, for camera-scoped commands that take one; else null. */
   readonly camera: Camera | null;
+  /** Original camera selection, before resolving it to an id. */
+  readonly cameraRef?: string;
+  /** Recheck this command's access and initiating surface just before dispatch. */
+  reauthorize(): Promise<void>;
   /** A settings operation must still belong to the same account and camera revision. */
   assertCurrent(): void;
   /** Every camera from every signed-in backend (cached under the `cameras` topic). */
