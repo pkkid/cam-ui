@@ -59,7 +59,7 @@ a new field or establish that a shared user can write it.
 | `HL_PAN2` | Yes | Yes | Power |
 | `HL_PAN3` | Yes | Yes | Power |
 | `HL_PANP` | Yes | Yes | Power |
-| `HL_CFL2` | Yes | Yes | Power, disputed floodlight |
+| `HL_CFL2` | Yes | Yes | Power. Floodlight disabled |
 | `WYZEDB3` | Yes | Yes | Restart, no power |
 | `HL_DB2` | Yes | Yes | No power |
 | `HL_WCO2` | Yes | No | Power. Outdoor exception below |
@@ -171,7 +171,7 @@ clear choices when a master changes, or send event codes as setting IDs.
 | Setting and model | Read evidence | Write evidence and decision |
 | --- | --- | --- |
 | Spotlight output, `HL_CAM4` | [Mobile change](endpoints.md#property-ids) correlates with `P1063` (2 on, 1 off). `spotlight_status` is type-only. | A matching echo can leave the lamp dark. Keep the capability absent and refuse direct writes. |
-| Floodlight output, `HL_CFL2` | No capture for this model | [M6](../reviews/M6.md) kept `P1056` (1 on, 2 off) provisionally. [wyzeapy](https://github.com/SecKatie/wyzeapy/blob/1525e097ef6a68eaf903a486d7cc806dff83978e/src/wyzeapy/services/camera_service.py#L243-L273) uses a generic accessory route. A [model-specific report](https://github.com/jdeath/WYZE-HL_CFL2-LightToggle/blob/80b7a5da1e676808ff023b3dbd1ac0f875053d11/README.md#L3) says it fails. Withhold in M8 pending physical proof, including at the capability source. |
+| Floodlight output, `HL_CFL2` | No capture for this model | [M6](../reviews/M6.md) kept `P1056` (1 on, 2 off) provisionally. [wyzeapy](https://github.com/SecKatie/wyzeapy/blob/1525e097ef6a68eaf903a486d7cc806dff83978e/src/wyzeapy/services/camera_service.py#L243-L273) uses a generic accessory route. A [model-specific report](https://github.com/jdeath/WYZE-HL_CFL2-LightToggle/blob/80b7a5da1e676808ff023b3dbd1ac0f875053d11/README.md#L3) says it fails. M8.16 removed the mapping pending physical proof. |
 | Brightness, v4 | No verified scale | Need actual choices and visible levels. Do not infer Low/High from the mockup. |
 | [Brightness](https://support.wyze.com/hc/en-us/articles/21939362477851-Can-I-change-the-brightness-of-the-floodlights), Floodlight v2 | Dimming documented | Need units, range, steps and observed levels. Lumens do not define wire values. |
 | Manual vs automatic, v4 | [Wyze](https://support.wyze.com/hc/en-us/articles/24155558345115-The-spotlight-on-my-Wyze-Cam-v4-isn-t-turning-on-when-motion-is-detected) separates live toggle from Motion | Need stored mode and override lifetime. Do not fire the lamp to save policy. |
@@ -181,8 +181,10 @@ clear choices when a master changes, or send event codes as setting IDs.
 | Custom triggers, either lamp | No verified selections | Need independent encoding and preservation tests. Never reuse event-rule bits. |
 | Ambient light, Floodlight v2 | Wyze documents a dim mode | Need enable, level, schedule and transition proof independent of main brightness |
 
-Test an echo-only fake that accepts a write and mirrors the value without
-output. This must never qualify a model. Check actual on/off, brightness
+The [echo fixture](../../test/fake-wyze/lights.ts) mirrors changes without
+output. [Adapter tests](../../src/core/brands/wyze/controls.test.ts) and
+[CLI and MCP tests](../../src/cli/camera-lights.test.ts) verify refusal with
+zero writes for both models. Check actual on/off, brightness
 and automatic triggers separately on test hardware, restoring the original
 state. A session route needs its own M8.3 evidence.
 

@@ -2,7 +2,7 @@
 
 M8.3 · [#185](https://github.com/pkkid/cam-ui/issues/185) · Checked 2026-12-11 against `fe69ca5`.
 
-**No new session setting qualifies for a real Wyze write.** Preserve the existing Pan v3 movement commands as requests. Keep Cam v4 spotlight disabled. For M8, withhold the existing Floodlight v2 output switch at the backend until an owner verifies the lamp. This inventory changes no capabilities.
+**No new session setting qualifies for a real Wyze write.** Preserve the existing Pan v3 movement commands as requests. Keep Cam v4 spotlight disabled. M8.16 also withholds the Floodlight v2 output switch at the backend until an owner verifies the lamp.
 
 ## Which models have a route?
 
@@ -73,13 +73,13 @@ The worker reads `cameraInfo.channelRequestResult.audio` at authentication for t
 | Setting and model | Read evidence | Write evidence and decision |
 | --- | --- | --- |
 | Manual spotlight, Cam v4 | [Before](../../test/fixtures/wyze/properties.before.json) and [after](../../test/fixtures/wyze/properties.json) differ only in one v4 `P1063`, 2 to 1 (on to off in that comparison). No measured lamp state. | **Keep disabled.** [A property echo can leave the lamp dark](../camera-settings.md#what-exists-and-what-needs-proof). No fallback to that property. |
-| Manual floodlight, Floodlight v2 | [Controls](../../src/core/brands/wyze/controls.ts) map `get_device_Info.property_list` via `P1056` (1 on, 2 off, else null). Both captured models have 2. Neither is a Floodlight v2. | **Withhold in M8.** The existing `set_property` write uses the same values. No target capture or physical verification. Remove the real capability and reject direct writes in the feature PR pending proof. |
+| Manual floodlight, Floodlight v2 | The earlier mapping read `get_device_Info.property_list` via `P1056` (1 on, 2 off, else null). Both captured models have 2. Neither is a Floodlight v2. | **Withhold in M8.** The provisional `set_property` write used the same values. No target capture or physical verification. M8.16 removed the capability and rejects direct writes. |
 | Automatic spotlight and brightness, Cam v4 | No read. [Wyze][spot] describes Motion and All Motion. | No write. Need separate manual/auto state, brightness range and step, smart/custom choices and entitlements. |
 | Floodlight brightness, Floodlight v2 | No read. [Wyze][bright] rates up to 2800 lumens. | No write. Output rating gives no slider scale or step. |
 | Motion policy, Floodlight v2 | No read. [Wyze][motionlight] describes sensitivity, schedule and lights-off timer. | No write. Need trigger enums, timer units and interaction with manual overrides. |
 | Ambient light, Floodlight v2 | No read. [Wyze][ambient] describes separate enablement, brightness and schedule. | No write. Verify independently from motion and manual output. |
 
-[M6 kept the unverified mapping](../reviews/M6.md). Under the [M8 evidence rule](../camera-settings.md#support-decisions), M8.16 should suppress the control for all surfaces and verify zero sends, including through the CLI and MCP. A [third-party report](https://github.com/jdeath/WYZE-HL_CFL2-LightToggle/blob/80b7a5da1e676808ff023b3dbd1ac0f875053d11/README.md) disputes cloud control and describes a LAN tool. Its status groups Auto with On and its write output repeats the request without readback. The author attributes the protocol to mobile app internals. Exclude that protocol as an implementation source. Require independent permitted documentation, a target reply distinguishing mode from output, and a physical check of each function. A fake that echoes every change must qualify none of them.
+[M6 kept the unverified mapping](../reviews/M6.md). Under the [M8 evidence rule](../camera-settings.md#support-decisions), M8.16 suppresses both controls and tests for zero sends, including through the CLI and MCP. A [third-party report](https://github.com/jdeath/WYZE-HL_CFL2-LightToggle/blob/80b7a5da1e676808ff023b3dbd1ac0f875053d11/README.md) disputes cloud control and describes a LAN tool. Its status groups Auto with On and its write output repeats the request without readback. The author attributes the protocol to mobile app internals. Exclude that protocol as an implementation source. Require independent permitted documentation, a target reply distinguishing mode from output, and a physical check of each function. A fake that echoes every change must qualify none of them.
 
 ## microSD (M8.13, M8.14)
 

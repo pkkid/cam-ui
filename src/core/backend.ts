@@ -11,6 +11,7 @@
 import type { RuleValues } from "./settings-groups/camera-rules";
 import type * as M from "./model";
 import type { Baseline, Recording } from "./settings-groups/camera-storage";
+import type { LightPolicy } from "./settings-groups/camera-lights";
 
 export { BackendError } from "./errors";
 
@@ -145,6 +146,7 @@ export interface Backend {
   setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
   setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
   setImage?(id: M.CameraId, update: import("./settings-groups/camera-image").ImageUpdate): Promise<void>;
+  setLightPolicy?(id: M.CameraId, policy: LightPolicy, expected: LightPolicy, assertCurrent: () => void): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
@@ -174,7 +176,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -206,6 +208,9 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   logo: null,
   spotlight: "setProperty",
   floodlight: "setProperty",
+  light_policy: "setLightPolicy",
+  light_smart: "setLightPolicy",
+  ambient_light: "setLightPolicy",
   siren: "runAction",
   ptz: null,
   ptz_presets: "runAction",

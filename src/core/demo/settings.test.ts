@@ -94,7 +94,7 @@ describe("demo settings", () => {
     const readers = backend.settings!;
     expect((await readers.detection!(DEMO_IDS.nursery, fresh)).fields.motionDetection).toEqual({ availability: "supported", value: true });
     expect((await readers.image!(DEMO_IDS.frontDoor, fresh)).fields.flipped).toEqual({ availability: "unsupported" });
-    expect((await readers.lights!(DEMO_IDS.backyard, fresh)).fields).toEqual({
+    expect((await readers.lights!(DEMO_IDS.backyard, fresh)).fields).toMatchObject({
       spotlight: { availability: "unsupported" }, floodlight: { availability: "supported", value: false },
     });
     await expect(readers.lights!(DEMO_IDS.frontDoor, fresh)).rejects.toMatchObject({ code: "not_supported" });

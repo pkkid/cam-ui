@@ -616,6 +616,91 @@ export const SHOTS: Record<string, Shot[]> = {
         before: open + `find('[aria-label="Notify about Pet"]').click();` },
     ];
   }),
+  /** Lighting edits never switch the lamp or interrupt the synthetic stream. */
+  "camera-lights": (["dark", "light"] as const).flatMap((theme): Shot[] =>
+    (["wide", "narrow"] as const).map(width => {
+      const narrow = width === "narrow";
+      return {
+        out: `lighting-${width}-${theme}.png`, theme, size: narrow ? "780x760" : "1280x840", wait: 2400,
+        route: "#/camera/wyze%3A02DE0000000" + (narrow ? "2" : "3"), crop: '[data-slot="camera-panel"]', cropPad: 6,
+        before: `${TYPE_INTO}
+          const find = sel => document.querySelector(sel);
+          const assert = (ok, why) => { if (!ok) throw new Error(why); };
+          const click = async (scope, name) => {
+            const el = [...document.querySelectorAll(scope + ' button')].find(b => b.textContent.trim() === name);
+            assert(el && !el.disabled, "missing button " + name);
+            el.click();
+            await pause(320);
+          };
+          const video = find('video[data-camera-video]');
+          const player = video.srcObject;
+          const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+          assert(player && frames, "expected demo playback");
+          find('[aria-label="Unmute"]').click();
+          const openPage = async id => {
+            const links = document.querySelectorAll('[data-category="' + id + '"]');
+            assert(links.length === 1, "expected one category for " + id);
+            links[0].click();
+            await pause(250);
+          };
+          if (${narrow}) {
+            for (const [id, selector] of [["storage", '[aria-label="Record to microSD card"]'], ["image", '[aria-label^="Record sound for"]']]) {
+              await openPage(id);
+              assert(find(selector)?.ariaChecked === "true", "missing recording setting in " + id);
+              find('header [aria-label="Go back"]').click();
+              await pause(250);
+              assert(!find('[role="dialog"]'), "unexpected confirmation leaving " + id);
+            }
+          }
+          await openPage("lights");
+          const output = () => find('aside [data-slot="camera-controls"] [role="switch"]');
+          const checked = el => el.getAttribute('aria-checked') === 'true';
+          const vehicle = () => find('[aria-label="Vehicle"][role="checkbox"]');
+          assert(checked(vehicle()) && !checked(output()), "wrong initial light state");
+          assert(!!find('[aria-label="Ambient light"]') === ${!narrow}, "wrong ambient capability");
+          vehicle().click();
+          await pause(100);
+          find('header [aria-label="Go back"]').click();
+          await pause(250);
+          await click('[role="dialog"]', "Cancel");
+          await click('[data-light-policy]', "Save");
+          await click('[role="dialog"]', "Cancel");
+          assert(!checked(vehicle()), "lost draft on cancelled confirmation");
+          await click('[data-light-policy]', "Cancel");
+          assert(document.activeElement === find('[aria-label="Brightness"]') && checked(vehicle()), "cancel value or focus");
+          vehicle().click();
+          await pause(100);
+          await click('[data-light-policy]', "Save");
+          await click('[role="dialog"]', "Save lighting");
+          assert(!checked(vehicle()) && !checked(output()) && !find('[data-light-policy] [role="status"]'), "policy save");
+          const current = await window.cam.execute("camera.settings.get", { camera: "${narrow ? "Driveway" : "Backyard"}", group: "lights", fresh: true });
+          assert(current.ok && current.result.fields.custom.value.join() === "person" &&
+            current.result.fields.${narrow ? "spotlight" : "floodlight"}.value === false, "policy changed lamp");
+          const expected = { mode: "auto", brightness: "high", trigger: "custom", custom: ["person"], ...(${!narrow} && { ambient: true }) };
+          find('[aria-label="Pet"][role="checkbox"]').click();
+          await pause(100);
+          const other = await window.cam.execute("camera.light_policy.set", {
+            camera: current.result.camera, expected, policy: { ...expected, brightness: "low" },
+          });
+          assert(other.ok, "external edit");
+          await click('[data-light-policy]', "Save");
+          assert(find('[data-light-policy] [role="alert"]')?.textContent.includes("Lighting changed") &&
+            find('[data-light-policy]').innerText.includes("Saved · Low"), "stale draft overwrote another edit");
+          await click('[data-light-policy]', "Cancel");
+          assert(find('[aria-label="Brightness"]').textContent.includes("Low"), "stale draft did not reload");
+          output().click();
+          await pause(400);
+          assert(checked(output()) && !checked(vehicle()), "manual output");
+          output().click();
+          await pause(400);
+          assert(!checked(output()) && !find('[role="dialog"]'), "unexpected manual output state or confirmation");
+          assert(player === video.srcObject && video === find('video[data-camera-video]') &&
+            video.getVideoPlaybackQuality().totalVideoFrames > frames && find('[aria-label="Mute"]'), "interrupted playback");
+          find('[aria-label="Mute"]').click();
+          find('[data-slot="camera-panel"]').scrollIntoView({ block: "start" });
+        `,
+      };
+    })),
   /** M4.7: the Camera panel's Controls and Actions (Driveway has every control; Living room is off) and each confirm, light and dark. */
   "camera-controls": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;

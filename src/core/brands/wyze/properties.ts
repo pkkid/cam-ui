@@ -23,9 +23,9 @@
  *
  * Power, notifications and motion detection go to every played model:
  * wyzeapy sends them for any camera on its legacy path. Restart goes only
- * to wyze-sdk's camera models. Hardware controls (siren, floodlight,
- * spotlight) go only to models the capture or a client names. Night
- * vision, status light, flip and the logo are not in `property_list` on
+ * to wyze-sdk's camera models. Lamps are withheld pending independent
+ * evidence of physical output. Night vision, status light, flip and the
+ * logo are not in `property_list` on
  * `HL_CAM4` (the same capture changed them and nothing moved), and no
  * client names a cloud route for them: they need the camera session
  * (`via: "session"`, sent by streamd as a K-command). An entry joins only
@@ -84,17 +84,9 @@ const SIREN: ControlSpec = {
   read: { pid: "P1049", on: "1", off: "2" },
   source: "wyzeapy; P1049 captured on HL_CAM4 and WYZE_CAKP2JFUS",
 };
-const FLOODLIGHT: ControlSpec = {
-  via: "property",
-  pids: ["P1056"],
-  on: "1",
-  off: "2",
-  read: { pid: "P1056", on: "1", off: "2" },
-  source: "wyzeapy (floodlight cameras on its legacy path)",
-};
 
-// P1063 can echo a change while the v4 lamp stays dark. Do not advertise
-// spotlight until a physical light command has been established.
+// P1056 is disputed on Floodlight v2. P1063 can echo a change while the
+// v4 lamp stays dark. Neither qualifies without physical verification.
 const CAMERA: ModelControls = { power: POWER, notifications: NOTIFICATIONS, motion_detection: MOTION };
 /** wyze-sdk's camera models also restart. */
 const SDK_CAMERA: ModelControls = { ...CAMERA, restart: RESTART };
@@ -113,7 +105,7 @@ export const WYZE_PROPERTY_MAP: Readonly<Record<string, ModelControls>> = {
   HL_PANP: CAMERA,
   // Its motion detection is P1029 through set_property_list (wyzeapy): not mapped.
   HL_WCO2: { power: POWER, notifications: NOTIFICATIONS },
-  HL_CFL2: { ...CAMERA, floodlight: FLOODLIGHT },
+  HL_CFL2: CAMERA,
   WYZEDB3: { ...DOORBELL, restart: RESTART },
   HL_DB2: DOORBELL,
 };

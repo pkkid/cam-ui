@@ -155,6 +155,16 @@ a live stream. No edit starts or changes a stream. The
 [session inventory](../wyze-api/settings-session.md#image-and-recorded-sound-m815)
 lists the evidence still needed before granting any of these on hardware.
 
+### Lighting
+
+`setLightPolicy(id, policy, expected, assertCurrent)` is a
+separate operation from `setProperty` for manual spotlight or floodlight
+output. Demo checks the camera, session, expected values and available
+choices again before replacing a policy in memory. Driveway and Backyard
+offer smart and custom events. Backyard also offers ambient light.
+Other demo lights offer All motion. No Wyze model currently qualifies for
+any of these operations. See [lighting evidence](../wyze-api/settings-cloud.md#lighting).
+
 ## `wyze`
 
 The live Wyze backend, in `src/core/brands/wyze/`, over the Wyze client

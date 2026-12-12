@@ -141,7 +141,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/image/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-image.ts`, `test/fake-wyze/image.ts`, matching tests and domain docs.
   - **Acceptance** Conditional choices follow the reported modes. Rotation invalidates stale zone drafts. Changing recorded audio never unmutes playback or requests the PC microphone. Verify image controls against session availability.
 
-- [ ] **M8.16 Lighting** ([#198](https://github.com/pkkid/cam-ui/issues/198))
+- [x] **M8.16 Lighting** ([#198](https://github.com/pkkid/cam-ui/issues/198)) ✅ ([#217](https://github.com/pkkid/cam-ui/pull/217))
   - **After** M8.2, M8.3, M8.4, M8.5, M8.6
   - **Scope** Separate lamp output from automatic policy. Cover spotlight and floodlight, brightness, auto/manual, all motion, smart and custom triggers, plus ambient light.
   - **Files** `src/renderer/src/features/camera/settings/lights/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-lights.ts`, `test/fake-wyze/lights.ts`, matching tests and domain docs.

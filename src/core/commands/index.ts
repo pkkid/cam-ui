@@ -13,6 +13,7 @@ export { commands as appDemo } from "./app-demo";
 export { commands as auth } from "./auth";
 export { commands as camera } from "./camera";
 export { commands as cameraImage } from "./camera-image";
+export { commands as cameraLights } from "./camera-lights";
 export { commands as cameraRules } from "./camera-rules";
 export { commands as cameraSettings } from "./camera-settings";
 export { commands as cameraStorage } from "./camera-storage";

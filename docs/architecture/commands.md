@@ -204,8 +204,9 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.status_light.set` | write | `camera`, `enabled`, `expected?` | `status_light` | Routed as night vision | v1 |
 | `camera.flip.set` | write | `camera`, `flipped`, `expected?` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
 | `camera.logo.set` | write | `camera`, `enabled`, `expected?` | `logo` | Shows or hides the brand's logo on the picture; always over the camera session. `settings.logo` | v1 |
-| `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight (which models: M4.2's property map). `settings.spotlight` | v1 |
-| `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | `settings.floodlight` | v1 |
+| `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Immediate output. `settings.spotlight` | demo only |
+| `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | Immediate output. `settings.floodlight` | demo only |
+| `camera.light_policy.set` | write | `camera`, `expected`, `policy`, `confirm?` | `light_policy` | [Lighting policy](#lighting-policy). Returns the verified lights snapshot | demo only |
 | `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze (and the demo) stop it after about 30s | v1 |
 | `camera.siren.stop` | write | `camera` | `siren` | | v1 |
 | `camera.firmware.update` | disruptive | `camera` | `firmware` | Restarts the camera | later |
@@ -337,6 +338,36 @@ The result is a fresh snapshot verified against the same card. A stale
 edit or changed card requires a reload. Never retry an uncertain write.
 Local recording leaves cloud event rules and notifications alone. Reading
 or changing recording grants no permission to erase the card.
+
+### Lighting policy
+
+Read `camera.settings.get` with `group: "lights"`. Build `expected` from the
+current field values and `policy` from the edited values. Both require
+`mode` (auto or manual), `brightness` (low or high), `trigger`
+(all_motion, smart or custom) and `custom` (a unique, nonempty list from
+the offered event choices for custom, otherwise an empty array). Include
+the boolean `ambient` only when offered. Manual mode retains the trigger
+for the next switch to Auto. The manual output is outside both objects.
+Custom lighting triggers have their own choices and selections. Changing
+them leaves the recording and notification lists in `rules` untouched.
+
+For example, to change Driveway's demo brightness, run
+`pnpm cam-ui run --demo camera.light_policy.set --params` with this JSON
+as one argument.
+
+```json
+{
+  "camera": "Driveway",
+  "expected": { "mode": "auto", "brightness": "high", "trigger": "custom", "custom": ["person", "vehicle"] },
+  "policy": { "mode": "auto", "brightness": "low", "trigger": "custom", "custom": ["person", "vehicle"] }
+}
+```
+
+Switching Auto to Manual, narrowing All motion, switching between Smart
+and Custom, or removing a selected automatic trigger needs confirmation.
+A stale baseline or differing readback returns `brand_error`. Reload the
+group before editing again. A failed verification permits a fresh read
+only. The setter never requests lamp output.
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 
