@@ -3,6 +3,7 @@ import { BackendError } from "../errors";
 import type { CameraId, Capability, SettingsSnapshot } from "../model";
 import { settingsSnapshot } from "../settings-groups";
 import { isVisible } from "../settings-groups/field";
+import { lightFields } from "./camera-lights";
 import { demoRules } from "./camera-rules";
 import type { DemoWorld } from "./backend";
 
@@ -48,6 +49,7 @@ export function demoSettings(world: DemoWorld, requireSignedIn: () => void, read
     lights: async (id) => {
       const { settings, field, snapshot } = await read(id);
       return snapshot("lights", {
+        ...lightFields(world.camera(id).camera),
         spotlight: field("spotlight", settings.spotlight),
         floodlight: field("floodlight", settings.floodlight),
       });

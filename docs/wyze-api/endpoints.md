@@ -87,8 +87,8 @@ What Cam UI reads and writes, per model in `src/core/brands/wyze/properties.ts`
 read for facts only. A model gets a control only from an entry there:
 power, notifications and motion detection for every played model
 (wyzeapy sends them for any camera on its legacy path; doorbells get no
-power), restart only for wyze-sdk's camera models, hardware controls
-(siren, floodlight) only for models the capture or a client names.
+power), restart only for wyze-sdk's camera models, siren only for mapped
+models. Both lamp outputs are withheld.
 `properties.test.ts` holds the captured models to the captured ids.
 
 | Property | Id | Values | Route | Source |
@@ -98,12 +98,12 @@ power), restart only for wyze-sdk's camera models, hardware controls
 | Online | `P5` | 1 online | read only, not used | wyze-sdk, wyzeapy; captured |
 | Motion detection | `P1047` and `P1001` | 1 on, 0 off | `set_property` both, `P1047` first; read `P1047` | wyzeapy (wyze-sdk names `P1047`); captured |
 | Siren | `P1049` | 1 on, 2 off | read only; set with `run_action` `siren_on` / `siren_off` | wyzeapy; captured on both models (value 2) |
-| Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2). Unverified on an `HL_CFL2`: a public note says it does not switch that lamp (see Camera session settings) |
+| Floodlight (accessory) | `P1056` | 1 on, 2 off | Unsupported, including `HL_CFL2` | wyzeapy; captured on both models (value 2). Unverified on an `HL_CFL2`: a public note says it does not switch that lamp (see Camera session settings) |
 | Spotlight | `P1063` | 2 on, 1 off in the capture | Unsupported | The 2026-12-06 capture on `HL_CAM4` (#138) showed this property changing with the mobile control. The property can also update while the physical lamp remains off. Cam UI no longer sends the inferred write. |
 | Outdoor cam motion | `P1029` | 1 on, 0 off | not used (`set_property_list`) | wyzeapy |
 
 Not mapped, so no camera gets them from the cloud: night vision, status
-light, flip and spotlight on every model.
+light, flip, spotlight and floodlight on every model.
 On `HL_CAM4` night vision, status light, flip (rotate 180) and the Wyze
 logo are **not in `property_list`** (capture of 2026-12-06: the maintainer
 changed all four between two runs and no id moved but the spotlight's
@@ -140,9 +140,9 @@ state back, so a mapped setting would read `null`.
 | Wyze support pages | n/a | The app's toggles only, no protocol |
 | GitHub code search for the command ids | n/a | Only the rows above |
 
-The `HL_CFL2` note above disagrees with the Floodlight row of
-[Property ids](#property-ids). Decided at M6.R: the mapping stays, marked
-unverified, until an `HL_CFL2` owner's capture settles it.
+M8.16 removed the provisional M6.R floodlight mapping. Require a target
+capture, independent readback and a physical check of the lamp before
+granting output. See [Lighting](settings-cloud.md#lighting).
 
 ## Events
 

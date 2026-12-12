@@ -22,7 +22,7 @@ type Capability =
   | "quality" | "talk" | "snapshot" | "stream_path"
   | "rename" | "power" | "restart" | "firmware"
   | "motion_detection" | "notifications" | "night_vision" | "status_light" | "flip"
-  | "spotlight" | "floodlight" | "siren"
+  | "spotlight" | "floodlight" | "light_policy" | "light_smart" | "ambient_light" | "siren"
   | "ptz" | "ptz_presets" | "ptz_tracking"
   | "sd_card" | "sd_recording" | "events" | "event_clips" | "event_delete";
 
@@ -167,7 +167,10 @@ last known state but cannot confirm a save.
 
 The initial groups mirror existing fields. Alerts owns `notifications`,
 Detection owns `motionDetection`, Image owns `nightVision`, `statusLight`,
-`flipped` and `logo`, and Lights owns `spotlight` and `floodlight`.
+`flipped` and `logo`, and Lights separates `spotlight` and `floodlight` output
+from the `brightness`, `mode`, `trigger`, `custom` and `ambient` policy fields.
+`light_policy` grants the base editor. `light_smart` adds Smart events and
+Custom choices. `ambient_light` grants the separate after-dark option.
 Each field has one of these availability states.
 
 | Availability | Data and presentation |

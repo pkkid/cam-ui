@@ -8,6 +8,7 @@ import { imageCategory } from "./image/ImagePage";
 import { detailRows } from "../DetailsSection";
 import { Advanced } from "./Advanced";
 import { Device, guidanceRows } from "./Device";
+import { Lighting } from "./lights/Lighting";
 import { playbackOptions } from "./Playback";
 import { StoragePage } from "./storage";
 import { ZonePage } from "./zone/ZonePage";
@@ -56,7 +57,16 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
     id: "storage", title: "microSD card", icon: HardDrive, Page: StoragePage,
     description: "Storage and local recording", keywords: "sd card space capacity free status recording mode continuous events only",
   });
-  add("lights", "Lighting", Lightbulb, ["spotlight", "floodlight"], "lamp");
+  const outputs = rows.filter(row => row.key === "spotlight" || row.key === "floodlight");
+  const policy = camera.capabilities.includes("light_policy");
+  if (outputs.length || policy) categories.push({
+    id: "lights", title: "Lighting", icon: Lightbulb,
+    description: [...outputs.map(row => row.title), ...(policy ? ["brightness", "mode", "triggers"] : [])].join(", "),
+    controls: outputs.map(row => ({ ...row, description: "Switch the light now." })),
+    Page: policy ? Lighting : undefined,
+    keywords: ["lamp", policy && "auto manual high low all motion", policy && camera.capabilities.includes("light_smart") && "smart events custom",
+      policy && camera.capabilities.includes("ambient_light") && "ambient light"].filter(Boolean).join(" "),
+  });
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
   const image = imageCategory(camera);
   if (image) categories.push(image);
