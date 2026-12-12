@@ -54,6 +54,7 @@ export type DemoPreset = { name: string; pan: number; tilt: number };
 export type DemoExtras = {
   /** Epoch ms the siren stops; null when silent. */
   sirenUntil: number | null;
+  doorbell?: { installed: "mechanical" | "digital"; chimeOn: boolean; ringNotifications: boolean };
   /** Degrees, for `ptz`. */
   ptz: { pan: number; tilt: number } | null;
   presets: DemoPreset[];
@@ -143,15 +144,15 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         on: true,
         lanIp: "192.0.2.21",
         signalDbm: -58,
-        guidance: { app: "Wyze app", topics: ["firmware_updates", "sharing", "reset_services"] },
-        capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "restart", "firmware", "motion_detection", "notifications", "night_vision", "status_light", "events", "event_clips", "event_delete"],
+        guidance: { app: "Wyze app", topics: ["firmware_updates", "sharing", "reset_services"], doorbell: ["calls", "quick_responses"] },
+        capabilities: ["quality", "talk", "snapshot", "stream_path", "rename", "restart", "firmware", "motion_detection", "notifications", "chime", "ring_notifications", "night_vision", "status_light", "events", "event_clips", "event_delete"],
         settings: { motionDetection: true, notifications: true, nightVision: "auto", statusLight: true, flipped: null, spotlight: null, floodlight: null },
         path: { preferred: "tutk", override: null },
         thumbnailAt: null,
       },
       scene: "porch",
       stream: live({ hd: { ...HD, kbps: 950 } }),
-      extras: { ...noExtras(), latestFirmware: "1.0.42.12" },
+      extras: { ...noExtras(), latestFirmware: "1.0.42.12", doorbell: { installed: "mechanical", chimeOn: true, ringNotifications: true } },
       activity: { perDay: 22, types: [["motion", 10], ["person", 6], ["package", 2], ["sound", 2], ["other", 1]] },
     },
     {

@@ -11,6 +11,7 @@ import type * as M from "../../model";
 import { moveCameraPrefs } from "../../settings";
 import type { SettingsStore } from "../../spec";
 import type { WyzeContext } from "./backend";
+import { doorbellGuidance } from "./camera-doorbell";
 import { isCameraDevice, modelCapabilities, modelInfo } from "./models";
 
 export const OBJECT_LIST_PATH = "/app/v2/home_page/get_object_list";
@@ -107,7 +108,7 @@ function guidance(model: string): M.Camera["guidance"] {
   topics.push("reset_services");
   // Legacy RTSP models and Pan v3 (Wyze firmware notes, 2026-02-02).
   if (["WYZEC1-JZ", "WYZE_CAKP2JFUS", "WYZECP1_JEF", "HL_PAN3"].includes(model)) topics.push("rtsp");
-  return { app: "Wyze app", topics };
+  return { app: "Wyze app", topics, doorbell: doorbellGuidance(model) };
 }
 
 /** One listed device to a Camera, or null when it is not a camera. */

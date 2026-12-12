@@ -26,6 +26,7 @@ import { createDemoImage } from "./camera-image";
 import { demoSettings } from "./settings";
 import { registerAlarms } from "./camera-alerts";
 import { demoZones, registerZones } from "./camera-zone";
+import { demoDoorbell } from "./camera-doorbell";
 import { demoStorage } from "./camera-storage";
 import { addDemoLights, setDemoLights } from "./camera-lights";
 import { DEMO_CLIPS } from "./streams";
@@ -384,6 +385,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
 
   const pan = demoPan(world, requireSignedIn, opts.readOnlyCamera);
   const zones = demoZones(world, requireSignedIn);
+  const doorbell = demoDoorbell(world, requireSignedIn);
   const storage = demoStorage(world, requireSignedIn, opts.readOnlyCamera);
   const backend: DemoBackend = {
     kind: "demo",
@@ -471,11 +473,13 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       pan: pan.read,
       zone: zones.read,
       storage: storage.storage,
+      doorbell: doorbell.read,
     },
     setPan: pan.write,
     setDetectionZone: zones.write,
     setRules: demoRuleWriter(world, requireSignedIn),
     setSdRecording: storage.setSdRecording,
+    setDoorbell: doorbell.write,
     setImage: async (id, update) => {
       await gate();
       requireSignedIn();
