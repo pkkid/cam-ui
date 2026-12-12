@@ -123,7 +123,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/alerts/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-alerts.ts`, `test/fake-wyze/alerts.ts`, matching tests and domain docs.
   - **Acceptance** All entry points reflect one master. Alarm recognition, general sound triggers, recorded audio and siren are distinct. Disabled alerts explain their effect. Integration checks the summary against M8.11.
 
-- [ ] **M8.13 microSD recording** ([#195](https://github.com/pkkid/cam-ui/issues/195))
+- [x] **M8.13 microSD recording** ([#195](https://github.com/pkkid/cam-ui/issues/195)) ✅ ([#214](https://github.com/pkkid/cam-ui/pull/214))
   - **After** M8.3, M8.4, M8.5, M8.6
   - **Scope** Card status, capacity, free space, local recording, continuous vs events only. Link to the shared recorded-audio field.
   - **Files** `src/renderer/src/features/camera/settings/storage/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-storage.ts`, `test/fake-wyze/storage.ts`, matching tests and domain docs.
