@@ -369,8 +369,18 @@ export const SHOTS: Record<string, Shot[]> = {
       await pause(150);
       assert(mode().textContent.trim() === "Auto", "detail change missing from quick controls");
       checkOverview();
-      await open();
+      const listening = ${theme === "light"};
+      if (listening) find('[aria-label="Unmute"]').click();
+      find('[data-category="storage"]').click();
+      await pause(300);
+      const links = [...document.querySelectorAll('[data-storage] button')].filter(el => el.textContent.trim() === "Image");
+      assert(links.length === 1 && !find('[aria-label^="Record sound for"]') &&
+        document.querySelectorAll('[data-storage] [role="switch"]').length === 1, "expected one audio link and only the card switch");
+      links[0].click();
+      await pause(300);
       const record = () => find('[aria-label^="Record sound for"]');
+      assert(document.querySelectorAll('[aria-label^="Record sound for"]').length === 1 && record().ariaChecked === "true",
+        "Storage did not open the shared recording switch");
       record().focus();
       record().click();
       await pause(250);
@@ -385,7 +395,13 @@ export const SHOTS: Record<string, Shot[]> = {
       button("Stop recording sound").click();
       await pause(350);
       assert(record().getAttribute("aria-checked") === "false", "recording did not turn off");
-      assert(!microphones && find('[aria-label="Unmute"]') && video === find("video[data-camera-video]") && player === video.srcObject &&
+      const camera = video.dataset.cameraVideo;
+      const image = await window.cam.execute("camera.settings.get", { camera, group: "image", fresh: true });
+      const card = await window.cam.execute("camera.sd.get", { camera });
+      assert(image.ok && image.result.fields.recordSound.value === false, "recorded sound readback");
+      assert(card.ok && card.result.fields.enabled.value && card.result.fields.mode.value === "continuous", "local recording changed");
+      assert(!microphones && find(listening ? '[aria-label="Mute"]' : '[aria-label="Unmute"]') &&
+        video === find("video[data-camera-video]") && player === video.srcObject &&
         video.getVideoPlaybackQuality().totalVideoFrames > frames, "playback or microphone changed");
       find('[data-slot="image-settings"]').scrollIntoView({block: "center"});
     `;

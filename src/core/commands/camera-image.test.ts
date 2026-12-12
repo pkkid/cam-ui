@@ -75,11 +75,15 @@ it("keeps Record sound distinct from listening, Talk, playback and detection", a
   const id = "camera.record_sound.set";
   const setting = { camera, enabled: false };
   const before = await runOk("camera.get", { camera }, engine);
+  const card = async () => (await runOk<SettingsSnapshot<"storage">>("camera.sd.get", { camera }, engine)).fields;
+  const storage = await card();
+  expect(storage).not.toHaveProperty("recordSound");
   expect(await runErr(id, setting, engine)).toMatchObject({ code: "needs_confirm", message: expect.stringMatching(/Driveway.*no sound/) });
   expect(write).not.toHaveBeenCalled();
   await runOk(id, { ...setting, confirm: true }, engine);
   expect(write).toHaveBeenCalledTimes(1);
   expect((await read(engine)).fields.recordSound).toMatchObject({ value: false });
+  expect(await card()).toEqual(storage);
   expect(await runOk("camera.get", { camera }, engine)).toEqual(before);
   await runOk(id, { camera, enabled: true }, engine);
   expect(connect).not.toHaveBeenCalled();

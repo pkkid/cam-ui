@@ -5,7 +5,10 @@ import { demoEngine, runOk } from "../../../../../../core/commands/testkit";
 import { createDemoBackend, DEMO_IDS } from "../../../../../../core/demo";
 import type { CameraView, SettingsSnapshot } from "../../../../../../core/model";
 import { cameraCategories, searchCategories } from "../search";
+import { StoragePage } from "../storage";
 import { ImageControls } from "./ImagePage";
+
+vi.mock("~/app/useCommand", () => ({ useQuery: () => ({ loading: true }) }));
 
 async function fixture(camera: string = DEMO_IDS.driveway, shared = false) {
   const engine = demoEngine({ backend: createDemoBackend({ readOnlyCamera: shared ? camera : undefined }) });
@@ -28,6 +31,20 @@ it("indexes only available picture and sound controls and provides a destination
   expect(searchCategories(door, "led").map(c => c.id)).toEqual(["image"]);
   expect(drive.find(c => c.id === "image")?.Page).toBeDefined();
   expect(drive.find(c => c.id === "image")?.controls).toBeUndefined();
+});
+
+it("links from Storage only when recorded audio and its destination are available", async () => {
+  const { view } = await fixture();
+  const link = vi.fn(() => vi.fn());
+  const render = (camera: CameraView, resolve = link) => renderToStaticMarkup(createElement(StoragePage, {
+    camera, link: resolve, stream: undefined, overlay: null,
+  }));
+  expect(render(view).match(/Record sound/g)).toHaveLength(1);
+  expect(link).toHaveBeenCalledWith("image");
+  expect(render(view, vi.fn())).not.toContain("Record sound");
+  const withoutAudio = { ...view, capabilities: view.capabilities.filter(cap => cap !== "record_sound") };
+  expect(cameraCategories(withoutAudio, false).some(category => category.id === "image")).toBe(true);
+  expect(render(withoutAudio)).not.toContain("Record sound");
 });
 
 it("explains dependencies and keeps the reported choices while modes are disabled", async () => {
