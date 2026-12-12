@@ -158,6 +158,22 @@ export type StreamErrorCause = "stale_ip" | "gave_up" | "media_probe" | "video_s
 export const EVENT_TYPES = ["motion", "sound", "person", "vehicle", "pet", "package", "other"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
+/** Recording, notification and lighting rules. These are categories, never face identities. */
+export const SETTING_EVENT_TYPES = ["person", "friendly_face", "pet", "vehicle", "package", "other_motion", "sound"] as const;
+export type SettingEventType = (typeof SETTING_EVENT_TYPES)[number];
+
+export type { SettingsGroup, SettingsSnapshot } from "./settings-groups";
+
+/** Keep the draft separate from the last read. An acknowledgement alone confirms nothing. */
+export type SettingEdit<T> =
+  | { state: "saving"; confirmed: T; draft: T }
+  | { state: "confirmed"; confirmed: T }
+  | { state: "conflict" | "mismatch"; confirmed: T; draft: T }
+  | { state: "unverified"; confirmed: T; draft: T; reason: "timeout" | "partial" | "read_failed" };
+
+/** A one-shot request has no configuration value to read back. */
+export type SettingActionOutcome = { state: "requested" };
+
 export type CameraEvent = {
   id: EventId;
   camera: CameraId;

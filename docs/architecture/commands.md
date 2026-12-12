@@ -216,6 +216,30 @@ answers `camera_offline`, except to `camera.rename`, which changes only the
 brand's account; in the demo one that is off also does, except to
 `camera.on` and `camera.rename`. Messages and confirms use the local name when there is one.
 
+### Per-camera settings contracts (M8)
+
+The planned `camera.settings.get` query reads one `group` for one
+`camera`, with optional `fresh` for a deliberate refresh. It is not
+registered yet. Use the `settingsGroup` enum for the input schema and
+return a [typed snapshot](data-model.md#per-camera-settings). Check the
+[reader](backends.md#settings-groups) and the requested group's availability
+for this camera. Never load these groups as part of `camera.list`.
+
+- Define a group's fields in `src/core/settings-groups/camera-<feature>.ts`.
+  Register its schema once in `settingsSnapshot` in that directory's
+  `index.ts`. This supplies the query choices and backend reader types.
+- Reuse existing setters and their `CameraChange` results. Add new setters
+  for individual settings or coupled edits in `commands/camera-<feature>.ts`.
+  Export its `commands` array once from `commands/index.ts` and add the
+  IDs here with the implementation. Never expose a property writer.
+- Declare `needs`, strict typed inputs, effect and confirmation on each
+  spec. Revalidate the target, field and draft in the camera queue.
+  Read-only or hidden fields reject writes with `not_supported`. Invalid
+  values return `bad_params`. A temporary read error permits a read retry.
+  Send once and verify with fresh data. Narrowing coverage, recording or
+  alerts requires confirmation. Destructive actions need independent
+  permission even when status is readable.
+
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 
 | Id | Effect | Params | Notes | Status |
