@@ -65,7 +65,7 @@ async function save(ctx: CommandContext, camera: Camera, key: ImageKey, value: V
   }
   checkImageEdit(camera.capabilities, before, key, value);
   if ("value" in field && expected !== undefined && field.value !== expected) {
-    throw new CommandError("brand_error", "This setting changed. Reload before saving.",
+    throw new CommandError("brand_error", `This setting changed to ${display(field.value)}. Reload before saving.`,
       typeof field.value === "boolean" ? { setting: { state: "conflict", actual: field.value } } : undefined);
   }
   ctx.assertCurrent();

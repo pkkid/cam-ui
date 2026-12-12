@@ -5,7 +5,8 @@ import { checkImageEdit, type ImageFields, type ImageUpdate, infraredModes, nigh
 import type { DemoWorld } from "./backend";
 import { DEMO_IDS, type DemoFixtures } from "./fixtures";
 
-type Extras = { nightSwitch: "dusk" | "dark"; infrared: "far" | "near" | "off"; timestamp: boolean; recordSound: boolean };
+type Extras = { [Update in ImageUpdate as Update["key"]]: Update["value"] };
+const profiles = new Set<CameraId>([DEMO_IDS.driveway, DEMO_IDS.nursery, DEMO_IDS.backyard, DEMO_IDS.livingRoom, DEMO_IDS.garage]);
 
 /** Invented device profiles. Keep extra fields off camera.list and reset them with the fixtures. */
 export function createDemoImage(readOnly?: CameraId) {
@@ -13,7 +14,7 @@ export function createDemoImage(readOnly?: CameraId) {
   function reset(fixtures: DemoFixtures) {
     extras.clear();
     for (const { camera } of fixtures.cameras) {
-      if (![DEMO_IDS.driveway, DEMO_IDS.nursery, DEMO_IDS.backyard, DEMO_IDS.livingRoom, DEMO_IDS.garage].some(id => camera.id === id)) continue;
+      if (!profiles.has(camera.id)) continue;
       camera.capabilities.push("night_switch", "infrared", "timestamp", "record_sound");
       extras.set(camera.id, { nightSwitch: "dark", infrared: "far", timestamp: true, recordSound: true });
     }

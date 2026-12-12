@@ -1,5 +1,5 @@
 import { Moon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { execute, invalidate, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
@@ -26,8 +26,9 @@ const rows: { [K in ImageKey]: { title: string; cap: typeof imageCapabilities[K]
 };
 
 export function imageCategory(camera: CameraView): Category | undefined {
+  const summary: Partial<Record<ImageKey, Value | null>> = camera.settings;
   const available = (Object.keys(rows) as ImageKey[]).filter(key =>
-    camera.capabilities.includes(rows[key].cap) || (key in camera.settings && camera.settings[key as keyof CameraView["settings"]] != null));
+    camera.capabilities.includes(rows[key].cap) || summary[key] != null);
   if (!available.length) return;
   const audio = available.includes("recordSound");
   const description = [
@@ -37,7 +38,7 @@ export function imageCategory(camera: CameraView): Category | undefined {
   ].filter(Boolean).join(", ");
   return {
     id: "image", title: audio ? "Image & audio" : "Image", icon: Moon, Page: ImagePage,
-    description: description || available.map(key => rows[key].title).join(", "),
+    description: description ? label(description) : available.map(key => rows[key].title).join(", "),
     keywords: available.map(key => `${rows[key].title} ${rows[key].aliases ?? ""}`).join(" "),
   };
 }
@@ -93,6 +94,9 @@ export function ImageControls({ camera, fields, busy, change, retry }: {
 
 function ImagePage({ camera, stream }: SettingsPageProps) {
   const { data, loading, error, refetch } = useQuery<SettingsSnapshot<"image">>("camera.settings.get", { camera: camera.id, group: "image" });
+  // Re-entering a non-polled group must let its reader check freshness.
+  // useQuery shares the first in-flight read, including on initial mount.
+  useEffect(() => { void refetch(); }, [refetch]);
   const { dialog, confirm } = useConfirm();
   const [pending, setPending] = useState<Edit | null>(null);
   const [failure, setFailure] = useState<{ message: string; draft?: Edit } | null>(null);
@@ -139,7 +143,7 @@ function ImagePage({ camera, stream }: SettingsPageProps) {
   }
 
   if (error || data?.stale || !data) {
-    return <Card><UnavailableRow title="Image settings" reason={error?.message} loading={loading || !error && !data} retry={retry} /></Card>;
+    return <Card><UnavailableRow title="Image settings" reason={error?.message} loading={loading || (!error && !data)} retry={retry} /></Card>;
   }
   const draft = failure?.draft ?? pending;
   const fields = { ...data.fields };
