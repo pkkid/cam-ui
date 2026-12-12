@@ -47,4 +47,6 @@ page only lists what differs. Code: `src/renderer/src/features/palette/`
   the confirm opens nested in the palette with the engine's message, as
   Mesh UI's `WriteConfirmDialog`, and only after it does the command run
   again with `confirm: true`. Destructive commands on a camera ask for its
-  name to be typed. Changes toast "Done: <label>, <camera>" or the error.
+  name to be typed. Changes normally toast "Done: <label>, <camera>" or
+  the error. For power, restart, siren and Pan movement the toast uses the
+  engine's request acknowledgement. Progress describes sending the request.

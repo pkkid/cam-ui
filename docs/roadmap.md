@@ -1041,12 +1041,8 @@ public beta.
   controls, keyboard and screen reader feedback, theme contrast and whether
   the desktop decoder can be identified during fallback. Keep decoding automatic.
 - Qualify delivery, recording and owner versus shared scope for the two
-  existing switches, starting with v3/v4. Narrow the Notifications warning
-  about who stops receiving alerts until that scope is known. Keep Outdoor
-  v2 motion hidden pending separate evidence.
-- Align the CLI, MCP and wall messages for power, siren and restart with
-  the Camera panel. Say that the action was requested until its physical
-  result is observable.
+  existing switches, starting with v3/v4. Keep Outdoor v2 motion hidden
+  pending separate evidence.
 
 ## M8: Per-camera settings
 
@@ -1070,6 +1066,9 @@ The [review](reviews/M8.md) is prepared. [#203](https://github.com/pkkid/cam-ui/
 and the parent remain In Progress until the maintainer merges the milestone
 PR into `main`. No release is authorized.
 
+**M8.7-fix** ([#246](https://github.com/pkkid/cam-ui/issues/246)) ✅ [PR #247](https://github.com/pkkid/cam-ui/pull/247)
+closed the review findings on push warnings, action feedback and the image evidence link.
+
 ### Unassigned follow-up
 
 Carried from M8 outside the milestone. The [device evidence issues](https://github.com/pkkid/cam-ui/issues?q=is%3Aissue%20in%3Abody%20%22Blocked%20on%20device%20evidence%22)
@@ -1091,10 +1090,9 @@ readback and negative tests for each combination before enabling it.
 - **microSD** (#237, #238). Prove status, units, card identity, power limits
   and footage in each mode. Keep format separate and disabled without a safe
   same-card, permission, interruption and completion check.
-- **Image and audio** (#239 to #242). Confirm each night mode, threshold,
-  IR choice, indicator, rotation, overlay and recorded sound independently.
-  Fix the [image evidence link](wyze-api/settings-session.md#image-and-recorded-sound-m815)
-  in the support matrix when updating it.
+- **[Image and audio](wyze-api/settings-session.md#image-and-recorded-sound-m815)**
+  (#239 to #242). Confirm each night mode, threshold, IR choice, indicator,
+  rotation, overlay and recorded sound independently.
 - **Pan, doorbells and clock** (#243 to #245). Check travel, tracking,
   speed, Home versus reset, waypoints, scan and zone retention. Prove
   installed chimes separately from press alerts and phone calls. Establish

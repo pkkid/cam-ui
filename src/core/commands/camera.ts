@@ -297,7 +297,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       await setProperty(ctx, camera, "power", true);
       const name = await nameOf(ctx, camera);
-      return { camera: camera.id, name, setting: "on", value: true, message: `Turned on ${name}.` };
+      return { camera: camera.id, name, setting: "on", value: true, message: `Requested power on for ${name}.` };
     },
   }),
 
@@ -316,7 +316,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       await setProperty(ctx, camera, "power", false);
       const name = await nameOf(ctx, camera);
-      return { camera: camera.id, name, setting: "on", value: false, message: `Turned off ${name}.` };
+      return { camera: camera.id, name, setting: "on", value: false, message: `Requested power off for ${name}.` };
     },
   }),
 
@@ -335,7 +335,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       await runAction(ctx, camera, { kind: "restart" });
       const name = await nameOf(ctx, camera);
-      return { camera: camera.id, name, setting: "restart", value: null, message: `Restarting ${name}. It is back in about a minute.` };
+      return { camera: camera.id, name, setting: "restart", value: null, message: `Requested restart of ${name}.` };
     },
   }),
 
@@ -364,7 +364,7 @@ export const commands: AnyCommand[] = [
     setting: "notifications",
     paramHelp: "true to send notifications, false to stop.",
     message: (v, name) => `Notifications ${onOff(v)} for ${name}.`,
-    offWarning: (name) => `Turns off notifications for ${name}. Nobody is alerted to its events until you turn them back on.`,
+    offWarning: (name) => `Turns off push notifications for ${name}. You may miss alerts from this camera until you turn them back on.`,
   }),
 
   toggle({
@@ -408,7 +408,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       await runAction(ctx, camera, { kind: "siren", on: true });
       const name = await nameOf(ctx, camera);
-      return { camera: camera.id, name, setting: "siren", value: true, message: `Siren sounding on ${name}.` };
+      return { camera: camera.id, name, setting: "siren", value: true, message: `Requested siren on ${name}.` };
     },
   }),
 
@@ -425,7 +425,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       await runAction(ctx, camera, { kind: "siren", on: false });
       const name = await nameOf(ctx, camera);
-      return { camera: camera.id, name, setting: "siren", value: false, message: `Siren stopped on ${name}.` };
+      return { camera: camera.id, name, setting: "siren", value: false, message: `Requested siren stop on ${name}.` };
     },
   }),
 ];

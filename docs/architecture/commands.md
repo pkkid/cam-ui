@@ -226,12 +226,17 @@ backend (`setProperty` or `runAction`), invalidate `cameras` (and `streams`
 for power and restart, `events` for a rename, since `event.list` shows the
 name), and answer a `CameraChange`: `{ camera, name,
 setting, value, message }`, where `setting` is the `Camera.settings` field
-(or `name`, `on`, `restart`, `siren`), `value` what was set (null for a
+(or `name`, `on`, `restart`, `siren`), `value` the requested value (null for a
 restart) and `message` one line for people ("Night vision on for
 Driveway."), which the CLI's table output prints alone. An offline camera
 answers `camera_offline`, except to `camera.rename`, which changes only the
 brand's account; in the demo one that is off also does, except to
 `camera.on` and `camera.rename`. Messages and confirms use the local name when there is one.
+
+Power, restart and siren commands acknowledge the request only. For
+example, the CLI prints “Requested restart of Driveway.” MCP returns the
+same message. A successful request cannot confirm power, sound or recovery.
+Check reported camera and stream state separately.
 
 ### Per-camera settings contracts (M8)
 
@@ -261,7 +266,9 @@ draft while confirming. Disabling needs `confirm: true` after approval
 Use one pending edit per camera and field across views. Discard replies
 after a navigation, camera or account change.
 
-- On success use the unchanged `CameraChange.value` as confirmed.
+- For these two switches a fresh read confirms `CameraChange.value`.
+  The Notifications warning names the camera and the risk of missed push
+  alerts. The effects on other accounts and actual delivery remain unknown.
 - On `brand_error` with `error.detail.setting.state` equal to `conflict`
   (before sending) or `mismatch` (after sending), show `setting.actual`,
   retain the draft and offer reload.
@@ -455,8 +462,9 @@ only. The setter never requests lamp output.
 Read `camera.settings.get` with `group: "pan"` for the camera id, available
 fields and read-only `waypoints` list. Copy the snapshot's `revision`
 to `expected` on each new settings command. Use `home.choices` to select
-a Home destination. The existing `camera.ptz.home` moves there. Reset
-reports a request only. Setters return the verified Pan snapshot. Refresh
+a Home destination. Move, absolute positioning, Home and Reset report
+requests only. They cannot confirm the camera's position. Settings
+setters return the verified Pan snapshot. Refresh
 after a changed view, stale draft or verification failure.
 
 Starting Pan Scan switches off Nursery's detection zone. Stopping it

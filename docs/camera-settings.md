@@ -189,6 +189,8 @@ For each setting with adequate evidence, the owning feature PR implements the fo
   - **Files** `test/e2e/settings-*.test.ts`, security and regression tests, `docs/ux/pages/camera.md`, `docs/wyze-api/settings-*.md`, narrowly scoped integration fixes.
   - **Acceptance** All scenarios below pass. Every setting has a recorded disposition per relevant profile. Ship a list of what works directly, what needs the mobile app and what remains unknown.
 
+- [x] **M8.7-fix Action feedback** ([#246](https://github.com/pkkid/cam-ui/issues/246)) ✅ [PR #247](https://github.com/pkkid/cam-ui/pull/247). Clarify missed push alerts, distinguish requests from observed results and fix the image evidence link.
+
 - [x] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203)) ✅ [Review prepared](reviews/M8.md). Approval and merge remain with the maintainer.
   - **After** M8.20 and any device enablement selected for this release
   - **Scope** Collect manual checks in `docs/reviews/M8.md` and review evidence against each advertised capability.

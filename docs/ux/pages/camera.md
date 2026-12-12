@@ -131,8 +131,9 @@ so the player and Today retain their space even in short windows.
   check the card. There is no automatic retry.
 
 **Notifications** shares its push switch, pending change and confirmed
-value with Quick controls. Turning it off asks first and keeps recording
-and alert choices. Where event rules are available, **Notify for** lists
+value with Quick controls. Turning it off keeps recording and alert choices.
+The confirmation names the camera and warns that you may miss push alerts.
+It makes no claim about other accounts. Where event rules are available, **Notify for** lists
 active event types from the saved Notify column. **Manage** opens those
 rules. Pausing motion detection leaves sound alerts eligible. A missing
 read shows Unavailable with Retry, distinct from no active types.
@@ -203,8 +204,10 @@ stacked 24px apart in the usual section cards.
    camera… (`power`), each a neutral outline button with its yellow
    "Disruptive" label, each asking first in the yellow confirm ("Sound siren
    on Driveway?", "Restart Driveway?", "Turn off Driveway?") with the
-   engine's message. After the siren sounds its button reads **Stop siren**
-   (no confirm) for the 30 seconds it sounds by itself.
+   engine's message. A toast shows the request being sent, then the
+   engine's acknowledgement or error. After a siren request, **Stop siren**
+   is available without confirmation for up to 30 seconds. The button
+   does not indicate whether the siren is sounding.
 
 The hero rule does not apply here: the video is the header.
 
