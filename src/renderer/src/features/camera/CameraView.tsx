@@ -18,8 +18,7 @@
  * camera with events. Motion comes from the camera's latest motion or person
  * event, from the shared `event.list` query (`useEvents`), as on the wall.
  *
- * The panel's sections, top to bottom: Controls (M4.7), Pan and tilt (M4.8,
- * Pan models), Details, and Actions (M4.7) at the bottom, apart.
+ * SettingsShell owns section navigation. It never changes the player key.
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -37,12 +36,10 @@ import { useEvents } from "~/lib/events";
 import { cn } from "~/lib/utils";
 import type { AppSettings, CameraView as Camera, EventView, Quality, StreamStatus } from "../../../../core/model";
 import { CameraSwitcher, stepCamera } from "./CameraSwitcher";
-import { ActionsSection } from "./ActionsSection";
 import { cameraSubtitle } from "./ControlBar";
-import { ControlsSection } from "./ControlsSection";
-import { DetailsSection } from "./DetailsSection";
 import { PtzCrosshair, PtzSection } from "./PtzSection";
 import { STRIP_SPACE, TodayStrip } from "./TodayStrip";
+import { SettingsShell } from "./settings";
 import { usePtz } from "./usePtz";
 import { VideoPane } from "./VideoPane";
 
@@ -93,6 +90,7 @@ export function CameraView({ params }: PageProps) {
   const listed = list.data?.find(c => c.id === ref);
   const got = useQuery<Camera>("camera.get", { camera: ref }, { poll: true, enabled: !listed && ref !== "" });
   const camera = listed ?? got.data;
+  const source = listed ? list : got;
   const id = camera?.id;
   const streams = useQuery<StreamStatus[]>("stream.status", { camera: id }, { poll: true, enabled: id !== undefined });
   const settings = useQuery<AppSettings>("app.settings.get");
@@ -101,8 +99,9 @@ export function CameraView({ params }: PageProps) {
   const events = useEvents("elsewhere").data ?? NO_EVENTS;
   const [retrying, setRetrying] = useState(false);
   const [connected, setConnected] = useState<TileLook | null>(null);
+  const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
   const videoColumn = useRef<HTMLDivElement>(null);
-  useTopBarUpdated(listed ? list.fetchedAt : got.fetchedAt);
+  useTopBarUpdated(source.fetchedAt);
 
   const cameras = list.data ?? (camera ? [camera] : []);
   const stream = streams.data?.find((s) => s.camera === id);
@@ -135,6 +134,7 @@ export function CameraView({ params }: PageProps) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-7 text-center text-[13px] text-muted-foreground">
         <span>Could not open this camera: {got.error.message}</span>
+        <Button variant="outline" size="tool" disabled={got.loading} onClick={() => void got.refetch({ fresh: true })}>Retry</Button>
         <Button variant="outline" size="tool" render={<Link to={routeById("wall").path} />}>
           Back to Cameras
         </Button>
@@ -156,7 +156,7 @@ export function CameraView({ params }: PageProps) {
   const retry = async () => {
     setRetrying(true);
     await write("stream.restart", { camera: camera.id }, `Could not reconnect ${camera.displayName}`);
-    await Promise.all([(listed ? list : got).refetch({ fresh: true }), streams.refetch()]);
+    await Promise.all([source.refetch({ fresh: true }), streams.refetch()]);
     setRetrying(false);
   };
   const turnOn: { run?: () => void; title: string } = !camera.capabilities.includes("power")
@@ -170,7 +170,7 @@ export function CameraView({ params }: PageProps) {
   const snapshot = camera.capabilities.includes("snapshot") ? { run: () => void takeSnapshot(camera), title: `Snapshot of ${camera.displayName}` } : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 min-[1100px]:overflow-hidden">
+    <div data-camera-view className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-1 min-[1100px]:overflow-hidden">
       <TopBarTitle>
         <CameraSwitcher camera={camera} cameras={cameras} onPick={(to) => navigate(pathFor("camera", { id: to }))} />
       </TopBarTitle>
@@ -208,6 +208,7 @@ export function CameraView({ params }: PageProps) {
                 turnOnTitle={turnOn.title}
                 snapshot={snapshot}
                 onLook={setConnected}
+                overlayRef={setOverlay}
               />
             </div>
             {strip && (
@@ -223,12 +224,16 @@ export function CameraView({ params }: PageProps) {
           <PtzCrosshair drag={ptz.drag} />
         </div>
 
-        <aside data-slot="camera-panel" aria-label="Camera panel" className="flex min-w-0 flex-col gap-6 pb-6 min-[1100px]:overflow-y-auto min-[1100px]:pe-0.5">
-          <ControlsSection key={`controls-${camera.id}`} camera={camera} />
-          {canPan && <PtzSection {...ptz} disabledReason={ptzLive ? null : `${camera.displayName} is not playing`} />}
-          <DetailsSection camera={camera} stream={stream} />
-          <ActionsSection key={`actions-${camera.id}`} camera={camera} />
-        </aside>
+        <SettingsShell
+          key={camera.id}
+          camera={camera}
+          stream={stream}
+          overlay={overlay}
+          failed={!!source.error}
+          loading={source.loading}
+          retry={() => void source.refetch({ fresh: true })}
+          pan={canPan && <PtzSection {...ptz} disabledReason={ptzLive ? null : `${camera.displayName} is not playing`} />}
+        />
       </div>
     </div>
   );

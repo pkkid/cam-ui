@@ -21,7 +21,7 @@ import { trackWrite } from "~/components/ui/status";
 import { Switch } from "~/components/ui/switch";
 import { toast } from "~/components/ui/toast";
 import { ChoiceSelect } from "~/features/settings/parts";
-import { cn } from "~/lib/utils";
+import { SettingRow, UnavailableRow } from "./settings/Rows";
 import type { ExecuteResult } from "../../../../core/errors";
 import type { CameraView, Capability, NightVision } from "../../../../core/model";
 
@@ -215,8 +215,13 @@ export function controlWrite(camera: CameraView, row: ControlRow, value: boolean
 // ---------------------------------------------------------------------------
 // Section
 
-export function ControlsSection({ camera }: { camera: CameraView }) {
-  const rows = controlRows(camera);
+export function ControlsSection({ camera, rows = controlRows(camera), title = "Controls", retry, loading }: {
+  camera: CameraView;
+  rows?: ControlRow[];
+  title?: string;
+  retry?: () => void;
+  loading?: boolean;
+}) {
   const { dialog, confirm } = useConfirm();
   // Values shown ahead of the camera while a write runs or until the next read.
   const [pending, setPending] = useState<Partial<Settings>>({});
@@ -256,18 +261,16 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
   };
 
   return (
-    <Section title="Controls">
+    <Section title={title}>
       <Card data-slot="camera-controls" aria-disabled={reason !== null || undefined} title={reason ?? undefined} className="divide-y divide-border/50">
         {rows.map((row) => {
           const labelId = `control-${row.key}`;
+          if (retry && shown[row.key] == null && !reason) {
+            return <UnavailableRow key={row.key} title={row.title} retry={retry} loading={loading} />;
+          }
           return (
-            <div key={row.key} className={cn("flex min-h-[52px] items-center gap-4 px-3.5 py-2.5", reason && "opacity-50")}>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span id={labelId} className="text-foreground text-sm font-medium">
-                  {row.title}
-                </span>
-                {row.kind === "switch" && row.description && <span className="text-muted-foreground text-xs">{row.description}</span>}
-              </div>
+            <SettingRow key={row.key} title={row.title} labelId={labelId} dim={!!reason}
+              description={row.kind === "switch" && row.description}>
               {row.kind === "switch" ? (
                 <Switch
                   aria-labelledby={labelId}
@@ -286,7 +289,7 @@ export function ControlsSection({ camera }: { camera: CameraView }) {
                   onValueChange={(v) => v !== shown.nightVision && change(row, v)}
                 />
               )}
-            </div>
+            </SettingRow>
           );
         })}
       </Card>

@@ -239,6 +239,79 @@ export const SHOTS: Record<string, Shot[]> = {
       await new Promise((r) => setTimeout(r, 300));
       [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes("Restart camera")).click();` },
   ],
+  /** M8.5: keyboard events and focus/scroll checks in the offscreen demo window. */
+  "camera-settings": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const route = "#/camera/wyze%3A02DE00000002";
+    const panel = '[data-slot="camera-panel"]';
+    const check = `${TYPE_INTO}
+      const find = sel => document.querySelector(sel);
+      const key = (el, key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      const assert = (ok, why) => { if (!ok) throw new Error(why); };
+      const input = find('input[aria-label="Find a setting"]');
+      const video = find('video[data-camera-video]');
+      const player = video.srcObject;
+      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      const audio = find('[aria-label="Unmute"]');
+      assert(player && frames && audio && !audio.disabled, "expected a playing demo camera");
+      audio.click();
+      input.focus();
+      typeInto('input[aria-label="Find a setting"]', 'no matches');
+      await pause(40);
+      assert(!find('[data-category]') && find('nav[aria-label="Camera settings"]').innerText.includes("No matching"), "empty search");
+      key(input, "Escape");
+      await pause(40);
+      key(input, "ArrowDown");
+      key(document.activeElement, "End");
+      const last = document.activeElement;
+      assert(last.matches("[data-category]:last-child"), "keyboard navigation");
+      const scroller = find('[data-slot="camera-panel"]');
+      const view = find('[data-camera-view]');
+      scroller.scrollTop = 90;
+      view.scrollTop = 420;
+      const top = scroller.scrollTop, viewTop = view.scrollTop;
+      last.click();
+      await pause(60);
+      assert(document.activeElement.textContent.includes("Back to"), "detail focus");
+      find('header [aria-label="Go back"]').click();
+      await pause(60);
+      assert(document.activeElement === last && scroller.scrollTop === top && view.scrollTop === viewTop, "restore focus and both scroll positions");
+      input.focus();
+      typeInto('input[aria-label="Find a setting"]', "  NIGHT vision ");
+      await pause(40);
+      key(input, "Enter");
+      await pause(60);
+      assert(find('[aria-label^="Night vision for"]'), "Enter opens first result");
+      key(document.activeElement, "Escape");
+      await pause(80);
+      assert(document.activeElement === input && input.value.includes("NIGHT"), "return to filtered input");
+      assert(video === find('video[data-camera-video]') && player === video.srcObject && video.getVideoPlaybackQuality().totalVideoFrames > frames, "playback interrupted");
+      assert(find('[aria-label="Mute"]') && find('[data-video-overlay]'), "audio or overlay lost");
+    `;
+    return [
+      { out: `overview-${theme}.png`, route, theme, crop: panel, cropPad: 8 },
+      { out: `search-${theme}.png`, route, theme, wait: 3000, before: check, crop: '[data-place="camera-settings"]', cropPad: 10 },
+      { out: `narrow-${theme}.png`, route, theme, size: "800x680", wait: 3000,
+        before: `${check} key(input, "Enter");`, crop: "0,44,800,345" },
+      { out: `switched-${theme}.png`, theme, route: "#/camera/wyze%3A02DE00000004", wait: 2500, crop: panel, cropPad: 8,
+        before: `${TYPE_INTO}
+          const input = document.querySelector('input[aria-label="Find a setting"]');
+          const key = (el, key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+          const original = location.hash;
+          input.focus();
+          for (const k of ["ArrowLeft", "m", "]"]) {
+            if (!key(input, k)) throw new Error("Search lost " + k);
+          }
+          typeInto('input[aria-label="Find a setting"]', "ptz");
+          await pause(60);
+          key(input, "Enter");
+          await pause(80);
+          if (!document.querySelector('[data-slot="ptz-dpad"]') || !key(document.activeElement, "ArrowLeft")) throw new Error("Pan stole arrow key");
+          key(document.activeElement, "]");
+          await pause(650);
+          if (location.hash === original || document.querySelector('input[aria-label="Find a setting"]')?.value !== "") throw new Error("Camera switch failed");
+        ` },
+    ];
+  }),
   /** M4.7: the Camera panel's Controls and Actions (Driveway has every control; Living room is off) and each confirm, light and dark. */
   "camera-controls": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
@@ -265,13 +338,15 @@ export const SHOTS: Record<string, Shot[]> = {
   }),
   /** M4.8: Pan and tilt on Nursery: the section, Pan left held, and the crosshair while dragging the video left, light and dark. */
   ptz: (["dark", "light"] as const).flatMap((theme): Shot[] => [
-    { out: `ptz-section-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`, theme, wait: 3000, crop: '[data-place="pan-and-tilt"]', cropPad: 12 },
+    { out: `ptz-section-${theme}.png`, route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`, theme, wait: 3000, before: `document.querySelector('[data-category="pan"]').click();`, crop: '[data-place="pan-and-tilt"]', cropPad: 12 },
     {
       out: `ptz-held-${theme}.png`,
       route: `#/camera/${encodeURIComponent("wyze:02DE00000004")}`,
       theme,
       wait: 3000,
-      before: `document.querySelector('[aria-label="Pan left"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7 }));`,
+      before: `document.querySelector('[data-category="pan"]').click();
+        await new Promise(r => requestAnimationFrame(r));
+        document.querySelector('[aria-label="Pan left"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7 }));`,
       crop: '[data-place="pan-and-tilt"]',
       cropPad: 12,
     },
@@ -337,7 +412,7 @@ export const SHOTS: Record<string, Shot[]> = {
       { out: `paths-offline-${theme}.png`, route: garage, theme, wait: 2000 },
       // M6.10-fix: Garage's offline tile on the wall with Retry and Try Wyze cloud.
       { out: `paths-offline-tile-${theme}.png`, theme, wait: 3000, crop: `[data-camera="wyze:02DE00000005"]`, cropPad: 8 },
-      { out: `paths-logo-${theme}.png`, route: driveway, theme, size: "1280x1300", wait: 2000, crop: '[data-slot="camera-controls"]', cropPad: 12 },
+      { out: `paths-logo-${theme}.png`, route: driveway, theme, size: "1280x1300", wait: 2000, before: `document.querySelector('[data-category="image"]').click();`, crop: '[data-slot="camera-controls"]', cropPad: 12 },
       { out: `paths-settings-${theme}.png`, route: "#/settings", theme, size: "1280x4400", before: openPathMenu, wait: 300, crop: "#settings-cameras", cropPad: 16 },
     ];
   }),

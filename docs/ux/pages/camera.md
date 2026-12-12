@@ -1,6 +1,6 @@
 # Camera
 
-Mockup: [02-camera](../../mockups/02-camera.html). Route `#/camera/:id`.
+See [Camera](../../mockups/02-camera.html) and [Camera settings](../../mockups/08-camera-settings.html). Route `#/camera/:id`.
 
 One camera, large, with every control it has. Full window width: the video
 on the left, a 340px panel on the right (under the video below 1100px).
@@ -46,20 +46,41 @@ that needs name resolution still uses `camera.get`.
 
 ## Panel
 
-Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
-12px radius), stacked 24px apart:
+**Camera settings** opens beside the video. Below 1100px the panel stacks
+under Today and the whole view scrolls. Quick controls stay in the panel
+so the player and Today retain their space even in short windows.
 
-1. **Controls**: in this order, switch rows for Motion detection,
-   Notifications, Night vision as a dropdown (Auto, On, Off), Status light,
-   Flip picture, Logo (the brand's logo on the picture, `camera.logo.set`,
-   for a camera with `logo`), and Spotlight or Floodlight. A row shows only when the
-   camera has its capability (on Wyze today: motion detection,
-   notifications and the floodlight); the section is hidden when it has
-   none. A change shows at once and goes back, with an error toast, when
-   the write fails. Turning motion detection or notifications off asks
+- **Find a setting** searches this camera's categories, available controls,
+  actions and details. All words must match, in any order. Unavailable
+  capabilities add no links or search terms. A search with no results
+  shows “No matching settings on this camera.” Clear or Esc resets it.
+- Enter in search opens the first match. Down moves to the list. Up and
+  Down move between links, Home and End jump to the first and last, and
+  Up on the first returns to search. Tab and Enter work throughout.
+  Arrows on settings controls and in search never move the camera.
+- Opening a category focuses its Back button. Back, the topbar Back
+  button and Esc outside fields or popups restore the filter, focus and
+  scroll position. The route, live player, volume, Talk and Today strip
+  stay in place. Switching cameras starts a fresh overview.
+- Editors with unsaved changes ask before leaving, including switching
+  cameras or following a Today link. Cancel keeps the draft. Discard
+  changes leaves without saving. Instant switches keep their own
+  confirmation flow.
+- Current categories include Detection, Notifications, Lighting, Pan &
+  tilt, Image and Device details. Each appears only with content. Image
+  groups Night vision, Status light, Flip picture and Logo where supported.
+  Lighting offers Spotlight or Floodlight.
+
+The unfiltered overview also keeps these sections available directly,
+stacked 24px apart in the usual section cards.
+
+1. **Quick controls** include Motion detection, Notifications and Night
+   vision (Auto, On, Off) where supported. Opening a category shows its
+   controls with the same pending state. A change shows at once and goes
+   back, with an error toast, when the write fails. Turning motion detection or notifications off asks
    first (`confirmWhen`): the switch stays on while the yellow confirm shows
-   the engine's message, and Cancel leaves it on. A value the camera does
-   not report is the dashed, unusable switch.
+   the engine's message, and Cancel leaves it on. An unreadable value shows
+   Unavailable with Retry. Retrying settings never restarts the stream.
 2. **Pan and tilt** (Pan models only): a round D-pad with a Home button in
    the middle, then a row of presets (later). The D-pad repeats while held.
 3. **Details**: key-value list: Model, Firmware, IP address (mono, copy
@@ -84,7 +105,7 @@ The hero rule does not apply here: the video is the header.
 
 When the camera is off, the video box shows the Camera off watermark with a
 filled **Turn on camera** button (the one action that brings the view
-back, as Mesh UI's Turn on guest network), and the Controls section is
+back, as Mesh UI's Turn on guest network), and the Quick controls section is
 dimmed and disabled with the reason in its tooltip ("Living room is off.
 Turn it on to change its controls."). The actions are disabled with the
 same reason. An offline camera keeps its controls: a write fails and rolls

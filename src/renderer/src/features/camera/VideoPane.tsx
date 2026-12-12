@@ -63,6 +63,7 @@ type Props = {
   snapshot: { run?: () => void; title: string } | null;
   /** The look once the connection is known, for the subtitle. */
   onLook?: (look: TileLook) => void;
+  overlayRef?: React.Ref<HTMLDivElement>;
 };
 
 export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, retrying, onTurnOn, turnOnTitle, snapshot, onLook, ...props }: Props) {
@@ -122,13 +123,14 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
         data-state={look.look}
         data-rtc={rtc.state}
         aria-label={look.label}
-        role="img"
-        onDoubleClick={toggleFullscreen}
+        role={playing ? "group" : "img"}
+        onDoubleClick={e => { if (!(e.target as Element).closest("[data-video-overlay]")) toggleFullscreen(); }}
         // Letterboxed on the theme's muted surface, as the wall's 1 x 1 (literal black is not allowed: video-chip.test.ts).
         className={cn("relative aspect-video w-full overflow-hidden rounded-xl border border-border/60 bg-muted", fullscreen && "rounded-none border-0 bg-background")}
       >
         {(look.picture !== "none" || look.state === "offline") && <CameraVideo key={camera.id} offline={look.state === "offline"} camera={camera} stream={rtc.stream} onFrame={rtc.frame} muted={muted} fit="contain" dim={look.picture === "dim"} keepFrame={keepFrame} />}
         <TileState stage={rtc.state === "waiting" ? 3 : props.look.state === "live" ? 2 : 1} look={look} width={box.current?.clientWidth ?? 800} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
+        {playing && <div ref={props.overlayRef} data-video-overlay className="absolute inset-0 empty:pointer-events-none" />}
       </div>
       <ControlBar
         talk={stream?.talk && camera.capabilities.includes("talk") && rtc.state === "live" && rtc.channel ? { camera: camera.id, channel: rtc.channel } : null}
