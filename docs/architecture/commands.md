@@ -217,7 +217,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.firmware.update` | disruptive | `camera` | `firmware` | Restarts the camera | later |
 | `camera.sd.get` | query | `camera` | `sd_card` | Fresh storage snapshot including card status and space | M8 demo |
 | `camera.sd_recording.set` | write | `camera`, `enabled`, `mode`, `expected` | `sd_recording` | Local recording only. Confirm stopping or narrowing coverage | M8 demo |
-| `camera.sd.format` | destructive | `camera` | `sd_card` | Erases local recordings. Type-to-confirm the camera name | later |
+| `camera.sd.format` | destructive | `camera`, `cardRevision` | `sd_format` | Erases the demo card. Requires Full access on CLI/MCP and the typed display name in the window | M8 demo |
 
 The controls from `camera.rename` to `camera.siren.stop` call the camera's
 backend (`setProperty` or `runAction`), invalidate `cameras` (and `streams`
@@ -378,6 +378,22 @@ The result is a fresh snapshot verified against the same card. A stale
 edit or changed card requires a reload. Never retry an uncertain write.
 Local recording leaves cloud event rules and notifications alone. Reading
 or changing recording grants no permission to erase the card.
+
+### Format card (M8.14, demo only)
+
+Read `camera.sd.get` and pass that camera and its current positive
+`fields.cardRevision.value`. Only a ready card with known space and a
+separate `sd_format` grant qualifies. All surfaces require explicit
+confirmation. Use `--confirm` on CLI or `confirm: true` on MCP. The window
+uses the exact display name on the selected camera's page. Duplicate
+names must be disambiguated before using the window.
+
+Settings writes recheck the host grant after waiting in the camera queue.
+Formatting checks the account, selection, permission and revision again
+at dispatch. Success returns a fresh storage snapshot with the new
+revision and all space free. Interruption or a mismatched readback can
+leave the outcome unverified. Refresh with `camera.sd.get` only. Never
+replay an erase request. A new CLI invocation starts a new demo world.
 
 ### Lighting policy
 

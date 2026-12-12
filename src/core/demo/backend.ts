@@ -148,7 +148,6 @@ export const ACTION_CAPABILITY: Record<M.CameraAction["kind"], M.Capability> = {
   restart: "restart",
   siren: "siren",
   firmware_update: "firmware",
-  sd_format: "sd_card",
   ptz_move: "ptz",
   ptz_goto: "ptz",
   ptz_home: "ptz",
@@ -192,6 +191,8 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     for (const { camera } of fx.cameras) if (camera.capabilities.includes("sd_card")) camera.capabilities.push("sd_recording");
     image.reset(fx);
     addDemoLights(fx);
+    // Explicit fixture grants. Backyard can read and record without permission to erase.
+    for (const id of [DEMO_IDS.driveway, DEMO_IDS.nursery]) findCamera(fx, id)?.camera.capabilities.push("sd_format");
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     registerPan(fx.cameras, opts.readOnlyCamera);
@@ -349,10 +350,6 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
           startRestart(dc);
         }
         return;
-      case "sd_format":
-        if (!ex.sd) throw new BackendError("bad_params", `${dc.camera.name} has no SD card.`);
-        ex.sd.freeMb = ex.sd.totalMb;
-        return;
       case "ptz_move": {
         const pos = ex.ptz ?? { pan: 0, tilt: 0 };
         const steps = Number.isInteger(action.steps) && action.steps > 0 ? action.steps : 1;
@@ -407,6 +404,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
 
     // Any values pass (auth.login.start checks every field is there); an email with +code asks for DEMO_CODE first.
     login: async (fields) => {
+      storage.invalidate();
       const email = fields.email ?? "";
       signedIn = false;
       since = null;
@@ -428,6 +426,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       since = now();
     },
     logout: async () => {
+      storage.invalidate();
       signedIn = false;
       pending = false;
       keyIdLast4 = null;
@@ -492,6 +491,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       requireReachable(dc);
       setDemoLights(dc.camera, policy, expected);
     },
+    formatSd: storage.formatSd,
     setProperty,
     setDetection: detectionWriter(world, requireSignedIn),
     runAction,

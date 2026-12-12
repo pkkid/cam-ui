@@ -65,7 +65,6 @@ const ACTIONS: M.CameraAction[] = [
   { kind: "restart" },
   { kind: "siren", on: true },
   { kind: "firmware_update" },
-  { kind: "sd_format" },
   { kind: "ptz_move", direction: "left", steps: 1 },
   { kind: "ptz_goto", pan: 10, tilt: 5 },
   { kind: "ptz_home" },
@@ -360,11 +359,14 @@ describe("writes apply to the fixtures", () => {
     expect(await errorOf(w.backend.runAction?.(DEMO_IDS.nursery, { kind: "ptz_preset", preset: "Moon" }) as Promise<void>)).toBe("bad_params");
   });
 
-  it("formatting the SD card frees it", async () => {
-    const w = world();
-    await w.backend.runAction?.(DEMO_IDS.driveway, { kind: "sd_format" });
-    const sd = w.backend.extras(DEMO_IDS.driveway).sd;
-    expect(sd?.freeMb).toBe(sd?.totalMb);
+  it("rejects the legacy format action even with a readable card", async () => {
+    const { backend } = world();
+    for (const id of [DEMO_IDS.driveway, DEMO_IDS.backyard]) {
+      const before = backend.extras(id).sd;
+      await expect(backend.runAction!(id, { kind: "sd_format" } as unknown as M.CameraAction))
+        .rejects.toMatchObject({ code: "bad_params" });
+      expect(backend.extras(id).sd).toEqual(before);
+    }
   });
 
   it("setScenario undoes every write", async () => {

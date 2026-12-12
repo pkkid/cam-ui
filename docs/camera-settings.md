@@ -129,7 +129,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/storage/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-storage.ts`, `test/fake-wyze/storage.ts`, matching tests and domain docs.
   - **Acceptance** Cover absent, full, unreadable and changing cards. Cloud recording and local mode remain independent. Stopping or narrowing recording asks first. Use `camera.sd.get` for card details when supported.
 
-- [ ] **M8.14 Format card** ([#196](https://github.com/pkkid/cam-ui/issues/196))
+- [x] **M8.14 Format card** ([#196](https://github.com/pkkid/cam-ui/issues/196)) ✅ ([#221](https://github.com/pkkid/cam-ui/pull/221))
   - **After** M8.13
   - **Scope** Isolate `camera.sd.format` from routine writes.
   - **Files** `src/renderer/src/features/camera/settings/format/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-format.ts`, `test/fake-wyze/format.ts`, matching tests and domain docs.

@@ -89,7 +89,7 @@ The worker reads `cameraInfo.channelRequestResult.audio` at authentication for t
 | Local recording, powered slot cameras including v3, v4, Pan v3, Floodlight v2 and Doorbell v2 | No read. [Wyze][record] documents local recording without a subscription and continuous power for continuous recording. | No write. Require separate enablement and Continuous versus Events Only readback. Check power restrictions per model. Confirm stopping or narrowing. Keep cloud rules independent. |
 | Format, each slot model | No progress, completion or same-card proof. | **Demo only.** Require independent authorization and a fresh card check, typed camera name in the window, Full access on CLI/MCP and destructive confirmation. Never retry interruption. |
 
-[The catalogue](../architecture/commands.md) lists `camera.sd.get` and `camera.sd_recording.set` as demo only. Formatting remains separate. Stream quality `sd` concerns resolution only. Card readability grants no format capability.
+[The catalogue](../architecture/commands.md) lists `camera.sd.get`, `camera.sd_recording.set` and the independently gated `camera.sd.format` as demo only. No Wyze format route or action mapping is registered. Stream quality `sd` concerns resolution only. Card readability grants no format capability.
 
 ## Pan (M8.17)
 

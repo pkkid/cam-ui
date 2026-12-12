@@ -25,7 +25,7 @@ type Capability =
   | "motion_sensitivity" | "sound_sensitivity" | "motion_tagging" | "motion_warning" | "warning_sound"
   | "spotlight" | "floodlight" | "light_policy" | "light_smart" | "ambient_light" | "siren"
   | "ptz" | "ptz_presets" | "ptz_tracking"
-  | "sd_card" | "sd_recording" | "events" | "event_clips" | "event_delete";
+  | "sd_card" | "sd_recording" | "sd_format" | "events" | "event_clips" | "event_delete";
 
 type CameraState =
   | "live" | "connecting" | "reconnecting"

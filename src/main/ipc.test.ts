@@ -9,14 +9,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Backend } from "../core/backend";
+import { createDemoBackend, DEMO_IDS } from "../core/demo";
 import { createEngine } from "../core/engine";
 import type { HostEvent, StreamSource } from "../core/model";
 import { defineCommand } from "../core/spec";
 import { IPC } from "../shared/types";
-import { microphoneGate, allowPermission, caughtKey, createCamBridge, type IpcMainLike, type IpcRendererLike, type KeyInput, registerIpc, secretField } from "./ipc";
+import { microphoneGate, allowPermission, caughtKey, createCamBridge, type IpcMainLike, type IpcRendererLike, type KeyInput, type SenderEvent, registerIpc, secretField } from "./ipc";
 import { createSecretStore, type SafeStorageLike } from "./secret-store";
 
 const ACCESS = "at-0123456789abcdef-SECRET";
@@ -44,7 +45,7 @@ afterEach(() => {
 /** Connects registerIpc to createCamBridge, cloning and recording every payload like Electron does. */
 function fakeIpc() {
   const payloads: unknown[] = [];
-  const handlers = new Map<string, (e: { senderFrame: { url: string } }, ...a: unknown[]) => unknown>();
+  const handlers = new Map<string, (e: SenderEvent, ...a: unknown[]) => unknown>();
   const listeners = new Map<string, (e: { senderFrame: { url: string } }, ...a: unknown[]) => void>();
   const rendererListeners = new Map<string, Set<(e: unknown, ...a: unknown[]) => void>>();
   let senderUrl = APP_URL;
@@ -148,6 +149,46 @@ async function bridgeSetup() {
   const cam = createCamBridge(ipc.renderer, "linux");
   return { cam, ipc, titlebar, withheld, unregister };
 }
+
+describe("queued demo format", () => {
+  it.each(["same", "route", "wrong", "missing", "closed", "detached", "inaccessible", "replaced", "account"])(
+    "checks the initiating frame at dispatch (%s)", async change => {
+      const backend = createDemoBackend();
+      const engine = createEngine({ backends: [backend] });
+      const ipc = fakeIpc();
+      registerIpc(ipc.main, { engine, isAppUrl: url => url.startsWith(APP_URL), broadcast: ipc.broadcast, setTitlebarColors: vi.fn() });
+      const camera = DEMO_IDS.driveway;
+      const route = (id: string) => APP_URL + "#/camera/" + encodeURIComponent(id);
+      const frame = { url: route(change === "wrong" ? DEMO_IDS.nursery : camera), detached: false };
+      const event: SenderEvent = { senderFrame: frame, sender: { isDestroyed: () => false } };
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const block = vi.spyOn(backend, "runAction").mockReturnValueOnce(gate);
+      const write = vi.spyOn(backend, "formatSd");
+      const pending = engine.execute("camera.restart", { camera, confirm: true });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(block).toHaveBeenCalledOnce();
+      const result = ipc.handlers.get(IPC.execute)!(event, "camera.sd.format",
+        { camera: "Driveway", cardRevision: 1, confirm: true }, { guard: true });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(write).not.toHaveBeenCalled();
+      if (change === "route") frame.url = route(DEMO_IDS.nursery);
+      if (change === "missing") event.sender = undefined;
+      if (change === "closed") event.sender!.isDestroyed = () => true;
+      if (change === "detached") frame.detached = true;
+      if (change === "inaccessible") Object.defineProperty(frame, "url", { get() { throw new Error(SOURCE_URL); } });
+      if (change === "replaced") event.senderFrame = { ...frame };
+      if (change === "account") await engine.execute("auth.logout", { brand: "demo" });
+      release();
+      await pending;
+      const reply = await result;
+      expect(JSON.stringify(reply)).not.toMatch(/file:|wyze:\/\//);
+      expect(reply).toMatchObject(change === "same" ? { ok: true, result: { fields: { freeMb: { value: 128000 } } } }
+        : { ok: false, error: { code: change === "account" ? "not_signed_in" : "access_denied" } });
+      expect(write).toHaveBeenCalledTimes(change === "same" ? 1 : 0);
+    },
+  );
+});
 
 describe("window.cam bridge", () => {
   it("exposes execute, commands and on over the cam: channels", async () => {

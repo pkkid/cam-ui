@@ -1,7 +1,7 @@
 /**
  * The palette's pure logic (search.ts), ported from Mesh UI's tests and run
  * against the demo engine through `engine.execute`. Test-only specs stand in
- * for the destructive and preset commands the app does not have yet.
+ * for the switch and preset commands the app does not have yet.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -34,16 +34,8 @@ import {
   validateParams,
 } from "./search";
 
-/** Commands the app does not have yet: a destructive one, a simple confirmWhen write and a preset. camera.restart is the real one. */
+/** Commands the app does not have yet: a simple confirmWhen write and a preset. */
 const EXTRA: AnyCommand[] = [
-  defineCommand({
-    id: "camera.sd.format",
-    label: "Format SD card",
-    params: z.object({ camera: cameraParam }),
-    effect: "destructive",
-    needs: "sd_card",
-    run: async () => ({ formatted: true }),
-  }),
   defineCommand({
     id: "camera.motion.set",
     label: "Motion detection",
@@ -387,9 +379,9 @@ describe("running from the palette", () => {
   it("asks to type the camera's name before a destructive command", async () => {
     const t = await setup([true]);
     const format = info(t.commands, "camera.sd.format");
-    const res = await performRun(runRequest(format, { camera: "Driveway" }), t.deps);
+    const res = await performRun(runRequest(format, { camera: "Driveway", cardRevision: 1 }), t.deps);
     expect(res).toMatchObject({ ok: true });
-    expect(t.asks).toMatchObject([{ effect: "destructive", title: "Format SD card: Driveway?", typeToConfirm: "Driveway", confirmLabel: "Format SD card" }]);
+    expect(t.asks).toMatchObject([{ effect: "destructive", title: "Format card: Driveway?", typeToConfirm: "Driveway", confirmLabel: "Format card" }]);
   });
 
   it("asks before a confirmWhen write only when the run reduces monitoring", async () => {

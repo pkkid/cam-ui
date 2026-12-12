@@ -177,14 +177,17 @@ missing) or a new `.mp4` name, and never an existing file. It prints `{ "id",
   changes (checked every 3 seconds, and at once after an `access_denied`),
   as in Mesh UI.
 - Flags: `--read-only` lists only `query` tools, `--allow camera.*,stream.*`
-  exposes only matching ids, `--demo` serves the demo cameras (never limited
-  or audited, since nothing real changes).
+  exposes only matching ids. Demo runs are unaudited and normally unrestricted.
+  One exception is `camera.sd.format`, which requires Full access even in
+  demo (CLI defaults to Full, MCP to Changes). The server hides
+  `camera_sd_format` below Full and rejects direct calls. A narrower host
+  grant or tool filter still applies.
 - Wiring (`src/cli/mcp.ts`, `src/core/access.ts`, `src/core/audit.ts`): the
   host builds the engine with `authorize: accessControl(settings, "mcp").authorize`
   and `onExecuted: auditHook(fileAudit(<configDir>/audit.jsonl))`, and gives
   the server the same `grant()` to filter the tool list: the host's
   `createEngine` returns `{ engine, grant }` for a live CLI or MCP run; with
-  no grant (demo) the engine is never limited. The engine comes from the CLI
+  no host grant (demo) explicit Full requirements still apply. The engine comes from the CLI
   host (`ctx.hostEngine("mcp")`), so MCP streams through the same stream
   server as `run`; `runMcp` builds no engine of its own.
 
