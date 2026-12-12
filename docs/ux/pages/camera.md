@@ -46,6 +46,11 @@ that needs name resolution still uses `camera.get`.
 
 ## Panel
 
+See the [support matrix](../../wyze-api/settings-support.md) for each
+model and demo profile. A setting can be editable, view-only or temporarily
+unavailable. Unsupported controls and their search terms are absent.
+The Wyze app rows are instructions. No new sign-in is needed here.
+
 **Camera settings** opens beside the video. Below 1100px the panel stacks
 under Today and the whole view scrolls. Quick controls stay in the panel
 so the player and Today retain their space even in short windows.
@@ -66,8 +71,9 @@ so the player and Today retain their space even in short windows.
   cameras or following a Today link. Cancel keeps the draft. Discard
   changes leaves without saving. Instant switches keep their own
   confirmation flow.
-- Current categories include Detection, Notifications, Lighting, Pan &
-  tilt, Image & audio, Advanced and Device & access. Each appears only with content.
+- The overview can include Detection, Detection zone, Event recording,
+  Notifications, microSD card, Lighting, Pan & tilt, Image & audio,
+  Doorbell, Advanced and Device & access. Each appears only with content.
 - **Lighting** keeps the immediate Spotlight or Floodlight switch apart
   from the settings draft. Saving Low or High brightness, Auto or Manual
   mode, a trigger or ambient light leaves that switch alone. Auto offers
@@ -176,11 +182,13 @@ stacked 24px apart in the usual section cards.
 
 1. **Quick controls** include Motion detection, Notifications and Night
    vision (Auto, On, Off) where supported. Opening a category shows its
-   controls with the same pending state. A change shows at once and goes
-   back, with an error toast, when the write fails. Turning motion detection or notifications off asks
-   first (`confirmWhen`): the switch stays on while the yellow confirm shows
-   the engine's message, and Cancel leaves it on. An unreadable value shows
-   Unavailable with Retry. Retrying settings never restarts the stream.
+   controls with the same pending state. Turning off motion detection or
+   notifications asks first. Cancel keeps the confirmed value and returns
+   focus to the switch. While saving, the switch keeps its confirmed value
+   and shows the request separately. A mismatch shows the reported value.
+   A partial save keeps the draft and offers a read-only Refresh. An
+   unreadable value shows Unavailable with Retry. Refresh and Retry only
+   read settings. They leave playback alone.
 2. **Pan and tilt** (Pan models only): a round D-pad with a Home button in
    the middle, then a row of presets (later). The D-pad repeats while held.
 3. **Details**: key-value list: Model, Firmware, IP address (mono, copy
@@ -247,8 +255,8 @@ filled **Turn on camera** button (the one action that brings the view
 back, as Mesh UI's Turn on guest network), and the Quick controls section is
 dimmed and disabled with the reason in its tooltip ("Living room is off.
 Turn it on to change its controls."). The actions are disabled with the
-same reason. An offline camera keeps its controls: a write fails and rolls
-back with a toast saying it is offline. Its video box shows "Offline" or
+same reason. Offline, a setting may show its last report or Unavailable.
+A failed edit does not establish a new confirmed value. Its video box shows "Offline" or
 "No video" if the camera still reports online, with the reason under it and **Retry**, as on the wall
 ([../overview.md#camera-states](../overview.md#camera-states)): Retry runs
 `stream.restart` and shows Connecting at once.

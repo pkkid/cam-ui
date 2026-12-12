@@ -502,6 +502,35 @@ describe("camera settings through the Wyze client", () => {
     expect(writes()).toBe(1); // external only
   });
 
+  it("stops a split motion save on logout while the first acknowledgement is in flight", async () => {
+    const { engine } = await setup();
+    const held = wyze.settings.holdNext(mac, "P1047");
+    const save = engine.execute("camera.motion_detection.set", off);
+    try {
+      await held.reached;
+      expect(await engine.execute("auth.logout", { brand: "wyze" })).toMatchObject({ ok: true });
+    } finally {
+      held.release();
+    }
+    expect(await save).toMatchObject({ ok: false, error: { code: "not_signed_in" } });
+    expect(wyze.propertiesOf(mac)).toMatchObject({ P1047: "0", P1001: "1" });
+    expect(writes()).toBe(1);
+    expect(infos()).toEqual([mac]);
+  });
+
+  it("settles a stale acknowledgement once and rejects the competing editor before another send", async () => {
+    const { engine } = await setup();
+    wyze.settings.nextWrite(mac, "P1", "stale");
+    const [first, second] = await Promise.all([engine.execute(set, off), engine.execute(set, off)]);
+    expect(first).toMatchObject({ ok: true, result: { value: false } });
+    expect(second).toMatchObject({ ok: false, error: { detail: { setting: { state: "conflict", actual: false } } } });
+    expect(await engine.execute(get, alerts)).toMatchObject(value(false));
+    // First baseline, stale readback, delayed check, second baseline. The
+    // subsequent ordinary read reuses the confirmed value.
+    expect(infos()).toEqual([mac, mac, mac, mac]);
+    expect(writes()).toBe(1);
+  });
+
   it("drops the cache on removal even when the same camera id returns", async () => {
     let remove = false;
     const { engine, backend } = await setup(async (input, init) => {

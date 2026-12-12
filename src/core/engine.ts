@@ -10,6 +10,7 @@
  */
 
 import { accessControl } from "./access";
+import { secretShaped } from "./audit";
 import type { Backend } from "./backend";
 import { CommandError, type ExecuteError, type ExecuteResult, toExecuteError } from "./errors";
 import type { AppSettings, Camera, CameraId, Effect, HostEvent } from "./model";
@@ -162,6 +163,8 @@ export function matchRef(ref: string, candidates: RefCandidate[], kind = "item")
   const byName = candidates.filter((c) => c.names.some((n) => typeof n === "string" && norm(n) === want));
   const ids = [...new Set(byName.map((c) => c.id))];
   if (ids.length === 1 && ids[0]) return ids[0];
+  // A source URL pasted instead of a name must not travel back in an error.
+  if (secretShaped(ref)) throw new CommandError("bad_params", `Use a ${kind} id or exact name.`);
   if (ids.length > 1) {
     const matches = byName.map((c) => ({ id: c.id, name: c.names.find((n): n is string => typeof n === "string") ?? c.id }));
     throw new CommandError("bad_params", `"${ref}" matches ${ids.length} ${kind}s; use an id.`, { matches });

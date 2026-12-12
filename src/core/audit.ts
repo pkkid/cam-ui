@@ -70,6 +70,9 @@ export interface AuditLog {
  * camera connection keys (`enr`, `p2pId`) and detection masks. Matched case-insensitively.
  */
 const SECRET_KEY = /^mask$|password|passphrase|passcode|secret|token|cookie|credential|^code$|^otp$|^(api_?)?key$|^key_?id$|^enr$|^p2p_?id$/i;
+// Rejected calls are audited too. Drop entire private collections before
+// walking their contents, including names or vendor fields we don't know.
+const PRIVATE_SETTING_KEY = /^(?:access_?history|face_?identities|property_?list)$/i;
 const REMOVED = "[removed]";
 const MAX_DEPTH = 6;
 
@@ -124,7 +127,7 @@ export function redactParams(value: unknown, depth = 0): unknown {
   const turn = entries.some(([, v]) => (Array.isArray(v) ? v : [v]).some((u) => typeof u === "string" && TURN_URL.test(u)));
   const out: Record<string, unknown> = {};
   for (const [k, v] of entries) {
-    const secret = SECRET_KEY.test(k) || (turn && /^user(_?name)?$/i.test(k));
+    const secret = SECRET_KEY.test(k) || PRIVATE_SETTING_KEY.test(k) || (turn && /^user(_?name)?$/i.test(k));
     out[k] = secret && v !== null && v !== undefined ? REMOVED : redactParams(v, depth + 1);
   }
   return out;

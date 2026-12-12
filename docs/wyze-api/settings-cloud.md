@@ -3,7 +3,8 @@
 Reviewed 2026-12-11 for [M8.2](../camera-settings.md#foundations-and-first-usable-release).
 **Verify Notifications first. Keep motion as one coupled edit.
 No new real-camera writes qualify from these captures.**
-This inventory describes the baseline at `fe69ca5`. It changes no capabilities.
+The captures describe the baseline at `fe69ca5`. See the
+[M8 support matrix](settings-support.md) for current controls by model.
 
 ## What the captures establish
 
@@ -77,11 +78,13 @@ confirmation before disabling the setting.
   directions against the signed-in user's Wyze app. Do not substitute
   `push_switch`, infer phone delivery or change global push.
 - **Motion** (`camera.motion_detection.set`) writes `P1047` then `P1001`
-  to the same value. Today only `P1047` feeds `motionDetection`.
+  to the same value. The [settings reader](../../src/core/brands/wyze/settings.ts)
+  requires both values to agree, including on the summary and fresh readback.
+  A missing or split pair leaves the switch unavailable.
   [wyze-sdk](https://github.com/shauntarves/wyze-sdk/blob/0976d2d31c1a6e1196523dbdb716e78cc7b33cb0/wyze_sdk/models/devices/cameras.py#L83-L141)
   describes a motion alarm field, and its [recording notes](https://github.com/shauntarves/wyze-sdk/blob/0976d2d31c1a6e1196523dbdb716e78cc7b33cb0/wyze_sdk/models/devices/cameras.py#L30-L32)
   associate `P1047` with motion recording. Explain that changing motion can
-  affect recording and alerts. Link the recording row to this same edit.
+  affect recording and alerts. There is no separate recording row on real cameras.
   Require isolated app changes and separate event and push observations
   before offering independent detection and recording switches.
 - **Outdoor** has conflicting evidence. The wyzeapy ID comment names two
