@@ -147,7 +147,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/lights/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-lights.ts`, `test/fake-wyze/lights.ts`, matching tests and domain docs.
   - **Acceptance** An echo-only lamp fixture cannot qualify a model. No unsupported manual output switch. Test policy changes without firing the lamp. Record separate evidence for actual light, brightness and triggers before enabling each.
 
-- [ ] **M8.17 Pan cameras** ([#199](https://github.com/pkkid/cam-ui/issues/199))
+- [x] **M8.17 Pan cameras** ([#199](https://github.com/pkkid/cam-ui/issues/199)) ✅ ([#220](https://github.com/pkkid/cam-ui/pull/220))
   - **After** M8.3, M8.4, M8.5, M8.6
   - **Scope** Tracking, speed, home, reset position, Pan Scan and waypoint list. Keep editing waypoints in the mobile app until supported.
   - **Files** `src/renderer/src/features/camera/settings/pan/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-pan.ts`, `test/fake-wyze/pan.ts`, matching tests and domain docs.

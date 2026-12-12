@@ -17,6 +17,7 @@ import path from "node:path";
 import { type Backend, BackendError, type SetupSpec } from "../backend";
 import type * as M from "../model";
 import { CAPABILITIES } from "../model";
+import { demoPan, panHome, registerPan } from "./camera-pan";
 import { addDemoRules, demoRuleWriter } from "./camera-rules";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
@@ -193,6 +194,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     addDemoLights(fx);
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
+    registerPan(fx.cameras, opts.readOnlyCamera);
     signedIn = effect.signedIn;
     pending = false;
     keyIdLast4 = null;
@@ -366,7 +368,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
         ex.ptz = { pan: action.pan, tilt: action.tilt };
         return;
       case "ptz_home":
-        ex.ptz = { pan: 0, tilt: 0 };
+        ex.ptz = panHome(dc);
         return;
       case "ptz_preset": {
         const preset = ex.presets.find((p) => p.name.toLowerCase() === action.preset.trim().toLowerCase());
@@ -383,6 +385,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     return ev;
   };
 
+  const pan = demoPan(world, requireSignedIn, opts.readOnlyCamera);
   const zones = demoZones(world, requireSignedIn);
   const storage = demoStorage(world, requireSignedIn, opts.readOnlyCamera);
   const backend: DemoBackend = {
@@ -466,9 +469,11 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
 
     settings: {
       ...demoSettings(world, requireSignedIn, opts.readOnlyCamera, (id) => image.fields(world, backend, id)),
+      pan: pan.read,
       zone: zones.read,
       storage: storage.storage,
     },
+    setPan: pan.write,
     setDetectionZone: zones.write,
     setRules: demoRuleWriter(world, requireSignedIn),
     setSdRecording: storage.setSdRecording,

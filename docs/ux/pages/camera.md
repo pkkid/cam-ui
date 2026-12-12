@@ -179,6 +179,24 @@ stacked 24px apart in the usual section cards.
 
 The hero rule does not apply here: the video is the header.
 
+### Pan and tilt
+
+Use the direction pad and Home on the overview or open **Pan & tilt**.
+On demo Nursery, **Track motion** follows movement. Adjust **Rotation
+speed** and Save, or Cancel to keep the current speed. **Home position**
+chooses Center or a saved waypoint without moving. **Reset position**
+asks before requesting the default angle and keeps your Home choice.
+The waypoint list shows the scan order. Edit angles and order in the
+Wyze app. Demo simulates settings and position without changing the clip.
+
+**Pan Scan** asks before starting or stopping. The camera can miss
+motion between visits or at positions it stops visiting. Scanning
+turns off the detection zone and keeps its squares. Open Detection zone
+while scanning to return to Pan & tilt. After stopping, choose **Review
+zone**, check the picture, then turn the zone on and save if wanted.
+The zone stays off until you do. Reload after a view change or a failed
+verification. Reload never repeats a write.
+
 ### Event recording
 
 In demo, search for Event recording or an available event type. Motion

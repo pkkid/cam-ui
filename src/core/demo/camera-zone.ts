@@ -35,7 +35,13 @@ export function unpack(profile: Profile, bytes: Uint8Array, rotated: boolean) {
   }).join("");
 }
 
-const saved = new WeakMap<DemoCamera, { enabled: boolean; bytes: Uint8Array }>();
+const saved = new WeakMap<DemoCamera, { enabled: boolean; bytes: Uint8Array; scanning: boolean; generation: number }>();
+
+export function panZone(dc: DemoCamera) {
+  const zone = saved.get(dc);
+  if (!zone) throw new BackendError("not_supported", "No zone profile for this camera.");
+  return zone;
+}
 
 export function registerZones(cameras: DemoCamera[]) {
   for (const dc of cameras) {
@@ -47,7 +53,7 @@ export function registerZones(cameras: DemoCamera[]) {
       const x = i % columns, y = Math.floor(i / columns);
       return y >= rows * 0.4 && x >= columns * 0.2 && x <= columns * 0.8 + y / 4 ? "1" : "0";
     }).join("");
-    saved.set(dc, { enabled: true, bytes: pack(profile, mask, false) });
+    saved.set(dc, { enabled: true, scanning: false, generation: 0, bytes: pack(profile, mask, false) });
   }
 }
 
@@ -62,27 +68,33 @@ export function demoZones(world: DemoWorld, requireSignedIn: () => void) {
       throw new BackendError("not_supported", "This camera has no detection zone.");
     }
     const rotated = camera.settings.flipped === true;
-    const view = createHash("sha256").update(JSON.stringify([id, profile, rotated, extras.ptz])).digest("hex");
+    const view = createHash("sha256").update(JSON.stringify([id, profile, rotated, extras.ptz, value.generation])).digest("hex");
     const offline = { availability: "unavailable", reason: "offline" } as const;
+    const access = value.scanning ? { availability: "read_only", reason: "device" } as const : { availability: "supported" } as const;
     return {
       group: "zone", camera: id, readAt: new Date(world.now()).toISOString(), stale: false,
+      ...(value.scanning && { scanning: true }),
       columns: profile.columns, rows: profile.rows, rotation: rotated ? 180 : 0, view,
       fields: camera.online && camera.on ? {
-        enabled: { availability: "supported", value: value.enabled },
-        mask: { availability: "supported", value: unpack(profile, value.bytes, rotated) },
+        enabled: { ...access, value: value.enabled },
+        mask: { ...access, value: unpack(profile, value.bytes, rotated) },
       } : { enabled: offline, mask: offline },
     };
   }
 
   async function write(id: string, change: ZoneChange) {
     const snapshot = await read(id);
+    if (snapshot.scanning) throw new BackendError("not_supported", "Stop Pan Scan before editing the zone.");
     const current = zoneValue(snapshot);
     if (!current) throw new BackendError("camera_offline", "This camera is offline or off.");
     if (!zoneChange.safeParse(change).success || change.mask.length !== current.mask.length) {
       throw new BackendError("bad_params", "Invalid detection zone.");
     }
     if (!sameZone(current, change.expected)) throw new BackendError("brand_error", "The zone changed. Reload before saving.");
-    saved.set(world.camera(id), { enabled: change.enabled, bytes: pack(profiles[id]!, change.mask, snapshot.rotation === 180) });
+    const zone = panZone(world.camera(id));
+    if (zone.scanning) throw new BackendError("not_supported", "Stop Pan Scan before editing the zone.");
+    zone.enabled = change.enabled;
+    zone.bytes = pack(profiles[id]!, change.mask, snapshot.rotation === 180);
   }
   return { read, write };
 }
