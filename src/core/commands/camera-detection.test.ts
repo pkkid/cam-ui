@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDemoBackend, DEMO_IDS } from "../demo";
 import { BackendError } from "../errors";
+import type { SettingsSnapshot } from "../model";
+import { currentPolicy } from "../settings-groups/camera-lights";
 import { WRITE_SETTLE_SEC } from "../poll";
 import { demoEngine, runErr, runOk } from "./testkit";
 
@@ -149,4 +151,37 @@ describe("detection safeguards", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it.each([
+  [DEMO_IDS.driveway, "spotlight"],
+  [DEMO_IDS.backyard, "floodlight"],
+] as const)("keeps warnings and lighting independent on %s without firing the %s or changing recordings", async (camera, lamp) => {
+  const backend = createDemoBackend();
+  const engine = demoEngine({ backend });
+  const read = <G extends SettingsSnapshot["group"]>(group: G) =>
+    runOk<SettingsSnapshot<G>>(get, { camera, group, fresh: true }, engine);
+  const unrelated = ["setProperty", "runAction", "setImage", "setSdRecording", "setRules"] as const;
+  const writes = unrelated.map(method => vi.spyOn(backend, method));
+  const policy = vi.spyOn(backend, "setLightPolicy");
+  const detection = vi.spyOn(backend, "setDetection");
+  const lights = (await read("lights")).fields;
+  const expected = currentPolicy(lights)!;
+  const recording = async () => ({ image: (await read("image")).fields, storage: (await read("storage")).fields, rules: (await read("rules")).fields });
+  const before = await recording();
+
+  await runOk(enable, { camera, expected: false, confirm: true }, engine);
+  await runOk(sound, { camera, expected: "voice", sound: "tone" }, engine);
+  const warned = (await read("detection")).fields;
+  expect(warned).toMatchObject({ motionWarning: { value: true }, warningSound: { value: "tone" } });
+  expect((await read("lights")).fields).toEqual(lights);
+  expect(policy).not.toHaveBeenCalled();
+
+  await runOk("camera.light_policy.set", { camera, expected, policy: { ...expected, brightness: "low" } }, engine);
+  expect(policy).toHaveBeenCalledTimes(1);
+  expect((await read("detection")).fields).toEqual(warned);
+  expect(detection).toHaveBeenCalledTimes(2);
+  expect((await read("lights")).fields).toMatchObject({ brightness: { value: "low" }, [lamp]: { value: false } });
+  expect(await recording()).toEqual(before);
+  for (const write of writes) expect(write).not.toHaveBeenCalled();
 });

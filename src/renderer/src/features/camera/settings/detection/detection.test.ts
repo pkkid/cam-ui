@@ -81,3 +81,21 @@ it("commits only the final native change, ignoring drag input, unchanged values 
   slider.dispatchEvent(new Event("change"));
   expect(commit).toHaveBeenCalledExactlyOnceWith(50);
 });
+
+it("keeps search destinations distinct across detection, lighting, recording and audio capabilities", async () => {
+  const driveway = cameraCategories(await get(DEMO_IDS.driveway), false);
+  const pan = cameraCategories(await get(DEMO_IDS.nursery), true);
+  const floodlight = cameraCategories(await get(DEMO_IDS.backyard), false);
+  const matches = (categories: typeof driveway, term: string) => searchCategories(categories, term).map(c => c.id);
+  for (const [term, id] of [
+    ["motion warning", "detection"], ["sound sensitivity", "detection"], ["detection zone", "zone"],
+    ["smart lighting", "lights"], ["recording audio", "image"], ["continuous", "storage"], ["notify person", "rules"],
+  ] as const) expect(matches(driveway, term), term).toEqual([id]);
+  expect(matches(pan, "warning")).toEqual([]);
+  expect(matches(pan, "brightness")).toEqual([]);
+  expect(matches(pan, "sensitivity")).toEqual(["detection"]);
+  expect(matches(floodlight, "ambient")).toEqual(["lights"]);
+  expect(matches(floodlight, "warning")).toEqual(["detection"]);
+  expect(matches(floodlight, "detection zone")).toEqual([]);
+  expect(matches(driveway, "ambient")).toEqual([]);
+});

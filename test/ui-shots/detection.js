@@ -20,10 +20,16 @@ await until(() => video?.srcObject && video.getVideoPlaybackQuality().totalVideo
 const player = video.srcObject;
 const frames = video.getVideoPlaybackQuality().totalVideoFrames;
 check(video.muted && find('[aria-label="Unmute"]'), "Expected muted demo");
-check(overview && find('[data-category="zone"]') && find('[data-category="rules"]'), "Missing settings destinations");
-const read = async () => (await window.cam.execute("camera.settings.get", {
-  camera: video.dataset.cameraVideo, group: "detection", fresh: true,
+for (const id of ["detection", "zone", "rules", "storage", "image", "lights"]) {
+  check(document.querySelectorAll(`[data-category="${id}"]`).length === 1, "Missing or duplicate destination " + id);
+}
+const read = async (group = "detection") => (await window.cam.execute("camera.settings.get", {
+  camera: video.dataset.cameraVideo, group, fresh: true,
 })).result.fields;
+
+const recording = async () => JSON.stringify([await read("storage"), await read("image"), await read("rules")]);
+const originalRecording = await recording();
+const originalLights = await read("lights");
 
 overview.focus();
 overview.click();
@@ -60,6 +66,9 @@ check((await read()).warningSound.value === "tone" && video.muted, "Selection ch
 find('[aria-label="Motion tagging"]').click();
 await until(() => confirmed('[aria-label="Motion tagging"]', false), "Tagging did not change");
 
+check(JSON.stringify(await read("lights")) === JSON.stringify(originalLights), "Detection changed lighting");
+check(await recording() === originalRecording, "Detection changed recording settings");
+
 find(master).click();
 await until(() => button("Turn off motion detection"), "Missing motion confirmation");
 button("Turn off motion detection").click();
@@ -81,6 +90,24 @@ find('[data-category="rules"]').click();
 await until(() => find('[data-slot="event-rules"]'), "Event recording is missing");
 button("Back to Camera settings").click();
 await until(() => motion(true), "Quick control missing after Event recording");
+const detection = await read();
+find('[data-category="lights"]').click();
+const brightness = () => find('[aria-label="Brightness"]');
+const output = '[aria-labelledby="control-spotlight"]';
+await until(() => brightness()?.textContent.includes("High") && confirmed(output, false), "Unexpected lighting state");
+brightness().click();
+const low = () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent.trim() === "Low");
+await until(low, "Missing Low brightness");
+low().click();
+await until(() => button("Save") && !button("Save").disabled, "Missing lighting Save");
+button("Save").click();
+await until(() => !button("Save") && brightness()?.textContent.includes("Low") && confirmed(output, false), "Lighting did not save");
+const lights = await read("lights");
+check(lights.brightness.value === "low" && lights.spotlight.value === false, "Policy change affected lamp output");
+check(JSON.stringify(await read()) === JSON.stringify(detection), "Lighting changed detection");
+check(await recording() === originalRecording && video.muted, "Recording or playback changed");
+button("Back to Camera settings").click();
+await until(() => motion(true), "Quick control missing after Lighting");
 overview.click();
 await until(() => motion(true) && button("Detection zone"), "Detail did not reflect overview");
 check(video === find("video[data-camera-video]") && player === video.srcObject && video.muted
