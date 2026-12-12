@@ -18,10 +18,13 @@ async function fixture(camera: string = DEMO_IDS.driveway, shared = false) {
 it("indexes only available picture and sound controls and provides a destination for Storage", async () => {
   const drive = cameraCategories((await fixture()).view, false);
   const door = cameraCategories((await fixture(DEMO_IDS.frontDoor)).view, false);
-  for (const query of ["ir lights", "switch conditions", "timestamp", "record sound", "rotate 180", "audio"]) {
+  for (const query of ["ir lights", "switch conditions", "timestamp", "rotate 180", "audio"]) {
     expect(searchCategories(drive, query).map(c => c.id)).toEqual(["image"]);
     expect(searchCategories(door, query)).toEqual([]);
   }
+  // Both can trigger events on sound. Only Driveway can include audio in recordings.
+  expect(searchCategories(drive, "record sound").map(c => c.id).sort()).toEqual(["image", "rules"]);
+  expect(searchCategories(door, "record sound").map(c => c.id)).toEqual(["rules"]);
   expect(searchCategories(door, "led").map(c => c.id)).toEqual(["image"]);
   expect(drive.find(c => c.id === "image")?.Page).toBeDefined();
   expect(drive.find(c => c.id === "image")?.controls).toBeUndefined();
