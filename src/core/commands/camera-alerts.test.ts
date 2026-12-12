@@ -3,6 +3,7 @@ import { accessControl } from "../access";
 import { createDemoBackend, DEMO_IDS } from "../demo";
 import { memorySettings } from "../engine";
 import { BackendError } from "../errors";
+import type { SettingsSnapshot } from "../model";
 import { WRITE_SETTLE_SEC } from "../poll";
 import { demoEngine, runErr, runOk } from "./testkit";
 
@@ -22,6 +23,8 @@ describe.each([
     const write = vi.spyOn(backend, "setProperty");
     const reader = vi.spyOn(backend.settings!, "alerts");
     const action = vi.spyOn(backend, "runAction");
+    const rules = async () => (await runOk<SettingsSnapshot<"rules">>("camera.settings.get", { ...read, group: "rules" }, engine)).fields;
+    const before = await rules();
     expect((await runErr(id, { ...off, enabled: "false" }, engine)).code).toBe("bad_params");
     expect((await runErr(id, { ...off, expected: undefined }, engine)).code).toBe("bad_params");
     expect((await runErr(id, { ...off, camera: DEMO_IDS.frontDoor }, engine)).code).toBe("not_supported");
@@ -43,6 +46,7 @@ describe.each([
     expect(await runOk("camera.settings.get", read, engine)).toMatchObject({
       fields: { notifications: { value: false }, [field]: { value: true }, [other]: { value: true } },
     });
+    expect(await rules()).toEqual(before);
     expect(action).not.toHaveBeenCalled();
   });
 

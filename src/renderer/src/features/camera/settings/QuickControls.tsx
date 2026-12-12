@@ -8,8 +8,8 @@ import { useCameraWrite, type CameraSwitch, type Edit, type WriteDeps, type Writ
 
 type Name = "motionDetection" | "notifications";
 type Alarm = "smokeAlarm" | "coAlarm";
-type Controls = Record<Name, CameraSwitch> & Partial<Record<Alarm, CameraSwitch>>;
-export const QuickControls = createContext<Controls | null>(null);
+export type QuickControlState = Record<Name, CameraSwitch> & Partial<Record<Alarm, CameraSwitch>>;
+export const QuickControls = createContext<QuickControlState | null>(null);
 
 export function useQuickControls(camera: CameraView, confirm: WriteDeps["confirm"]) {
   const motion = camera.capabilities.includes("motion_detection");
@@ -79,11 +79,14 @@ export function QuickSwitch({ name, row, request, reason }: {
   if (field.availability !== "supported") {
     return <FieldRow title={title} field={field} retry={refresh}>{() => null}</FieldRow>;
   }
+  const checked = edit?.confirmed ?? field.value;
+  const description = saving && edit ? <span role="status">Saving… Requested {value(edit.draft)}.</span>
+    : !checked && name === "notifications" ? "Push alerts are off. Recording settings are unchanged."
+    : !checked && (name === "smokeAlarm" || name === "coAlarm") ? "The camera won’t listen for this alarm."
+    : row.description;
   return (
-    <SettingRow title={title} labelId={labelId} description={saving && edit
-      ? <span role="status">Saving… Requested {value(edit.draft)}.</span> : name === "notifications" && !(edit?.confirmed ?? field.value)
-        ? "Push alerts are off. Recording settings are unchanged." : row.description}>
-      <Switch aria-labelledby={labelId} checked={edit?.confirmed ?? field.value}
+    <SettingRow title={title} labelId={labelId} description={description}>
+      <Switch aria-labelledby={labelId} checked={checked}
         disabled={loading || saving}
         onCheckedChange={next => state.change(request(next), next)} />
     </SettingRow>

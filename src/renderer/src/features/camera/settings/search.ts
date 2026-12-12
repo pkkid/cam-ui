@@ -13,6 +13,7 @@ import { Device, guidanceRows } from "./Device";
 import { Lighting } from "./lights/Lighting";
 import { playbackOptions } from "./Playback";
 import { StoragePage } from "./storage";
+import type { QuickControlState } from "./QuickControls";
 import { ZonePage } from "./zone/ZonePage";
 import { rulesCategory } from "./rules";
 
@@ -39,7 +40,7 @@ export type Category = {
 
 // Register only what this camera actually offers. Search uses the same
 // filtered rows as the pages, so hidden features cannot leave hits behind.
-export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Parameters<typeof alertsCategory>[2]): Category[] {
+export function cameraCategories(camera: CameraView, canPan: boolean, quick?: QuickControlState): Category[] {
   const rows = controlRows(camera);
   const categories: Category[] = [];
   const detection = detectionCategory(camera, rows, ScanLine);
