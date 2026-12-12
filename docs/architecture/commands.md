@@ -196,10 +196,14 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
 | `camera.rules.set` | write, `confirmWhen` on reductions | `camera`, `expected`, `value` | `event_rules` | Save an event recording and alert draft. Returns the verified rules snapshot. Demo only | M8 |
 | `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
-| `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
-| `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | Routed as night vision | v1 |
-| `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
-| `camera.logo.set` | write | `camera`, `enabled` | `logo` | Shows or hides the brand's logo on the picture; always over the camera session. `settings.logo` | v1 |
+| `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off`, `expected?` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
+| `camera.night_switch.set` | write | `camera`, `mode: dusk\|dark`, `expected?` | `night_switch` | Automatic night vision only. Dusk switches earlier | M8 |
+| `camera.infrared.set` | write | `camera`, `mode: far\|near\|off`, `expected?` | `infrared` | Use the reported subset when night vision is Auto or On | M8 |
+| `camera.timestamp.set` | write | `camera`, `enabled`, `expected?` | `timestamp` | Show the timestamp independently of the logo | M8 |
+| `camera.record_sound.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `record_sound` | Include camera sound in recordings. Turning it off asks first | M8 |
+| `camera.status_light.set` | write | `camera`, `enabled`, `expected?` | `status_light` | Routed as night vision | v1 |
+| `camera.flip.set` | write | `camera`, `flipped`, `expected?` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
+| `camera.logo.set` | write | `camera`, `enabled`, `expected?` | `logo` | Shows or hides the brand's logo on the picture; always over the camera session. `settings.logo` | v1 |
 | `camera.spotlight.set` | write | `camera`, `on` | `spotlight` | Cameras with a built-in or add-on spotlight (which models: M4.2's property map). `settings.spotlight` | v1 |
 | `camera.floodlight.set` | write | `camera`, `on` | `floodlight` | `settings.floodlight` | v1 |
 | `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze (and the demo) stop it after about 30s | v1 |
@@ -231,6 +235,15 @@ Call `camera.settings.get` with `{ camera, group: "alerts" }`. The
 fields returns `not_supported`. Pass `fresh: true` in the params for
 Refresh or Retry. The engine's third argument `{ fresh: true }` does the
 same. No device properties for other cameras are needed.
+
+For `group: "image"`, the fields are `nightVision`, `nightSwitch`,
+`infrared`, `statusLight`, `flipped`, `timestamp`, `logo` and
+`recordSound`. Each setter accepts its own last confirmed value as
+`expected`. Use only reported choices. A fresh read checks the mode and
+permissions in the camera queue before one write. A second fresh read
+verifies the result, with at most one delayed recheck. A changed mode
+is reported in the error message. Refresh the group before editing again.
+These controls are [demo only](../wyze-api/settings-session.md#image-and-recorded-sound-m815).
 
 For a draft, pass the camera **id** from the snapshot, the new boolean
 `enabled` and the previous supported boolean `expected` (including false)

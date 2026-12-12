@@ -27,6 +27,7 @@ interface Backend {
 
   // Optional: only what the brand really supports, matched by capabilities
   settings?: { [G in SettingsGroup]?: (camera: CameraId, options: { fresh: boolean }) => Promise<SettingsSnapshot<G>> };
+  setImage?(id: CameraId, update: ImageUpdate): Promise<void>;
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
   runAction?(id: CameraId, action: CameraAction): Promise<void>;
   events?(query: EventQuery): Promise<CameraEvent[]>;
@@ -142,6 +143,17 @@ to demo and contains no device identifier. `setSdRecording` checks
 `sd_recording`, the same ready card, prior configuration and allowed
 modes at dispatch. No real backend offers either operation pending
 [session evidence](../wyze-api/settings-session.md#microsd-m813-m814).
+
+### Image and audio
+
+The [image group](../../src/core/settings-groups/camera-image.ts) uses
+`setImage` for the night threshold, infrared lights, timestamp and recorded
+sound. Demo keeps these values per camera outside the list summary. The
+other four controls keep their property and session routes, with readback
+from the same fields used for the camera summary. A session edit requires
+a live stream. No edit starts or changes a stream. The
+[session inventory](../wyze-api/settings-session.md#image-and-recorded-sound-m815)
+lists the evidence still needed before granting any of these on hardware.
 
 ## `wyze`
 

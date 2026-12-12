@@ -328,6 +328,60 @@ export const SHOTS: Record<string, Shot[]> = {
       { ...shot, size: "800x680", out: `storage-narrow-${theme}.png` },
     ];
   }),
+  "camera-image": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const check = `
+      const find = sel => document.querySelector(sel);
+      const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const assert = (ok, why) => { if (!ok) throw new Error(why); };
+      const video = find("video[data-camera-video]");
+      const player = video.srcObject, frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      assert(player && frames && find('[aria-label="Unmute"]'), "expected muted demo playback");
+      let microphones = 0;
+      navigator.mediaDevices.getUserMedia = async () => { microphones++; throw new Error("unexpected microphone request"); };
+      const mode = () => find('[aria-label^="Night vision for"]');
+      const choose = async text => {
+        mode().focus();
+        mode().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        await pause(150);
+        const item = [...document.querySelectorAll('[data-slot="select-item"]')].find(el => el.textContent.trim() === text);
+        assert(item, "missing night choice " + text);
+        item.click();
+        await pause(300);
+        assert(mode().textContent.trim() === text, "night mode did not update to " + text);
+      };
+      const open = async () => { find('[data-category="image"]').click(); await pause(200); };
+      await choose("Off");
+      await open();
+      assert(mode().textContent.trim() === "Off" && find('[aria-label^="Switch at"]').disabled && find('[aria-label^="Infrared"]').disabled, "quick mode or dependencies");
+      await choose("Auto");
+      find('header [aria-label="Go back"]').click();
+      await pause(150);
+      assert(mode().textContent.trim() === "Auto", "detail change missing from quick controls");
+      await open();
+      const record = () => find('[aria-label^="Record sound for"]');
+      record().focus();
+      record().click();
+      await pause(250);
+      const button = label => [...document.querySelectorAll("button")].find(el => el.textContent.trim() === label);
+      assert(document.activeElement === button("Cancel"), "missing safe initial focus");
+      button("Cancel").click();
+      await pause(350);
+      assert(record().getAttribute("aria-checked") === "true", "cancel changed audio");
+      assert(document.activeElement === record(), "Cancel did not restore the recording switch");
+      record().click();
+      await pause(250);
+      button("Stop recording sound").click();
+      await pause(350);
+      assert(record().getAttribute("aria-checked") === "false", "recording did not turn off");
+      assert(!microphones && find('[aria-label="Unmute"]') && video === find("video[data-camera-video]") && player === video.srcObject &&
+        video.getVideoPlaybackQuality().totalVideoFrames > frames, "playback or microphone changed");
+      find('[data-slot="image-settings"]').scrollIntoView({block: "center"});
+    `;
+    return ["1280x940", "800x940"].map(size => ({
+      out: `image-${size}-${theme}.png`, route: "#/camera/wyze%3A02DE00000002", theme, size,
+      wait: 2500, before: check, crop: '[data-slot="image-settings"]', cropPad: 10,
+    }));
+  }),
   /** M8.5: keyboard events and focus/scroll checks in the offscreen demo window. */
   "camera-settings": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const route = "#/camera/wyze%3A02DE00000002";

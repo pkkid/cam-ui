@@ -8,7 +8,7 @@ import { isVisible, switchSetting, validateSettingWrite } from "../settings-grou
 import { cameraParam, type CommandContext, defineCommand } from "../spec";
 
 /** Validate at the boundary, including the two parts of the requested identity. */
-async function readGroup(backend: Backend, camera: string, group: SettingsGroup, options: { fresh: boolean; verify?: true }): Promise<SettingsSnapshot> {
+export async function readGroup(backend: Backend, camera: string, group: SettingsGroup, options: { fresh: boolean; verify?: true }): Promise<SettingsSnapshot> {
   const read = backend.settings?.[group];
   if (!read) throw new CommandError("not_supported", "This camera does not offer these settings.");
   const parsed = settingsSnapshot.safeParse(await read(camera, options));

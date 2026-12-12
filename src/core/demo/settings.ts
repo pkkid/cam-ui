@@ -7,7 +7,7 @@ import { demoRules } from "./camera-rules";
 import type { DemoWorld } from "./backend";
 
 /** No second settings store. Read the same camera that demo writes and stream controls update. */
-export function demoSettings(world: DemoWorld, requireSignedIn: () => void, readOnly?: CameraId) {
+export function demoSettings(world: DemoWorld, requireSignedIn: () => void, readOnly: CameraId | undefined, image: (id: CameraId) => SettingsSnapshot<"image">["fields"]) {
   const read = async (id: CameraId) => {
     await world.gate();
     requireSignedIn();
@@ -42,14 +42,8 @@ export function demoSettings(world: DemoWorld, requireSignedIn: () => void, read
       return snapshot("detection", { motionDetection: field("motion_detection", settings.motionDetection) });
     },
     image: async (id) => {
-      const { settings, field, snapshot } = await read(id);
-      const night = field("night_vision", settings.nightVision);
-      return snapshot("image", {
-        nightVision: night.availability === "supported" ? { ...night, choices: ["auto", "on", "off"] } : night,
-        statusLight: field("status_light", settings.statusLight),
-        flipped: field("flip", settings.flipped),
-        logo: field("logo", settings.logo),
-      });
+      const { snapshot } = await read(id);
+      return snapshot("image", image(id));
     },
     lights: async (id) => {
       const { settings, field, snapshot } = await read(id);
