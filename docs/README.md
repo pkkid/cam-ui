@@ -14,6 +14,8 @@ The plan is in [roadmap.md](roadmap.md); the M0 runbook is
 
 The [M7 streaming plan](wyze-streaming.md) covers Wyze playback, fault tests and the replacement of the go2rtc module.
 
+The [M8 camera settings plan](camera-settings.md) tracks per-camera controls, device verification and the stories for the [interactive mockup](mockups/08-camera-settings.html).
+
 The [camera reliability investigation](reviews/reliability.md) covers connection timing, recovery, sound and remaining hardware checks.
 
 ## Reading order
