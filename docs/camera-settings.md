@@ -111,7 +111,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/detection/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-detection.ts`, `test/fake-wyze/detection.ts`, matching tests and domain docs.
   - **Acceptance** Honor actual bounds and steps. One slider commit sends one change. No audio plays on selection. Enabling an audible warning asks first. The motion master agrees with the overview.
 
-- [ ] **M8.11 Event rules** ([#193](https://github.com/pkkid/cam-ui/issues/193))
+- [x] **M8.11 Event rules** ([#193](https://github.com/pkkid/cam-ui/issues/193)) ✅ ([#215](https://github.com/pkkid/cam-ui/pull/215))
   - **After** M8.2, M8.4, M8.5, M8.6
   - **Scope** Own the Record/Notify matrix, motion and sound recording, All events vs Smart events, per-type recording and notification selections, and scheduling guidance.
   - **Files** `src/renderer/src/features/camera/settings/rules/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-rules.ts`, `test/fake-wyze/rules.ts`, matching tests and domain docs.
