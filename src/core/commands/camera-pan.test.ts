@@ -203,3 +203,27 @@ it("expires a draft even when a full scan cycle leaves the old disabled zone and
   const stale = { camera, enabled: true, mask: expected.mask, expected, confirm: true };
   expect((await runErr(setZone, stale, engine)).detail?.setting?.state).toBe("conflict");
 });
+
+it("keeps the sensor mask through rotation during a scan and rejects drafts from the old orientation", async () => {
+  const { engine, args, zone, read, writer, backend } = await fixture();
+  const original = zoneValue(await zone())!;
+  const active = await runOk<PanSnapshot>(scan, { ...args, enabled: true, confirm: true }, engine);
+  await runOk("camera.flip.set", { camera, flipped: true, expected: false }, engine);
+  const rotated = await zone();
+  const mask = [...original.mask].reverse().join("");
+  expect(rotated).toMatchObject({ rotation: 180, scanning: true, fields: { mask: { value: mask }, enabled: { value: false } } });
+  const stop = { camera, expected: active.revision, enabled: false, confirm: true };
+  expect((await runErr(scan, stop, engine)).message).toContain("Reload");
+  expect(writer).toHaveBeenCalledOnce();
+  const latest = await read();
+  expect(latest.maskRevision).toBe(active.maskRevision);
+  await runOk(scan, { ...stop, expected: latest.revision }, engine);
+  const off = zoneValue(await zone())!;
+  expect(off).toMatchObject({ enabled: false, mask });
+  const writeZone = vi.spyOn(backend, "setDetectionZone");
+  const stale = { camera, expected: original, enabled: true, mask: original.mask, confirm: true };
+  expect((await runErr(setZone, stale, engine)).detail?.setting?.state).toBe("conflict");
+  expect(writeZone).not.toHaveBeenCalled();
+  await runOk(setZone, { ...stale, expected: off, mask }, engine);
+  expect(zoneValue(await zone())).toMatchObject({ enabled: true, mask });
+});
