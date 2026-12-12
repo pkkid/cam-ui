@@ -59,7 +59,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `docs/wyze-api/settings-cloud.md`.
   - **Acceptance** Document the two-property motion write, missing reads, account restrictions and partial failure cases. For each feature identify a safe adapter candidate or the exact missing evidence.
 
-- [ ] **M8.3 Session and device evidence** ([#185](https://github.com/pkkid/cam-ui/issues/185))
+- [x] **M8.3 Session and device evidence** ([#185](https://github.com/pkkid/cam-ui/issues/185)) ✅ [PR #207](https://github.com/pkkid/cam-ui/pull/207) · [Session support table](wyze-api/settings-session.md)
   - **After** Shared planning PR
   - **Scope** Own a separate session support table. Check zones, image, audio, light output, SD, Pan, doorbell and clock behavior against available sources and the local worker.
   - **Files** `docs/wyze-api/settings-session.md`.
