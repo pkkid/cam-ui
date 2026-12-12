@@ -123,6 +123,16 @@ significant bit first. Zero pad the last byte. A 180° flip reverses both
 axes. [Wyze geometry and retention](../wyze-api/settings-session.md)
 remain unverified, so no real reader, capability or setter is registered.
 
+### Event rules
+
+For [event rules](commands.md#event-rules), `Camera.ruleTypes` lists
+eligible search categories only. The demo intersects model choices with
+an invented camera assignment. The `rules` group holds the selections.
+Only `event_rules` enables `setRules`. Recheck the session, target,
+permissions and baseline at dispatch and patch only offered choices,
+preserving unknown flags. Real Wyze offers neither this group nor its
+setter. See [cloud evidence](../wyze-api/settings-cloud.md#record-and-notify).
+
 ## `wyze`
 
 The live Wyze backend, in `src/core/brands/wyze/`, over the Wyze client
