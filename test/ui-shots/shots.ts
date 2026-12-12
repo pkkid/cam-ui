@@ -338,7 +338,17 @@ export const SHOTS: Record<string, Shot[]> = {
       assert(player && frames && find('[aria-label="Unmute"]'), "expected muted demo playback");
       let microphones = 0;
       navigator.mediaDevices.getUserMedia = async () => { microphones++; throw new Error("unexpected microphone request"); };
-      const mode = () => find('[aria-label^="Night vision for"]');
+      const mode = () => {
+        const controls = document.querySelectorAll('[aria-label^="Night vision for"]');
+        assert(controls.length === 1, "expected exactly one night vision control");
+        return controls[0];
+      };
+      const checkOverview = () => {
+        for (const key of ["motionDetection", "notifications", "spotlight"]) {
+          const control = find('[aria-labelledby="control-' + key + '"]');
+          assert(control && !control.hasAttribute("data-disabled"), "missing overview control " + key);
+        }
+      };
       const choose = async text => {
         mode().focus();
         mode().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
@@ -350,6 +360,7 @@ export const SHOTS: Record<string, Shot[]> = {
         assert(mode().textContent.trim() === text, "night mode did not update to " + text);
       };
       const open = async () => { find('[data-category="image"]').click(); await pause(200); };
+      checkOverview();
       await choose("Off");
       await open();
       assert(mode().textContent.trim() === "Off" && find('[aria-label^="Switch at"]').disabled && find('[aria-label^="Infrared"]').disabled, "quick mode or dependencies");
@@ -357,6 +368,7 @@ export const SHOTS: Record<string, Shot[]> = {
       find('header [aria-label="Go back"]').click();
       await pause(150);
       assert(mode().textContent.trim() === "Auto", "detail change missing from quick controls");
+      checkOverview();
       await open();
       const record = () => find('[aria-label^="Record sound for"]');
       record().focus();
