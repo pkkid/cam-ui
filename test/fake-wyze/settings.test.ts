@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createWyzeBackend } from "../../src/core/brands/wyze/backend";
 import { hashPassword, WyzeClient } from "../../src/core/brands/wyze/client";
 import { propertyMap } from "../../src/core/brands/wyze/properties";
+import { createEngine } from "../../src/core/engine";
 import { EMPTY, PLAIN, SETTINGS_MAC, settingsFixtures } from "./fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "./server";
 
@@ -25,14 +27,74 @@ async function read(mac: string) {
 }
 const write = (mac: string, pid: string, pvalue: string) => client.app({ path: PATHS.setProperty, body: { device_mac: mac, pid, pvalue } });
 
+beforeEach(async () => {
+  now = Date.UTC(2026, 11, 11);
+  fake = await startFakeWyze({ ...settingsFixtures(), clock });
+});
+afterEach(async () => { await fake.close(); });
+
+describe("settings commands against the loopback profiles", () => {
+  const camera = "Hallway";
+  const off = { camera, enabled: false, expected: true, confirm: true };
+  const get = "camera.settings.get";
+  let engine: ReturnType<typeof createEngine>;
+
+  beforeEach(async () => {
+    let data: Record<string, unknown> | null = null;
+    const backend = createWyzeBackend({
+      hosts: fake.hosts, clock,
+      secrets: {
+        load: async () => data,
+        save: async (next) => { data = structuredClone(next); return "memory"; },
+        clear: async () => { data = null; },
+        storage: async () => "memory",
+      },
+    });
+    engine = createEngine({ backends: [backend], clock });
+    const { email, password, keyId, apiKey } = PLAIN;
+    expect(await engine.execute("auth.login.start", { brand: backend.brand, fields: { email, password, keyId, apiKey } }))
+      .toMatchObject({ ok: true, result: { state: "signed_in" } });
+  });
+
+  it.each(["ignore", "stale"] as const)("verifies Notifications after a %s response without repeating the write", async (effect) => {
+    fake.settings.nextWrite(v4, "P1", effect);
+    const result = await engine.execute("camera.notifications.set", off);
+    expect(result).toMatchObject(effect === "ignore"
+      ? { ok: false, error: { detail: { setting: { state: "mismatch", actual: true } } } }
+      : { ok: true, result: { value: false } });
+    expect(fake.count(PATHS.setProperty, v4, "P1")).toBe(1);
+    expect(fake.count(PATHS.deviceInfo, v4)).toBe(3);
+    expect(await engine.execute(get, { camera, group: "alerts", fresh: true })).toMatchObject({
+      ok: true, result: { fields: { notifications: { availability: "supported", value: effect === "ignore" } } },
+    });
+    expect(fake.count(PATHS.deviceInfo)).toBe(4);
+  });
+
+  it.each(["ignore", "refuse"] as const)("blocks a split baseline and reports partial application on P1001 %s", async (effect) => {
+    const set = "camera.motion_detection.set";
+    const detection = { camera, group: "detection", fresh: true };
+    const unavailable = { ok: true, result: { fields: { motionDetection: { availability: "unavailable" } } } };
+    const partial = { ok: false, error: { code: "brand_error", detail: { setting: { state: "unverified", reason: "partial" } } } };
+    fake.settings.change(v4, { P1047: "1", P1001: "0" });
+    expect(await engine.execute(get, detection)).toMatchObject(unavailable);
+    expect(await engine.execute(set, off)).toMatchObject(partial);
+    expect(fake.count(PATHS.setProperty)).toBe(0);
+
+    fake.settings.reset();
+    fake.settings.nextWrite(v4, "P1001", effect);
+    expect(await engine.execute(set, off)).toMatchObject(partial);
+    expect(fake.propertiesOf(v4)).toMatchObject({ P1047: "0", P1001: "1" });
+    expect(await engine.execute(get, detection)).toMatchObject(unavailable);
+    for (const pid of ["P1047", "P1001"]) expect(fake.count(PATHS.setProperty, v4, pid)).toBe(1);
+    expect(fake.count(PATHS.setProperty)).toBe(2);
+  });
+});
+
 describe("loopback settings fixtures", () => {
   beforeEach(async () => {
-    now = Date.UTC(2026, 11, 11);
-    fake = await startFakeWyze({ ...settingsFixtures(), clock });
     client = new WyzeClient({ hosts: fake.hosts, clock });
     await signIn();
   });
-  afterEach(async () => { await fake.close(); });
 
   it("isolates five profiles and refuses changes to the shared camera", async () => {
     expect(fake.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

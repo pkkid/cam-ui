@@ -142,6 +142,14 @@ changes. `backend.setScenario("default")` restores the chosen profile.
 Use `demoEngine({ backend })` for command checks and spy on the reader
 or setter to count calls. See [demo tests](../../src/core/demo/settings.test.ts).
 
+Read with `engine.execute("camera.settings.get", { camera, group: "alerts" })`.
+Pass the last supported boolean as `expected` to `camera.notifications.set`
+or `camera.motion_detection.set` when editing a draft. Keep `false` intact.
+Omit `expected` for a direct change. Both paths check the current value and
+read back with `{ fresh: true, verify: true }` inside the engine. Demo always
+reads its current state. On the fake, `"ignore"` produces a mismatch after
+one recheck and `"stale"` succeeds on the recheck. Neither repeats the write.
+
 ## Codes not confirmed yet
 
 The capture (2026-12-05) saw only success answers and `get_iotc_info`'s
