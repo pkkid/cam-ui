@@ -132,6 +132,10 @@ export interface Backend {
   streamSource?(camera: M.CameraId, path: M.StreamPath): Promise<M.StreamSource | null>;
 
   // Optional: only what the brand really supports, matched by capabilities
+  /** One reader per implemented group. A reader grants no write or action capability. */
+  settings?: {
+    [G in M.SettingsGroup]?: (camera: M.CameraId, options: { fresh: boolean }) => Promise<M.SettingsSnapshot<G>>;
+  };
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;

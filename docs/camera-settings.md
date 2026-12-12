@@ -47,7 +47,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
 
 ### Foundations and first usable release
 
-- [ ] **M8.1 Contracts** ([#183](https://github.com/pkkid/cam-ui/issues/183))
+- [x] **M8.1 Contracts** ([#183](https://github.com/pkkid/cam-ui/issues/183)) ✅ ([#205](https://github.com/pkkid/cam-ui/pull/205))
   - **After** Shared planning PR
   - **Scope** Own `src/core/model.ts`, `backend.ts`, capability checks, command registration conventions and the settings section of the command catalogue. Define typed groups, availability, validation, pending outcomes and a small shared event type vocabulary.
   - **Files** `src/core/model.ts`, `src/core/backend.ts`, `src/core/settings-groups/*` contracts, capability/registry tests, `docs/architecture/{commands,backends,data-model}.md`.

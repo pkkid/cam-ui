@@ -26,6 +26,7 @@ interface Backend {
   streamSource?(camera: CameraId, path: StreamPath): Promise<StreamSource | null>; // secret: one fresh source on demand
 
   // Optional: only what the brand really supports, matched by capabilities
+  settings?: { [G in SettingsGroup]?: (camera: CameraId, options: { fresh: boolean }) => Promise<SettingsSnapshot<G>> };
   setProperty?(id: CameraId, prop: CameraProperty, value: unknown): Promise<void>;
   runAction?(id: CameraId, action: CameraAction): Promise<void>;
   events?(query: EventQuery): Promise<CameraEvent[]>;
@@ -87,6 +88,25 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   includes any of its fields.
 - Wyze has a polished sign-in page ([../ux/pages/sign-in.md](../ux/pages/sign-in.md)).
   Other brands get a generic form built from `SetupSpec` in Settings.
+
+## Settings groups
+
+Each backend can register individual readers in `Backend.settings`, for
+example `settings.alerts`. A missing reader or a group with no applicable
+fields answers `not_supported`. A reader checks the camera and account,
+maps the response to [field states](data-model.md#per-camera-settings)
+and validates the snapshot against the feature schema. Check the returned
+camera and group against the request. Keep raw ids, unknown bits, URLs
+and credentials inside the adapter. Use a safe error for invalid responses.
+
+`fresh: true` asks the reader to bypass its cached value, still respecting
+rate limits. Report a temporary read failure separately from support.
+Reading a group grants no permission to change it or run an action.
+Recheck the camera's current capabilities and the parsed field with
+`validateSettingWrite` before dispatch. Use explicit typed backend
+operations for coupled or structured edits. Keep existing `setProperty`
+and session routes for their established controls. Register new write
+capabilities with their implementing methods and demo tests when they land.
 
 ## `wyze`
 
