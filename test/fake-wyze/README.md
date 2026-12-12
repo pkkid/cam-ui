@@ -93,6 +93,55 @@ Options: `accounts`, `devices`, `budget`, `budgetWindowMs`, `port`,
 `signalingOrigin` (a loopback `ws://` origin for `get-streams` URLs: the
 fake KVS peer).
 
+## Camera settings fixtures (M8.7 and M8.20)
+
+Use a new server and client per test. In a headless app test set
+`CAM_UI_FAKE_ORIGIN` to `fake.origin` and use a fresh user data directory.
+For client tests pass **all** of `fake.hosts`. See
+[settings.test.ts](settings.test.ts) for working examples.
+
+```ts
+import { SETTINGS_MAC, settingsFixtures } from "./fixtures";
+import { PATHS, startFakeWyze } from "./server";
+
+const fake = await startFakeWyze(settingsFixtures());
+try {
+  const { v4 } = SETTINGS_MAC;
+  fake.settings.nextWrite(v4, "P1", "ignore");
+  // Sign in as PLAIN or TOTP, then confirm disabling Notifications once.
+  // Check the UI against the unchanged value and count the actual sends.
+  expect(fake.count(PATHS.setProperty, v4, "P1")).toBe(1);
+  expect(fake.propertiesOf(v4).P1).toBe("1");
+} finally {
+  await fake.close();
+}
+```
+
+The opt-in account lists Hallway (`v4`), Nursery (`pan`), Driveway
+(`doorbell`), Patio (`floodlight`) and Shared (`limited`). Shared allows
+reads and refuses property writes and actions. This is an invented
+permission boundary. No role number or real camera support is inferred.
+`EMPTY` still has no cameras. The default fake is unchanged.
+
+| In-process control | What to test |
+| --- | --- |
+| `fake.settings.nextWrite(mac, pid, "ignore")` | Acknowledge the next matching write without applying it. Use `"stale"` to apply it but return the old property list on the next read of this camera, then current values. |
+| `fake.settings.nextWrite(mac, "P1001", "refuse")` | Apply the preceding `P1047` write and refuse the second. Use `"ignore"` for two acknowledgements with only one change. |
+| `fake.settings.change(mac, { P1047: "1", P1001: "0" })` | Start split or simulate an external edit. Use `{ P1: null }` to omit Notifications. No requests are counted for fixture edits. |
+| `const h = fake.settings.holdNext(mac)` | Start a read, await `h.reached`, edit or switch accounts, then `h.release()` to return the captured old response. Pass a pid as the second argument to hold a successful write acknowledgement while switching cameras or signing out. |
+| `fake.settings.offline(mac)` | Set both list connectivity and `P5` offline. Pass `false` to reconnect. For session loss call `expireAccessTokens()` and `revokeRefreshTokens()` on the fake. |
+| `fake.rateLimit({ kind: "http", path: PATHS.deviceInfo, resetSec: 15 })` | Pass the same clock to client and fake. Assert no new requests before advancing it to reset. |
+| `fake.count(path, mac?, pid?)` | Count all attempts, including refused requests. Use MAC for device info, properties and actions, pid for properties. Compare with a baseline taken after import. |
+| `fake.settings.reset()` | Release holds, clear settings faults, restore connectivity and regenerate properties from current devices. For fresh counters, accounts, sessions, actions and rate limits start a new fake. |
+
+In demo, use `createDemoBackend()` with `DEMO_IDS.driveway` (v4),
+`nursery` (Pan), `frontDoor` (doorbell) and `backyard` (floodlight).
+Pass `{ readOnlyCamera: DEMO_IDS.driveway }` for a limited profile.
+The four typed readers follow the live demo world, including session
+changes. `backend.setScenario("default")` restores the chosen profile.
+Use `demoEngine({ backend })` for command checks and spy on the reader
+or setter to count calls. See [demo tests](../../src/core/demo/settings.test.ts).
+
 ## Codes not confirmed yet
 
 The capture (2026-12-05) saw only success answers and `get_iotc_info`'s
