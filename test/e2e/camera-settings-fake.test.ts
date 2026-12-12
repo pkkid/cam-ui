@@ -143,14 +143,36 @@ describe.skipIf(!enabled || process.platform !== "linux")("verified Camera contr
       await until(`${summary} === "Person, Package, Sound"`);
       await evaluate(`${button("Back to Camera settings")}.click()`);
       const motion = '[aria-labelledby="control-motionDetection"]';
-      await until(`!!document.querySelector('${motion}:not([data-disabled])')`);
+      const readMotion = (on: boolean) =>
+        until(`!!document.querySelector('${motion}[aria-checked="${on}"]:not([data-disabled])')`);
+      await readMotion(true);
+      await click('[data-category="detection"]');
+      await until(`!!document.querySelector('[aria-label="Sound sensitivity"]')`);
+      await readMotion(true);
       await click(motion);
       await confirm("Turn off motion detection");
-      await until(`!!document.querySelector('${motion}[aria-checked="false"]:not([data-disabled])')`);
+      await readMotion(false);
+      await evaluate(`${button("Back to Camera settings")}.click()`);
+      await readMotion(false);
       await click('[data-category="alerts"]');
       await until(`${summary}?.startsWith("Sound") && ${summary}.includes("Motion alerts are paused")`);
       await click(manage);
       await until(`!!document.querySelector('${person}[data-disabled]') && !!document.querySelector('${sound}:not([data-disabled])[aria-checked="true"]')`);
+      await evaluate(`${button("Back to Notifications")}.click()`);
+      await until(`${summary}?.startsWith("Sound")`);
+      await evaluate(`${button("Back to Camera settings")}.click()`);
+      await readMotion(false);
+      await click(motion);
+      await readMotion(true);
+      await click('[data-category="detection"]');
+      await until(`!!document.querySelector('[aria-label="Sound sensitivity"]')`);
+      await readMotion(true);
+      await evaluate(`${button("Back to Camera settings")}.click()`);
+      await read(true);
+      await click('[data-category="alerts"]');
+      await until(`${summary} === "Person, Package, Sound"`);
+      await click(manage);
+      await until(`!!document.querySelector('${person}:not([data-disabled])[aria-checked="true"]')`);
       await evaluate(`${button("Notifications")}.click()`);
       await read(true);
       await click(toggle);
@@ -256,6 +278,8 @@ describe.skipIf(!enabled || process.platform !== "linux")("verified Camera contr
         const reads = fake.count(PATHS.deviceInfo, v4);
         await click('[aria-label="Refresh Notifications"]');
         await read(true);
+        expect(await evaluate(`document.querySelectorAll('aside [data-place="notifications"] [role="switch"]').length`)).toBe(1);
+        expect(await evaluate(`!!document.querySelector('[data-place="alarm-sounds"], [aria-label="Manage notifications"]')`)).toBe(false);
         expect(fake.count(PATHS.deviceInfo, v4)).toBe(reads + 1);
         expect(writes()).toBe(1);
         expect(await evaluate(`(() => {

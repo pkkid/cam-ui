@@ -13,6 +13,29 @@ const read = { camera, group: "alerts", fresh: true };
 
 afterEach(() => vi.useRealTimers());
 
+it("keeps recognition independent of sensitivity, warnings, recorded sound and the siren", async () => {
+  const backend = createDemoBackend();
+  const engine = demoEngine({ backend });
+  const action = vi.spyOn(backend, "runAction");
+  const fields = async (group: "alerts" | "detection" | "image") =>
+    (await runOk<SettingsSnapshot>("camera.settings.get", { ...read, group }, engine)).fields;
+
+  const initial = await fields("alerts");
+  await runOk("camera.sound_sensitivity.set", { camera, expected: 35, value: 40 }, engine);
+  await runOk("camera.warning_sound.set", { camera, expected: "voice", sound: "tone" }, engine);
+  await runOk("camera.record_sound.set", off, engine);
+  expect(await fields("alerts")).toEqual(initial);
+
+  await runOk("camera.smoke_alarm.set", off, engine);
+  await runOk("camera.co_alarm.set", off, engine);
+  expect(await fields("detection")).toMatchObject({
+    motionWarning: { value: false }, warningSound: { value: "tone" }, soundSensitivity: { value: 40 },
+  });
+  expect(await fields("image")).toMatchObject({ recordSound: { value: false } });
+  expect(backend.extras(camera).siren).toBe(false);
+  expect(action).not.toHaveBeenCalled();
+});
+
 describe.each([
   ["camera.smoke_alarm.set", "smoke_alarm", "smokeAlarm", "coAlarm"],
   ["camera.co_alarm.set", "co_alarm", "coAlarm", "smokeAlarm"],
