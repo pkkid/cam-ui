@@ -342,8 +342,14 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     const pid = client.process.pid as number;
     expect(alive(pid)).toBe(true);
     expect((await engine.execute("auth.logout", { brand: "wyze" })).ok).toBe(true);
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000, interval: 25 });
-    expect(client.process.status).toBe("idle");
+    // The OS can report a dead PID before Node handles the exit and stop() restores idle.
+    await vi.waitFor(
+      () => {
+        expect(alive(pid)).toBe(false);
+        expect(client.process.status).toBe("idle");
+      },
+      { timeout: 10_000, interval: 25 },
+    );
     // The wall polling while signed out starts nothing.
     expect(await engine.execute("stream.status")).toMatchObject({ ok: true, result: [] });
     expect(client.process.pid).toBeUndefined();
