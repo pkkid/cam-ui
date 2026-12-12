@@ -33,6 +33,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
 | M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | Streaming changes implemented locally. Release gates open |
+| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | Proposed for review |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
 surfaces, keychain, themes, palette) still fit a brand-neutral camera model
