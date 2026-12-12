@@ -53,9 +53,9 @@ const FOLDER_ROUTE: Record<string, string> = {
 const SECTION_TAGS = new Set(["Section", "Group"]);
 const ROW_TAGS = new Set(["Row", "SettingsRow", "ToggleRow"]);
 
-function routeFor(file: string): string | null {
-  const parts = file.split("/");
-  const folder = parts[parts.length - 2] ?? "";
+function routeFor(featurePath: string): string | null {
+  // Only the top-level feature owns a route. Camera has its own settings folder.
+  const folder = featurePath.split(sep)[0] ?? "";
   return FOLDER_ROUTE[folder] ?? null;
 }
 
@@ -201,10 +201,10 @@ export function scanPlaces(repo: string): ScannedPlace[] {
   // conditional on those pages too. A component shown both ways round (`wide ? <A/> : <A/>`) is not.
   const usages = new Map<string, { route: string; conditional: boolean }[]>();
   for (const abs of files) {
-    // Forward slashes on every OS: routeFor splits on "/", and Windows paths use "\\".
+    // Keep diagnostic file names consistent across platforms.
     const file = relative(repo, abs).split(sep).join("/");
     const src = readFileSync(abs, "utf8");
-    const route = routeFor(file);
+    const route = routeFor(relative(root, abs));
     walkFile(src, (el, path) => {
       const tag = tagName(el);
       if (!tag) return;

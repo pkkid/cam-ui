@@ -380,6 +380,8 @@ export const SHOTS: Record<string, Shot[]> = {
       assert(find('[aria-label="Stream path"]').textContent === "LAN", "path pin did not save");
       await choose("Stream path", "Auto");
       assert(find('[aria-label="Stream path"]').textContent === "Auto", "path pin did not clear");
+      // Focusing the control bar above the panel can scroll a narrow view back up.
+      find('[data-slot="camera-panel"]').scrollIntoView({ block: "start" });
     `;
     return (["wide", "narrow"] as const).flatMap((width): Shot[] => {
       const narrow = width === "narrow";

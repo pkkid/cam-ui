@@ -65,6 +65,8 @@ describe("Places scanner", () => {
     }`,
   );
   write("wall/WallView.tsx", `export const WallView = () => <Section title="Not a place" />;`);
+  write("camera/settings/Device.tsx", `export const Device = () =>
+    <Section title="Device & access">{quality && <Row title="Video quality" />}</Section>;`);
   const places = scanPlaces(repo);
   const by = (title: string) => places.find((p) => p.title === title);
 
@@ -92,6 +94,8 @@ describe("Places scanner", () => {
 
   it("leaves views other than Settings out, and ships no file paths", () => {
     expect(places.some((p) => p.title === "Not a place")).toBe(false);
+    expect(by("Device & access")).toBeUndefined();
+    expect(by("Video quality")).toBeUndefined();
     expect(placesModule(repo)).not.toContain("SettingsView.tsx");
     expect(placesModule(repo)).toMatch(/^export default \[/);
   });
