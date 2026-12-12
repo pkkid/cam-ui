@@ -15,11 +15,12 @@ const instructions: Record<CameraGuidance, [string, string]> = {
   access_history: ["Device Access History", "Review live views from the last 14 days."],
   reset_services: ["Reset Services", "If offered, review the effects first. A reset can clear service settings and assignments."],
   rtsp: ["RTSP", "Check Advanced Settings for RTSP. Availability depends on the installed firmware."],
+  sync_time: ["Sync time", "To use the time on your phone or tablet, open the camera’s Settings → Advanced Settings and tap Sync if available."],
 };
 
 export function guidanceRows(camera: CameraView, page: "device" | "advanced") {
   return (camera.guidance?.topics ?? [])
-    .filter(topic => (topic === "rtsp") === (page === "advanced"))
+    .filter(topic => (topic === "rtsp" || topic === "sync_time") === (page === "advanced"))
     .map(topic => instructions[topic]);
 }
 

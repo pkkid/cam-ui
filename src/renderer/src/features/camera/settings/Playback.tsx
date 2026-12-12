@@ -48,6 +48,10 @@ export function Playback({ camera }: { camera: CameraView }) {
               }} />
           </SettingRow>
         ))}
+        <SettingRow title="Hardware decoding"
+          description="The player chooses a decoder automatically. Cam UI can’t verify hardware acceleration for this stream.">
+          {null}
+        </SettingRow>
       </Card>
     </Section>
   );

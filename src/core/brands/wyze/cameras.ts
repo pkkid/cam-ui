@@ -108,6 +108,8 @@ function guidance(model: string): M.Camera["guidance"] {
   topics.push("reset_services");
   // Legacy RTSP models and Pan v3 (Wyze firmware notes, 2026-02-02).
   if (["WYZEC1-JZ", "WYZE_CAKP2JFUS", "WYZECP1_JEF", "HL_PAN3"].includes(model)) topics.push("rtsp");
+  // Mobile instructions only. See docs/wyze-api/clock-and-decoder.md.
+  if (model === "WYZE_CAKP2JFUS" || model === "HL_CAM4") topics.push("sync_time");
   return { app: "Wyze app", topics, doorbell: doorbellGuidance(model) };
 }
 

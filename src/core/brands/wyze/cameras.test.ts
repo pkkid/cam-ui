@@ -76,10 +76,16 @@ describe("Wyze cameras", () => {
       expect(JSON.stringify(mapped)).not.toMatch(/rtsp:|@|secret/i);
       return mapped;
     };
-    expect(camera("HL_CAM4")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "access_history", "reset_services"]);
-    expect(camera("WYZE_CAKP2JFUS")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "reset_services", "rtsp"]);
+    expect(camera("HL_CAM4")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "access_history", "reset_services", "sync_time"]);
+    expect(camera("WYZE_CAKP2JFUS")?.guidance?.topics).toEqual(["firmware_updates", "sharing", "reset_services", "rtsp", "sync_time"]);
     expect(camera("HL_PAN3")?.guidance?.topics).toContain("rtsp");
-    expect(camera("HL_DB2")?.guidance?.topics).not.toContain("rtsp");
+    expect(camera("HL_PAN3")?.guidance?.topics).not.toContain("sync_time");
+    for (const model of ["WYZE_CAKP2JFUS", "HL_CAM4"]) {
+      expect(camera(model)?.guidance?.doorbell).toBeUndefined();
+    }
+    const topics = ["firmware_updates", "sharing", "reset_services"];
+    expect(camera("WYZEDB3")?.guidance).toEqual({ app: "Wyze app", topics, doorbell: ["calls", "quick_responses"] });
+    expect(camera("HL_DB2")?.guidance).toEqual({ app: "Wyze app", topics, doorbell: ["calls"] });
     expect(camera("unknown")?.guidance).toBeUndefined();
   });
 
