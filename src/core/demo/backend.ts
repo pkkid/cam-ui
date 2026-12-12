@@ -19,6 +19,7 @@ import type * as M from "../model";
 import { CAPABILITIES } from "../model";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
+import { demoSettings } from "./settings";
 import { DEMO_CLIPS } from "./streams";
 import { demoThumbnail } from "./thumbnail";
 
@@ -75,6 +76,8 @@ export type DemoBackendOptions = {
   /** Seeds the invented events. */
   seed?: number;
   scenario?: ScenarioName;
+  /** Optional shared camera profile. Keep readable settings, withhold control capabilities. */
+  readOnlyCamera?: M.CameraId;
   /** How long each call waits in the `slow` scenario, in ms. */
   slowMs?: number;
   /**
@@ -172,6 +175,8 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     scenario = name;
     fx = createFixtures(now(), seed);
     const effect = applyScenario(fx, name, now());
+    const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
+    if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     signedIn = effect.signedIn;
     pending = false;
     keyIdLast4 = null;
@@ -430,6 +435,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       return { camera, url: `demo://${dc.scene}`, path };
     },
 
+    settings: demoSettings(world, requireSignedIn, opts.readOnlyCamera),
     setProperty,
     runAction,
 
