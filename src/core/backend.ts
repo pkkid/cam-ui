@@ -147,6 +147,7 @@ export interface Backend {
   setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
   setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
   setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
+  setDoorbell?(id: M.CameraId, edit: import("./settings-groups/camera-doorbell").DoorbellEdit, assertCurrent: () => void): Promise<void>;
   setImage?(id: M.CameraId, update: import("./settings-groups/camera-image").ImageUpdate): Promise<void>;
   setLightPolicy?(id: M.CameraId, policy: LightPolicy, expected: LightPolicy, assertCurrent: () => void): Promise<void>;
   /** Return the new revision for same-card verification. Never a generic action. */
@@ -181,7 +182,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setPan" | "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "formatSd" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setPan" | "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setDoorbell" | "setImage" | "setLightPolicy" | "formatSd" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -210,6 +211,8 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   notifications: "setProperty",
   smoke_alarm: "setProperty",
   co_alarm: "setProperty",
+  chime: "setDoorbell",
+  ring_notifications: "setDoorbell",
   night_vision: "setProperty",
   night_switch: "setImage",
   infrared: "setImage",

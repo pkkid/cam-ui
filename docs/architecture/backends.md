@@ -123,6 +123,21 @@ operations for coupled or structured edits. Keep existing `setProperty`
 and session routes for their established controls. Register new write
 capabilities with their implementing methods and demo tests when they land.
 
+### Doorbells
+
+The demo `settings.doorbell` reader derives chime choices from installed
+hardware even while the chime is off. `setDoorbell` checks the selected
+field, capability, session and expected value again at dispatch. A chime
+edit only changes configuration. A ring edit only changes the stored
+preference for presses. Neither sends an action or plays a sound.
+
+Wyze exposes app guidance independently of write capabilities. Its
+[release notes](https://support.wyze.com/hc/en-us/articles/360024852172-Release-Notes-Firmware)
+document calls and Quick Replies on the original Video Doorbell. For v2
+we show only [call instructions](https://support.wyze.com/hc/en-us/articles/26141395081115-How-do-I-enable-VOIP-calls-on-Wyze-Video-Doorbell-v2).
+Neither has a [verified chime or ring route](../wyze-api/settings-session.md#doorbell-and-time-m818-m819).
+Push master support alone grants neither setting.
+
 ### Detection zone
 
 The optional `settings.zone` reader and `setDetectionZone` operation

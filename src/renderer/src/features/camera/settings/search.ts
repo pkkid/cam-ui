@@ -12,6 +12,7 @@ import { detectionCategory } from "./detection";
 import { Device, guidanceRows } from "./Device";
 import { Lighting } from "./lights/Lighting";
 import { playbackOptions } from "./Playback";
+import { doorbellCategory } from "./doorbell";
 import { StoragePage } from "./storage";
 import type { QuickControlState } from "./QuickControls";
 import { ZonePage } from "./zone/ZonePage";
@@ -70,6 +71,7 @@ export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Qu
   categories.push(...panCategory(camera, canPan));
   const image = imageCategory(camera);
   if (image) categories.push(image);
+  categories.push(...doorbellCategory(camera));
   const { paths, quality } = playbackOptions(camera);
   const services = guidanceRows(camera, "advanced");
   const playback = [paths && "Stream path", quality && "Video quality", ...services.map(([title]) => title)].filter(Boolean);

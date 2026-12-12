@@ -129,6 +129,15 @@ listen for a smoke or carbon monoxide alarm independently. Stopping either
 requires confirmation. Neither switch triggers the siren, starts recording
 on general sounds or changes whether recordings include audio.
 
+**Doorbell** shows phone call and quick response instructions where
+available. In demo, Front door offers its installed indoor chime or Off.
+Opening the page and editing either setting are silent. The Ring notifications
+switch controls push alerts for button presses. Notifications pauses delivery
+without clearing that choice. Event alerts and phone calls keep their own
+settings. Turning off the chime or ring alerts asks first. A failed save
+shows the requested change. Reload reads the current values without
+sending it again. Detection zone links to the existing editor when offered.
+
 **Detection zone** (demo) overlays the existing live picture. Letterbox
 bars stay outside the grid. Choose Add or Erase and drag, or Tab into the
 grid, move with the arrow keys and toggle with Space. Selected squares
