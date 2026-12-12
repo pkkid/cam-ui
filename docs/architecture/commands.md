@@ -113,7 +113,9 @@ purpose (turn off, motion detection off) is `disruptive` or a
   `camera.motion_detection.set`, `camera.notifications.set`,
   `camera.smoke_alarm.set` and `camera.co_alarm.set` with
   `enabled: false`, and `camera.detection_zone.set` when any previously
-  watched square is excluded. `camera.ptz.tracking.set` never asks.
+  watched square is excluded. Changing Pan Scan and resetting position
+  also ask because the camera can miss motion. `camera.ptz_tracking.set`
+  never asks.
 - The UI confirms in its dialog, the CLI needs `--confirm`, MCP agents pass
   `confirm: true` themselves. Never remembered between calls.
 
@@ -416,7 +418,24 @@ only. The setter never requests lamp output.
 | `camera.ptz.home` | write | `camera` | | v1 |
 | `camera.ptz.presets.list` | query | `camera` | Needs `ptz_presets` | later |
 | `camera.ptz.preset.go` | write | `camera`, `preset` | Needs `ptz_presets` | later |
-| `camera.ptz.tracking.set` | write | `camera`, `enabled` | Motion tracking. Needs `ptz_tracking` | later |
+| `camera.ptz_tracking.set` | write | `camera`, `expected`, `enabled` | Track motion, needs `ptz_tracking` | demo |
+| `camera.ptz_speed.set` | write | `camera`, `expected`, `speed` | Integer in the reported range and step, needs `ptz_speed` | demo |
+| `camera.ptz_home_position.set` | write | `camera`, `expected`, `position` | Choose a Home destination without moving, needs `ptz_home_position` | demo |
+| `camera.ptz_scan.set` | write | `camera`, `expected`, `enabled`, `confirm` | Start or stop Pan Scan, needs `ptz_scan` | demo |
+| `camera.ptz.reset` | write | `camera`, `expected`, `confirm` | Request the default angle, needs `ptz_reset` | demo |
+
+Read `camera.settings.get` with `group: "pan"` for the camera id, available
+fields and read-only `waypoints` list. Copy the snapshot's `revision`
+to `expected` on each new settings command. Use `home.choices` to select
+a Home destination. The existing `camera.ptz.home` moves there. Reset
+reports a request only. Setters return the verified Pan snapshot. Refresh
+after a changed view, stale draft or verification failure.
+
+Starting Pan Scan switches off Nursery's detection zone. Stopping it
+leaves the zone off. Both changes ask for confirmation. While scanning,
+the zone snapshot reports `scanning: true` and read-only fields. Review
+the retained squares in the current view and submit a new zone edit to
+activate them. Earlier zone drafts expire, even after a full scan cycle.
 
 ### stream (`commands/stream.ts`, the local stream server)
 

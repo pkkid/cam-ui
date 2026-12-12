@@ -143,6 +143,7 @@ export interface Backend {
   };
   /** Skip the optional delayed settings read when the shared request budget is tight. */
   canRecheckSettings?(): Promise<boolean>;
+  setPan?(id: M.CameraId, expected: string, change: import("./settings-groups/camera-pan").PanChange, assertCurrent: () => void): Promise<void>;
   setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
   setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
   setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
@@ -178,7 +179,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setPan" | "setDetection" | "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setLightPolicy" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -224,6 +225,11 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   ptz: null,
   ptz_presets: "runAction",
   ptz_tracking: "setProperty",
+  ptz_speed: "setPan",
+  ptz_home_position: "setPan",
+  ptz_scan: "setPan",
+  ptz_reset: "setPan",
+  ptz_waypoints: null,
   sd_card: "runAction",
   sd_recording: "setSdRecording",
   events: "events",

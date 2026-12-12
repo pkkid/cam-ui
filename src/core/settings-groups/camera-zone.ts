@@ -11,6 +11,7 @@ export const zone = group("zone", {
   mask: setting(mask, {}),
 }).extend({
   columns: dimension, rows: dimension,
+  scanning: z.boolean().optional(),
   rotation: z.union([z.literal(0), z.literal(180)]),
   view,
 }).refine(({ fields, columns, rows }) => !("value" in fields.mask) ||
@@ -28,7 +29,7 @@ export type ZoneValue = ZoneChange["expected"];
 
 export function zoneValue(snapshot: z.infer<typeof zone>): ZoneValue | null {
   const { enabled, mask } = snapshot.fields;
-  if (enabled.availability !== "supported" || mask.availability !== "supported" || snapshot.stale) return null;
+  if (snapshot.scanning || enabled.availability !== "supported" || mask.availability !== "supported" || snapshot.stale) return null;
   return { view: snapshot.view, enabled: enabled.value, mask: mask.value };
 }
 
