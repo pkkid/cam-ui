@@ -51,6 +51,7 @@ export const CAPABILITIES = [
   "ptz_presets",
   "ptz_tracking",
   "sd_card",
+  "sd_recording",
   "events",
   "event_rules",
   "event_clips",

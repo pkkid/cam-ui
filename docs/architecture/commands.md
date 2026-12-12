@@ -205,7 +205,8 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.siren.start` | disruptive | `camera` | `siren` | Loud; Wyze (and the demo) stop it after about 30s | v1 |
 | `camera.siren.stop` | write | `camera` | `siren` | | v1 |
 | `camera.firmware.update` | disruptive | `camera` | `firmware` | Restarts the camera | later |
-| `camera.sd.get` | query | `camera` | `sd_card` | Card size and free space | later |
+| `camera.sd.get` | query | `camera` | `sd_card` | Fresh storage snapshot including card status and space | M8 demo |
+| `camera.sd_recording.set` | write | `camera`, `enabled`, `mode`, `expected` | `sd_recording` | Local recording only. Confirm stopping or narrowing coverage | M8 demo |
 | `camera.sd.format` | destructive | `camera` | `sd_card` | Erases local recordings. Type-to-confirm the camera name | later |
 
 The controls from `camera.rename` to `camera.siren.stop` call the camera's
@@ -301,6 +302,28 @@ to Smart or removing any selection asks for confirmation. Neither master
 switch is part of this edit. A stale baseline blocks the save. On partial
 readback the error describes the observed fields. Refresh with a fresh
 query before editing again. See [Event recording](../ux/pages/camera.md#event-recording).
+
+### microSD storage (M8.13, demo only)
+
+`camera.sd.get` uses the same reader and typed snapshot as
+`camera.settings.get` with `group: "storage"`. Check `fields.status` for
+`ready`, `full`, `absent` or `unreadable`. A failed read is unavailable.
+`totalMb` and `freeMb` use decimal megabytes. Unknown space has no value.
+
+For a ready, editable card, pass the snapshot's camera ID, the desired
+`enabled` and `mode` (`continuous` or `events_only`) and an `expected`
+object containing the prior values of `cardRevision`, `enabled` and `mode`.
+Stopping or changing from continuous to events only needs confirmation.
+This example uses the initial values on the demo Driveway camera.
+
+```json
+{"camera":"Driveway","enabled":true,"mode":"events_only","expected":{"cardRevision":1,"enabled":true,"mode":"continuous"},"confirm":true}
+```
+
+The result is a fresh snapshot verified against the same card. A stale
+edit or changed card requires a reload. Never retry an uncertain write.
+Local recording leaves cloud event rules and notifications alone. Reading
+or changing recording grants no permission to erase the card.
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 

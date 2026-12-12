@@ -24,7 +24,7 @@ type Capability =
   | "motion_detection" | "notifications" | "night_vision" | "status_light" | "flip"
   | "spotlight" | "floodlight" | "siren"
   | "ptz" | "ptz_presets" | "ptz_tracking"
-  | "sd_card" | "events" | "event_clips" | "event_delete";
+  | "sd_card" | "sd_recording" | "events" | "event_clips" | "event_delete";
 
 type CameraState =
   | "live" | "connecting" | "reconnecting"
