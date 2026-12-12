@@ -17,6 +17,7 @@ import path from "node:path";
 import { type Backend, BackendError, type SetupSpec } from "../backend";
 import type * as M from "../model";
 import { CAPABILITIES } from "../model";
+import { addDemoRules, demoRuleWriter } from "./camera-rules";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
 import { demoSettings } from "./settings";
@@ -177,6 +178,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     fx = createFixtures(now(), seed);
     registerZones(fx.cameras);
     const effect = applyScenario(fx, name, now());
+    addDemoRules(fx);
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     signedIn = effect.signedIn;
@@ -440,6 +442,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
 
     settings: { ...demoSettings(world, requireSignedIn, opts.readOnlyCamera), zone: zones.read },
     setDetectionZone: zones.write,
+    setRules: demoRuleWriter(world, requireSignedIn),
     setProperty,
     runAction,
 

@@ -9,6 +9,7 @@ import { Advanced } from "./Advanced";
 import { Device, guidanceRows } from "./Device";
 import { playbackOptions } from "./Playback";
 import { ZonePage } from "./zone/ZonePage";
+import { rulesCategory } from "./rules";
 
 export type Destination = SettingsGroup | "pan" | "device" | "advanced";
 
@@ -47,6 +48,7 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
     id: "zone", title: "Detection zone", icon: Grid3X3, Page: ZonePage,
     description: "Choose where motion is detected", keywords: "area grid squares mask",
   });
+  categories.push(...rulesCategory(camera));
   add("alerts", "Notifications", Bell, ["notifications"], "notify");
   add("lights", "Lighting", Lightbulb, ["spotlight", "floodlight"], "lamp");
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });

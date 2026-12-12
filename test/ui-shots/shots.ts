@@ -396,6 +396,58 @@ export const SHOTS: Record<string, Shot[]> = {
       ];
     });
   }),
+  "camera-rules": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const route = "#/camera/wyze%3A02DE00000002";
+    const crop = '[data-slot="event-rules"]';
+    const open = `
+      const pause = ms => new Promise(r => setTimeout(r, ms));
+      const find = sel => document.querySelector(sel);
+      const assert = (ok, reason) => { if (!ok) throw new Error(reason); };
+      const video = find('video[data-camera-video]');
+      const player = video.srcObject;
+      const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      assert(player && frames, "no demo frames");
+      find('[aria-label="Unmute"]').click();
+      find('[data-category="rules"]').click();
+      await pause(180);
+      const editor = find('[data-slot="event-rules"]');
+      assert(editor.querySelectorAll('[role="checkbox"]').length === 14, "incomplete event matrix");
+      const button = text => [...editor.querySelectorAll("button")].find(el => el.innerText === text);
+      const person = find('[aria-label="Notify about Person"]');
+      person.click();
+      await pause(60);
+      button("Notifications").click();
+      await pause(130);
+      assert(find('[role="dialog"]').innerText.includes("Discard changes"), "unguarded draft");
+      find('[role="dialog"] button').click();
+      await pause(250);
+      button("Save").click();
+      await pause(150);
+      assert(find('[role="dialog"]').innerText.includes("fewer alerts"), "missing reduction confirmation");
+      find('[role="dialog"] button').click();
+      await pause(250);
+      assert(person.getAttribute("aria-checked") === "false", "cancel lost draft");
+      button("Cancel").click();
+      await pause(100);
+      assert(person.getAttribute("aria-checked") === "true" && document.activeElement.matches('[role="switch"]'), "cancel or focus failed");
+      find('[aria-label="Record Sound"]').click();
+      await pause(80);
+      button("Save").click();
+      await pause(200);
+      const check = await window.cam.execute("camera.settings.get", { camera: "Driveway", group: "rules", fresh: true });
+      assert(check.ok && check.result.fields.sound.value && button("Save").disabled, "sound recording not saved");
+      assert(find('[aria-label="Sound recording"]').getAttribute("aria-checked") === "true", "sound values disagree");
+      assert(video === find('video[data-camera-video]') && player === video.srcObject &&
+        video.getVideoPlaybackQuality().totalVideoFrames > frames && find('[aria-label="Mute"]'), "playback or audio lost");
+      assert(editor.scrollWidth <= editor.clientWidth, "matrix overflow");
+      editor.scrollIntoView({block: "center"});
+    `;
+    return [
+      { out: `rules-wide-${theme}.png`, route, theme, size: "1440x1020", crop, cropPad: 8, wait: 2300, before: open },
+      { out: `rules-narrow-${theme}.png`, route, theme, size: "800x960", crop, cropPad: 8, wait: 2300,
+        before: open + `find('[aria-label="Notify about Pet"]').click();` },
+    ];
+  }),
   /** M4.7: the Camera panel's Controls and Actions (Driveway has every control; Living room is off) and each confirm, light and dark. */
   "camera-controls": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const driveway = `#/camera/${encodeURIComponent("wyze:02DE00000002")}`;
