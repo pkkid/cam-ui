@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import { execute, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { Card, Section } from "~/components/ui/card";
@@ -7,14 +7,17 @@ import { ChoiceSelect } from "~/features/settings/parts";
 import { differences, valuesOf, type RuleValues } from "../../../../../../core/settings-groups/camera-rules";
 import { useConfirm } from "../../ControlsSection";
 import { DraftActions } from "../drafts";
+import { QuickControls } from "../QuickControls";
 import { SettingRow, UnavailableRow } from "../Rows";
 import type { SettingsPageProps } from "../search";
-import { describeRules, modeNames, type Rules } from "./choices";
+import { describeRules, modeNames, ruleMasters, type Rules } from "./choices";
 import { Matrix } from "./Matrix";
 
 type Draft = { expected: RuleValues; value: RuleValues };
 
 export function RulesPage({ camera, link }: SettingsPageProps) {
+  const quick = use(QuickControls);
+  const masters = ruleMasters(quick);
   const query = useQuery<Rules>("camera.settings.get", { camera: camera.id, group: "rules" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [failure, setFailure] = useState<string>();
@@ -32,14 +35,15 @@ export function RulesPage({ camera, link }: SettingsPageProps) {
     return <Card><UnavailableRow title="Event recording" loading={query.loading} retry={refresh} /></Card>;
   }
 
-  const { motionDetection, notifications } = camera.settings;
+  const { motionDetection, notifications } = masters;
   const { mode, notify } = snapshot.fields;
   const writable = camera.capabilities.includes("event_rules") && !!observed &&
     Object.values(snapshot.fields).every(f => f.availability === "supported");
   const value = draft?.value ?? actual;
   const changed = draft && differences(draft.expected, actual).length > 0;
   const stale = !observed || !!query.error || snapshot.stale || !!failure;
-  const disabled = !writable || saving || stale || !!changed;
+  const pending = quick?.motionDetection.saving || quick?.notifications.saving;
+  const disabled = !writable || saving || stale || !!changed || !!pending;
   const detection = link("detection");
   const alerts = link("alerts");
   const edit = (changes: Partial<RuleValues>) => {
@@ -103,8 +107,9 @@ export function RulesPage({ camera, link }: SettingsPageProps) {
       </Section>
       <Section title="Customize events" tools={alerts && <Button variant="link" size="sm" onClick={alerts}>Notifications</Button>}>
         <Matrix types={notify.availability === "supported" ? notify.choices : camera.ruleTypes}
-          settings={camera.settings} value={value} disabled={disabled} onChange={edit} />
+          settings={masters} value={value} disabled={disabled} onChange={edit} />
         <div className="space-y-1 text-xs text-muted-foreground">
+          {pending && <p role="status">Saving camera controls…</p>}
           {!writable && observed && <p>Your account can only view these rules.</p>}
           {motionDetection === false && <p>Motion recording and motion alerts are paused. Your choices are kept.</p>}
           {motionDetection && !value.motion && <p>Motion recording is off. Your Smart choices are kept.</p>}

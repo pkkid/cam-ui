@@ -1,9 +1,9 @@
 import { AudioLines, CarFront, Package, PawPrint, ScanFace, ScanLine, UserRound } from "lucide-react";
 import { Card } from "~/components/ui/card";
 import { Checkbox } from "~/components/ui/checkbox";
-import type { CameraView, SettingEventType } from "../../../../../../core/model";
+import type { SettingEventType } from "../../../../../../core/model";
 import type { RuleValues } from "../../../../../../core/settings-groups/camera-rules";
-import { toggle, typeNames } from "./choices";
+import { toggle, typeNames, type RuleMasters } from "./choices";
 
 const icons = {
   person: UserRound, friendly_face: ScanFace, pet: PawPrint, vehicle: CarFront,
@@ -13,7 +13,7 @@ const icons = {
 export function Matrix({ types, value, settings, disabled, onChange }: {
   types: SettingEventType[];
   value: RuleValues;
-  settings: CameraView["settings"];
+  settings: RuleMasters;
   disabled: boolean;
   onChange: (changes: Partial<RuleValues>) => void;
 }) {

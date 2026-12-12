@@ -1,12 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { demoEngine, runOk } from "../../../../../../core/commands/testkit";
 import { createDemoBackend, DEMO_IDS } from "../../../../../../core/demo";
 import { SETTING_EVENT_TYPES, type CameraView } from "../../../../../../core/model";
 import { valuesOf } from "../../../../../../core/settings-groups/camera-rules";
 import { cameraCategories, searchCategories } from "../search";
-import { activeNotifications, toggle, typeNames, type Rules } from "./choices";
+import type { CameraSwitch } from "../useCameraWrite";
+import { activeNotifications, ruleMasters, toggle, typeNames, type Rules } from "./choices";
 import { Matrix } from "./Matrix";
 
 const camera = DEMO_IDS.driveway;
@@ -62,4 +63,29 @@ it("shares the saved Notify summary with Alerts, independent of the recording co
   target.settings.notifications = false;
   expect(activeNotifications(target, saved)).toEqual([]);
   expect(valuesOf(saved.fields)?.notify).toEqual(notify);
+});
+
+it("uses the confirmed quick controls for the matrix and summary while the list lags", async () => {
+  const target = await view(camera);
+  const snapshot = await runOk<Rules>("camera.settings.get", { camera, group: "rules" });
+  const state: CameraSwitch = {
+    hidden: false, saving: false, loading: false, change: vi.fn(), refresh: vi.fn(),
+    field: { availability: "supported", value: true },
+  };
+  const quick = { notifications: { ...state }, motionDetection: { ...state } };
+  const summary = () => activeNotifications(target, snapshot, ruleMasters(quick));
+  expect(summary()).toEqual(["person", "package"]);
+  quick.notifications.edit = { confirmed: true, draft: false };
+  quick.notifications.saving = true;
+  expect(summary()).toEqual(["person", "package"]);
+  quick.notifications.saving = false;
+  quick.notifications.edit.confirmed = false;
+  expect(summary()).toEqual([]);
+  quick.notifications.edit = undefined;
+  quick.motionDetection.edit = { confirmed: false, draft: false };
+  expect(ruleMasters(quick)).toEqual({ notifications: true, motionDetection: false });
+  expect(summary()).toEqual([]);
+  quick.motionDetection.readError = { code: "brand_error", message: "Unavailable" };
+  expect(summary()).toBeNull();
+  expect(ruleMasters(null)).toEqual({ notifications: null, motionDetection: null });
 });
