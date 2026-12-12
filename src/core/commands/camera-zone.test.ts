@@ -40,6 +40,19 @@ describe("zone profiles", () => {
     expect([...pack(grid, "1000100011", true)]).toEqual([0xc4, 0x40]);
   });
 
+  it("rejects a pre-rotation draft even when rotating leaves every saved bit unchanged", async () => {
+    const { engine, change, read, write } = await fixture();
+    const saved = await runOk<Snapshot>(set, { ...change, mask: "1".repeat(91) }, engine);
+    const expected = zoneValue(saved)!;
+    await runOk("camera.flip.set", { camera, flipped: true }, engine);
+    const rotated = zoneValue(await read())!;
+    expect(rotated.mask).toBe(expected.mask);
+    expect(rotated.view).not.toBe(expected.view);
+    write.mockClear();
+    expect((await runErr(set, { ...change, expected }, engine)).detail?.setting?.state).toBe("conflict");
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("round trips an asymmetric zone through rotation, rejects old views and resets the demo", async () => {
     const { engine, backend, read, first, change, write } = await fixture();
     expect(first).toMatchObject({ columns: 13, rows: 7, rotation: 0 });

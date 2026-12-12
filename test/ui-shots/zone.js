@@ -18,9 +18,26 @@ assert(stream && frames && talk, "Expected live video with Talk");
 let talkPressed = false;
 talk.addEventListener("keydown", () => talkPressed = true);
 find('[aria-label="Unmute"]').click();
-find('[data-category="zone"]').click();
+const overview = () => {
+  for (const name of ["motionDetection", "notifications"]) {
+    const master = find('[aria-labelledby="control-' + name + '"]');
+    assert(master?.ariaChecked === "true" && !master.disabled, "Missing confirmed overview switch " + name);
+  }
+  assert(find('[data-category="detection"]') && find('[data-category="zone"]'), "Missing detection destinations");
+};
+overview();
+const link = find('[data-category="zone"]');
+link.focus();
+link.click();
 await pause(240);
 assert(cells().length === 91 && count() === 36, "Wrong zone");
+assert(!find('[aria-labelledby="control-motionDetection"]'), "Overview switch duplicated in zone");
+find('header [aria-label="Go back"]').click();
+await pause();
+assert(!grid() && document.activeElement === link, "Back did not restore zone link");
+overview();
+link.click();
+await pause(240);
 cells()[0].focus();
 assert(!press("ArrowRight") && document.activeElement === cells()[1], "Arrow navigation");
 assert(!press(" "), "Space escaped the editor");
@@ -73,7 +90,7 @@ press("]");
 await pause(240);
 dialogButton("Discard changes").click();
 await pause(700);
-assert(location.hash !== "${route}" && !grid(), "Old grid on another camera");
+assert(location.hash !== route && !grid(), "Old grid on another camera");
 find('[title^="Previous camera"]').click();
 await pause(1700);
 find('[data-category="zone"]').click();
