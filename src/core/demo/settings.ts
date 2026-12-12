@@ -37,7 +37,11 @@ export function demoSettings(world: DemoWorld, requireSignedIn: () => void, read
     },
     alerts: async (id) => {
       const { settings, field, snapshot } = await read(id);
-      return snapshot("alerts", { notifications: field("notifications", settings.notifications) });
+      return snapshot("alerts", {
+        notifications: field("notifications", settings.notifications),
+        ...(settings.smokeAlarm != null && { smokeAlarm: field("smoke_alarm", settings.smokeAlarm) }),
+        ...(settings.coAlarm != null && { coAlarm: field("co_alarm", settings.coAlarm) }),
+      });
     },
     detection: async (id) => {
       const { settings, field, snapshot } = await read(id);

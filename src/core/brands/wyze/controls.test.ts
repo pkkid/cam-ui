@@ -397,6 +397,17 @@ describe("camera settings through the Wyze client", () => {
     return { backend, engine: createEngine({ backends: [backend], clock }) };
   }
 
+  it("offers only the push master and refuses unverified alarm recognition without sending anything", async () => {
+    const { engine } = await setup();
+    const snapshot = await engine.execute<M.SettingsSnapshot<"alerts">>(get, alerts);
+    expect(snapshot.ok && Object.keys(snapshot.result.fields)).toEqual(["notifications"]);
+    for (const id of ["camera.smoke_alarm.set", "camera.co_alarm.set"]) {
+      expect(await engine.execute(id, off)).toMatchObject({ ok: false, error: { code: "not_supported" } });
+    }
+    expect(infos()).toEqual([mac]);
+    expect(writes()).toBe(0);
+  });
+
   it("shares cold reads and deliberate refreshes across groups with no unrelated device reads", async () => {
     const { engine } = await setup();
     for (const fresh of [false, true]) {

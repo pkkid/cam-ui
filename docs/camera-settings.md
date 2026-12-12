@@ -117,7 +117,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/rules/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-rules.ts`, `test/fake-wyze/rules.ts`, matching tests and domain docs.
   - **Acceptance** Exercise person, friendly faces, pet, vehicle, package, other motion and sound. Filter by account and model. Preserve unknown flags and dormant choices. Apply only verified dependencies between columns. Report partial saves. Never silently turn off notifications or motion detection.
 
-- [ ] **M8.12 Notifications and alarms** ([#194](https://github.com/pkkid/cam-ui/issues/194))
+- [x] **M8.12 Notifications and alarms** ([#194](https://github.com/pkkid/cam-ui/issues/194)) ✅ ([#219](https://github.com/pkkid/cam-ui/pull/219))
   - **After** M8.2, M8.7
   - **Scope** Own push master, active summary, Manage link to the matrix, smoke and CO alarm sound detection.
   - **Files** `src/renderer/src/features/camera/settings/alerts/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-alerts.ts`, `test/fake-wyze/alerts.ts`, matching tests and domain docs.

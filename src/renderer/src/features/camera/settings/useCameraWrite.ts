@@ -72,7 +72,10 @@ export type CameraSwitch = {
 /** Mounted once per field in the keyed camera shell, including during search
  * and detail navigation. The shared query participates in topbar Refresh
  * without holding the page transition (and live video) for first read. */
-export function useCameraWrite(camera: string, group: Snapshot["group"], enabled: boolean, confirm: WriteDeps["confirm"]): CameraSwitch {
+export function useCameraWrite(
+  camera: string, group: Snapshot["group"], enabled: boolean, confirm: WriteDeps["confirm"],
+  alarm?: "smokeAlarm" | "coAlarm",
+): CameraSwitch {
   const id = "camera.settings.get";
   const { data, error, loading, refetch } = useQuery<Snapshot>(id, { camera, group }, { enabled: false });
   const [edit, setEdit] = useState<Edit>();
@@ -83,17 +86,17 @@ export function useCameraWrite(camera: string, group: Snapshot["group"], enabled
     if (!enabled) return;
     setEdit(undefined);
     setSaving(false);
-    // The backend checks freshness and coalesces the two groups on entry.
-    void refetch();
+    // Notifications owns the single alerts query, including alarm-only profiles.
+    if (!alarm) void refetch();
     return () => { generation.current++; running.current = false; };
-  }, [enabled, refetch]);
+  }, [enabled, refetch, alarm]);
   useEffect(() => {
-    if (enabled && !saving) return mountQuery(id, { camera, group });
-  }, [camera, group, enabled, saving]);
+    if (enabled && !saving && !alarm) return mountQuery(id, { camera, group });
+  }, [camera, group, enabled, saving, alarm]);
 
-  const field = data?.group === "alerts" ? data.fields.notifications : data?.fields.motionDetection;
+  const field = data?.group === "alerts" ? data.fields[alarm ?? "notifications"] : data?.fields.motionDetection;
   const readable = field && "value" in field && !data?.stale && !error;
-  const hidden = error?.code === "not_supported" || !!(field && !("value" in field) && field.availability !== "unavailable");
+  const hidden = !!(alarm && data && !field) || error?.code === "not_supported" || !!(field && !("value" in field) && field.availability !== "unavailable");
   // A failed reload (including split motion) cannot erase an unresolved draft.
   useEffect(() => {
     if (!running.current && readable) setEdit(undefined);

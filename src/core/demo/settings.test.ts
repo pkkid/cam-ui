@@ -23,7 +23,11 @@ describe("demo settings", () => {
     expect(read).toHaveBeenCalledWith(camera, { fresh: false });
     expect(before).toEqual({
       camera, group: "alerts", readAt: new Date(now).toISOString(), stale: false,
-      fields: { notifications: { availability: "supported", value: true } },
+      fields: {
+        notifications: { availability: "supported", value: true },
+        smokeAlarm: { availability: "supported", value: true },
+        coAlarm: { availability: "supported", value: true },
+      },
     });
     const write = vi.spyOn(backend, "setProperty");
     expect((await runErr(toggle, { camera, enabled: "no" }, engine)).code).toBe("bad_params");
@@ -104,6 +108,8 @@ describe("demo settings", () => {
     }
     const current = backend.world.camera(camera).camera;
     current.capabilities = current.capabilities.filter((c) => c !== "notifications");
+    expect((await readers.alerts!(camera, fresh)).fields.notifications.availability).toBe("unsupported");
+    current.capabilities = current.capabilities.filter((c) => c !== "smoke_alarm" && c !== "co_alarm");
     await expect(readers.alerts!(camera, fresh)).rejects.toMatchObject({ code: "not_supported" });
     await expect(readers.alerts!("missing", fresh)).rejects.toMatchObject({ code: "bad_params" });
     await backend.logout();

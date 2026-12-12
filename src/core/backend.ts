@@ -205,6 +205,8 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   motion_detection: "setProperty",
   detection_zone: "setDetectionZone",
   notifications: "setProperty",
+  smoke_alarm: "setProperty",
+  co_alarm: "setProperty",
   night_vision: "setProperty",
   night_switch: "setImage",
   infrared: "setImage",
