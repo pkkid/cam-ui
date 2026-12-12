@@ -157,6 +157,38 @@ can never carry a secret through.
 dashed, disabled switch, as Mesh UI does. A setting whose capability the
 camera lacks is not shown at all.
 
+## Per-camera settings
+
+`Camera.settings` stays a lightweight summary. A separate
+`SettingsSnapshot<G>` holds one camera id, a `group`, the UTC time of the
+underlying read (`readAt`), a `stale` flag and typed `fields`. Serving a
+cached copy preserves its timestamp. A stale snapshot can describe the
+last known state but cannot confirm a save.
+
+The initial groups mirror existing fields. Alerts owns `notifications`,
+Detection owns `motionDetection`, Image owns `nightVision`, `statusLight`,
+`flipped` and `logo`, and Lights owns `spotlight` and `floodlight`.
+Each field has one of these availability states.
+
+| Availability | Data and presentation |
+| --- | --- |
+| `supported` | Show the confirmed value. Edits also require the setter's capability. Choices list only offered values. Integer bounds include min, max and step from min. |
+| `read_only` | Show the value and explain the reason (`device`, `permission` or `unverified`). |
+| `unavailable` | The read failed, the camera is offline or a session is required. Show the reason and a way to retry the read. |
+| `unknown`, `unsupported`, `unentitled` | Evidence is missing, the device lacks support or the account lacks access. Hide the row and search entry. Hide a category with no visible rows. |
+
+Only the first two states carry values. Keep drafts separate in
+`SettingEdit<T>`. While saving, keep the last confirmed value. A fresh
+match confirms the edit. A conflict before sending or mismatch after
+sending keeps the draft alongside the actual value. A timeout, partial
+save or failed read leaves the edit unverified. Offer refresh and retain
+the draft. A one-shot action reports `requested` until observable.
+
+`SettingEventType` is the shared vocabulary for recording, notification
+and light triggers. Filter it to the camera and account. A friendly face
+is a category only. Preserve unknown flags inside the backend. The
+`EventType` filter for past events stays unchanged.
+
 ## Ids
 
 A camera id appears in settings, every result, CLI output, the audit log
