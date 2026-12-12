@@ -53,7 +53,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `src/core/model.ts`, `src/core/backend.ts`, `src/core/settings-groups/*` contracts, capability/registry tests, `docs/architecture/{commands,backends,data-model}.md`.
   - **Acceptance** Fixtures cover supported, read-only, unknown, temporarily unavailable and unentitled cases. Existing command shapes still pass. Give each feature its own module and registration point.
 
-- [ ] **M8.2 Cloud evidence** ([#184](https://github.com/pkkid/cam-ui/issues/184))
+- [x] **M8.2 Cloud evidence** ([#184](https://github.com/pkkid/cam-ui/issues/184)) ✅ [PR #206](https://github.com/pkkid/cam-ui/pull/206) · [Cloud support table](wyze-api/settings-cloud.md)
   - **After** Shared planning PR
   - **Scope** Own the cloud support table. Inventory motion, recording, alert, lighting and account settings against existing captures, public sources and Wyze mappings.
   - **Files** `docs/wyze-api/settings-cloud.md`.
