@@ -162,3 +162,38 @@ it("rejects stale, wrong-camera, malformed and secret-bearing snapshots before a
   expect(JSON.stringify(log)).not.toContain("planted");
   expect(write).not.toHaveBeenCalled();
 });
+
+it("rejects a revoked camera grant inside the queue before the doorbell setter", async () => {
+  const { backend, engine, dc, write, read } = fixture();
+  const send = backend.setProperty!;
+  vi.spyOn(backend, "setProperty").mockImplementationOnce(async (...args) => {
+    await send(...args);
+    dc.camera.capabilities = dc.camera.capabilities.filter(cap => cap !== "ring_notifications");
+  });
+  const [paused, revoked] = await Promise.all([
+    engine.execute("camera.notifications.set", { ...mute, confirm: true }),
+    engine.execute(ring, { ...mute, confirm: true }),
+  ]);
+  expect(paused.ok).toBe(true);
+  expect(revoked).toMatchObject({ ok: false, error: { code: "not_supported" } });
+  expect(read).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("rejects stale post-write verification and discards an earlier read that arrives late", async () => {
+  const { engine, read, write } = fixture();
+  const old = await runOk<Doorbell>(get, group, engine);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  read.mockImplementationOnce(async () => { await delayed; return old; });
+  const pending = engine.execute(get, group);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  write.mockImplementationOnce(async () => {
+    read.mockResolvedValueOnce({ ...old, stale: true, fields: { ...old.fields, ringNotifications: { availability: "supported", value: false } } });
+  });
+  const result = await runErr(ring, { ...mute, confirm: true }, engine);
+  release();
+  expect(result.detail?.setting).toEqual({ state: "unverified", reason: "read_failed" });
+  expect(await pending).toMatchObject({ ok: false, error: { code: "brand_error" } });
+  expect(write).toHaveBeenCalledTimes(1);
+});
