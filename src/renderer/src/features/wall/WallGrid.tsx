@@ -5,12 +5,13 @@
  * vertically, snapping a row at a time. The grid is centred in the space it
  * does not fill.
  */
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { computeGrid, type Grid, type LayoutId, spanSize, TILE_GAP } from "./layout";
 
 type Props = {
+  onSwap: (from: string, to: string) => void;
   layout: LayoutId;
   count: number;
   /** Renders tile `i` at its size; `style` places it (the featured tile's span). */
@@ -33,7 +34,53 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { width: 
   return [ref, size];
 }
 
-export function WallGrid({ layout, count, renderTile }: Props) {
+// Native drag on a video can start a media drag or be swallowed by the
+// window manager. Capture the pointer on the tile and hit-test on release.
+export function WallGrid({ layout, count, renderTile, onSwap }: Props) {
+  const drag = useRef<{ source: HTMLElement; x: number; y: number; pointer: number; target?: HTMLElement } | null>(null);
+  const cancel = () => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    delete d.source.dataset.dragging;
+    if (d.target) delete d.target.dataset.dropping;
+    if (d.source.hasPointerCapture(d.pointer)) d.source.releasePointerCapture(d.pointer);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") cancel(); };
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", cancel);
+    return () => {
+      cancel();
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("blur", cancel);
+    };
+  }, []);
+  const start = (e: PointerEvent) => {
+    const el = e.target as Element;
+    const source = el.closest<HTMLElement>("[data-camera]");
+    if (!source || !e.isPrimary || e.button !== 0 || el.closest("button, a, input")) return;
+    source.setPointerCapture(e.pointerId);
+    drag.current = { source, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  };
+  const move = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    if (!d.source.dataset.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    d.source.dataset.dragging = "true";
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-camera]");
+    if (d.target) delete d.target.dataset.dropping;
+    d.target = target && target !== d.source && e.currentTarget.contains(target) ? target : undefined;
+    if (d.target) d.target.dataset.dropping = "true";
+  };
+  const finish = (e: PointerEvent) => {
+    if (drag.current?.pointer !== e.pointerId) return;
+    move(e);
+    const from = drag.current.source.dataset.camera;
+    const to = drag.current.target?.dataset.camera;
+    cancel();
+    if (from && to) onSwap(from, to);
+  };
   const [ref, size] = useSize<HTMLDivElement>();
   const grid: Grid = computeGrid({ layout, count, width: size.width, height: size.height });
   const ready = size.width > 0 && size.height > 0;
@@ -43,6 +90,12 @@ export function WallGrid({ layout, count, renderTile }: Props) {
     <div
       ref={ref}
       data-wall-grid
+      onPointerDown={start}
+      onPointerMove={move}
+      onPointerUp={finish}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
+      onDragStart={e => e.preventDefault()}
       className={cn("min-h-0 flex-1", grid.scroll ? "snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]" : "grid place-items-center overflow-hidden")}
     >
       {ready && (

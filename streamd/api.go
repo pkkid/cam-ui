@@ -6,33 +6,36 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
-
-	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/AlexxIT/go2rtc/pkg/webrtc"
+	"time"
 )
 
 // camera is one configured camera and, once it plays, its video. recv is
-// the camera's one go2rtc receiver: it outlives restarts and quality
+// the camera's compressed video feed: it outlives restarts and quality
 // switches, so viewers stay attached to it while the player behind it
 // changes.
 type camera struct {
-	cfg     CameraConfig
-	clip    string        // demo clip name; "" unless a demo source
-	wyze    *wyzeSource   // nil unless a Wyze source
-	kvs     *kvsCam       // nil unless a kvs source (kvs.go)
-	canPTZ  bool          // the source says "ptz=true" (ptz.go)
-	session sessionHolder // the Wyze session pan, tilt and settings go over (wyze.go)
+	lanReady      *latch
+	offersPending int
+	idle          *time.Timer
+	cfg           CameraConfig
+	clip          string      // demo clip name; "" unless a demo source
+	wyze          *wyzeSource // nil unless a Wyze source
+	kvs           *kvsCam     // nil unless a kvs source (kvs.go)
+	canPTZ        bool        // the source says "ptz=true" (ptz.go)
+	audio         listeners
+	resize        func(byte) error // live LAN quality control, guarded by s.mu
+	size          atomic.Uint64    // latest in-band video width and height
+	session       sessionHolder    // the Wyze session pan, tilt and settings go over (wyze.go)
 	// offers is the settings the source lists ("settings=night_vision,flip",
 	// settings.go); demoSettings keeps a demo camera's values, as its
 	// virtual pan position, across restarts and quality switches.
 	offers       map[string]bool
 	demoSettings map[string]any
 	status       CameraStatus
-	viewers      map[*webrtc.Conn]struct{}
+	viewers      map[*localViewer]struct{}
 
-	recv *core.Receiver
-	// feed serializes frames into recv with viewers attaching to and
-	// detaching from it: go2rtc's nodes do not lock their child list.
+	recv *videoFeed
+	// feed serializes frame publication and subscriber changes.
 	feed sync.Mutex
 
 	stop chan struct{} // closes the running player
@@ -46,7 +49,7 @@ type camera struct {
 	lastVideo    atomic.Int64 // unix nanoseconds of the player's last video frame (or of going live, before the first)
 }
 
-// Server holds the camera list and answers the HTTP API.
+// Server holds the camera list and handles private control requests.
 type Server struct {
 	auth    Auth
 	log     *Logger
@@ -84,21 +87,16 @@ func (s *Server) SetCameras(list []CameraConfig) {
 			c.Quality = "hd"
 		}
 		order = append(order, c.ID)
-		if old := s.cameras[c.ID]; old != nil && old.cfg.Source == c.Source && old.cfg.Path == c.Path {
+		if old := s.cameras[c.ID]; old != nil && old.cfg.Source == c.Source && old.cfg.Path == c.Path && old.cfg.OnDemand == c.OnDemand {
 			next[c.ID] = old
-			if old.cfg.Quality != c.Quality {
-				old.cfg.Quality = c.Quality
-				if old.clip != "" || old.wyze != nil { // a refused source stays refused
-					s.restart(old)
-				}
-			}
+			s.changeQuality(old, c.Quality)
 			continue
 		}
 		if old := s.cameras[c.ID]; old != nil && s.swapKVS(old, c) { // viewers stay attached
 			next[c.ID] = old
 			continue
 		}
-		cam := &camera{cfg: c, status: CameraStatus{ID: c.ID, State: "connecting"}, viewers: map[*webrtc.Conn]struct{}{}}
+		cam := &camera{cfg: c, status: CameraStatus{ID: c.ID, State: "connecting"}, viewers: map[*localViewer]struct{}{}}
 		if c.Path != "" {
 			cam.status.Path = ptr(c.Path)
 		}
@@ -159,8 +157,13 @@ func (s *Server) accept(cam *camera) error {
 // camera's quality. Viewers stay attached. Caller holds s.mu.
 func (s *Server) restart(cam *camera) {
 	cam.halt()
+	cam.status.Talk = false
 	cam.status.State, cam.status.Since = "connecting", nil
 	if cam.wyze != nil {
+		if cam.onDemand() && len(cam.viewers) == 0 {
+			cam.status.setClosed()
+			return
+		}
 		s.startWyze(cam)
 		return
 	}
@@ -175,8 +178,7 @@ func (s *Server) restart(cam *camera) {
 		return
 	}
 	if cam.recv == nil {
-		media := &core.Media{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{c.codec}}
-		cam.recv = core.NewReceiver(media, c.codec)
+		cam.recv = newVideoFeed(c.codec)
 	}
 	cam.status.setLive("h264", c.width, c.height, demoFPS)
 	cam.bytesPerSec.Store(-1)
@@ -187,20 +189,30 @@ func (s *Server) restart(cam *camera) {
 
 // halt stops the player and waits for it, so two never feed the receiver.
 func (cam *camera) halt() {
+	cam.disarmIdle()
+	if cam.lanReady != nil {
+		cam.lanReady.fire()
+		cam.lanReady = nil
+	}
 	cam.gen++
+	cam.resize = nil
+	if cam.kvs != nil && cam.recv != nil {
+		cam.recv.OnKeyframe(nil)
+	}
 	if cam.stop == nil {
 		return
 	}
 	close(cam.stop)
 	<-cam.done
 	cam.stop, cam.done = nil, nil
+	cam.size.Store(0)
 }
 
 // retire stops a camera that left the list and returns a func that closes
 // its viewers, for the caller to run outside the lock. Caller holds s.mu.
 func (s *Server) retire(cam *camera) func() {
 	cam.halt()
-	conns := make([]*webrtc.Conn, 0, len(cam.viewers))
+	conns := make([]*localViewer, 0, len(cam.viewers))
 	for conn := range cam.viewers {
 		conns = append(conns, conn)
 	}
@@ -260,6 +272,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"cameras": s.Status()})
 	})
 	mux.HandleFunc("POST /cameras/{id}/webrtc", s.handleWebRTC)
+	mux.HandleFunc("POST /cameras/{id}/talk/{viewer}/{action}", s.handleTalk)
 	mux.HandleFunc("POST /cameras/{id}/restart", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -284,10 +297,7 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, http.StatusBadRequest, "bad_request", `quality must be "hd" or "sd"`)
 			return
 		}
-		if cam.cfg.Quality != body.Quality {
-			cam.cfg.Quality = body.Quality
-			s.restart(cam)
-		}
+		s.changeQuality(cam, body.Quality)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /cameras/{id}/ptz", s.handlePTZ)

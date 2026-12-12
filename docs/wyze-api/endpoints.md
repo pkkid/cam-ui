@@ -99,11 +99,11 @@ power), restart only for wyze-sdk's camera models, hardware controls
 | Motion detection | `P1047` and `P1001` | 1 on, 0 off | `set_property` both, `P1047` first; read `P1047` | wyzeapy (wyze-sdk names `P1047`); captured |
 | Siren | `P1049` | 1 on, 2 off | read only; set with `run_action` `siren_on` / `siren_off` | wyzeapy; captured on both models (value 2) |
 | Floodlight (accessory) | `P1056` | 1 on, 2 off | `set_property`, `HL_CFL2` only | wyzeapy; captured on both models (value 2). Unverified on an `HL_CFL2`: a public note says it does not switch that lamp (see Camera session settings) |
-| Spotlight | `P1063` | 2 on, 1 off | `set_property`, `HL_CAM4` only | **Captured 2026-12-06** on `HL_CAM4`: the maintainer toggled spotlight only, and only `P1063` moved (#138) |
+| Spotlight | `P1063` | 2 on, 1 off in the capture | Unsupported | The 2026-12-06 capture on `HL_CAM4` (#138) showed this property changing with the mobile control. The property can also update while the physical lamp remains off. Cam UI no longer sends the inferred write. |
 | Outdoor cam motion | `P1029` | 1 on, 0 off | not used (`set_property_list`) | wyzeapy |
 
 Not mapped, so no camera gets them from the cloud: night vision, status
-light and flip on every model, and spotlight on every model but `HL_CAM4`.
+light, flip and spotlight on every model.
 On `HL_CAM4` night vision, status light, flip (rotate 180) and the Wyze
 logo are **not in `property_list`** (capture of 2026-12-06: the maintainer
 changed all four between two runs and no id moved but the spotlight's

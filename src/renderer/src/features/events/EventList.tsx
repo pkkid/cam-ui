@@ -10,7 +10,7 @@
  * each row `role="option"` with `data-testid="event-row"` and
  * `data-event-id`, named "<camera>, <type>, <time>".
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EVENT_TYPE_COLOR, EVENT_TYPE_LABEL } from "~/lib/chartColors";
 import { isUnseen } from "~/lib/events";
@@ -69,6 +69,17 @@ export function TypeDot({ type, className }: { type: EventView["type"]; classNam
   return <span aria-hidden className={cn("size-2 shrink-0 rounded-full", className)} style={{ backgroundColor: EVENT_TYPE_COLOR[type] }} />;
 }
 
+export function EventImage({ id, large = false }: { id: string; large?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return (
+    <div className="grid size-full place-items-center bg-muted text-2xs text-muted-foreground">
+      {large ? <button className="cursor-pointer underline" onClick={() => setFailed(false)}>Retry image</button> : "No preview"}
+    </div>
+  );
+  return <img src={mediaRef(id, "thumbnail")} alt={large ? "Event thumbnail" : ""} loading={large ? "eager" : "lazy"} draggable={false}
+    onError={() => setFailed(true)} className={cn("size-full", large ? "object-contain" : "object-cover")} />;
+}
+
 export function EventList({
   events,
   selected,
@@ -113,7 +124,7 @@ export function EventList({
                 className={cn("flex cursor-pointer items-center gap-3.5 px-3.5 py-2 outline-none", i > 0 && "border-border/50 border-t", on ? "bg-accent" : "hover:bg-accent/50")}
               >
                 <div className="h-[63px] w-28 shrink-0 overflow-hidden rounded-md bg-muted shadow-[0_0_0_1px_var(--color-border)]">
-                  <img src={mediaRef(e.id, "thumbnail")} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+                  <EventImage id={e.id} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium text-sm">{e.name}</div>

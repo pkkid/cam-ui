@@ -76,7 +76,7 @@ export const KINDS: ReadonlyArray<Kind> = ["command", "camera", "page"];
 export const GROUP_ORDER: ReadonlyArray<Kind> = ["camera", "command", "page"];
 
 /** Commands that need a person and a window (sign-in steps) or a player (`stream.connect`) or the media handler (`event.media`), so the palette does not offer them. */
-const HIDDEN = new Set<string>(["auth.login.start", "auth.login.verify", "event.media", "stream.connect"]);
+const HIDDEN = new Set<string>(["auth.login.start", "auth.login.verify", "event.media", "stream.connect", "stream.talk.start", "stream.talk.stop"]);
 
 /** The two access levels and the switches the palette follows (docs/architecture/security.md#access-levels). */
 export type Access = { cli: AccessLevel; mcp: AccessLevel; secrets: boolean; images: boolean };

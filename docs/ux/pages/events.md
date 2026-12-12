@@ -26,6 +26,10 @@ days, Last 14 days). Set filters show as removable chips.
   exact time in the tooltip) and, on the right, the selected event: the clip player (plays on
   select, muted), camera, type, time, length, then **Save clip** and **Open
   camera**. Later: **Delete…** with the "Destructive" label.
+- The first page holds up to 60 events. **Load older events** appends
+  earlier pages within the range. Counts and filters use loaded events.
+  A failed list has a Retry button. Missing previews have a placeholder.
+  A clip that cannot play falls back to its image with a retry action.
 - Rows group under day headers ("Today", "Yesterday", "Tue Dec 1").
 - `Up` and `Down` move the selection; the player follows.
 - `#/events?camera=<id>` opens with the Camera filter on that camera, and

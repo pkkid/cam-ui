@@ -77,9 +77,11 @@ checked against the live API by us yet.
 - Writes go one at a time and are never retried; a refusal is
   `brand_error`. Settings (`Camera.settings`) come from each camera's
   `get_device_Info` `property_list` (motion detection, notifications,
-  floodlight), one query per camera inside the limiter, cached for 10
-  minutes and dropped after any write, so the next list reads what Wyze
-  applied. Lists that run together (sign-in starts several) share one
+  floodlight and spotlight), one query per camera inside the limiter.
+  Cache for ten minutes, or one minute on cameras with a spotlight.
+  Writes drop the cached state. Spotlight also reads the property back,
+  allowing one more read after 800 ms if it has not changed yet. A missing
+  or mismatched confirmation returns an error without repeating the write. Lists that run together (sign-in starts several) share one
   query per camera, so sign-in stays well inside the budget. `on` stays
   the list's `power_switch`. A refused or limited read leaves settings
   unknown; the list still answers.
@@ -123,8 +125,12 @@ checked against the live API by us yet.
   `file_list` entry of type 2 or 3; the length from `event_resources`.
 - Cam UI's event id is `<camera id>~<event_ts>~<Wyze event id>`: no MAC,
   and enough to ask for that one event again.
-- `event()` looks one event up by id: one `get_event_list` for only the
-  camera the id names, from a second before its time to a second after.
+- The window requests 60 events initially. Older pages use `before`
+  to set the inclusive end time to one millisecond before the last row.
+- `event()` looks up an id within one second of its time. Lookups arriving
+  within 20 ms share a request spanning their times and up to ten cameras.
+  Match the id, timestamp and camera. If a page was truncated, request a
+  missing event separately.
   `event.get` and `event.clip.save` use it, never a search of every
   camera's list. Lookups for the same id that overlap (a thumbnail and
   its clip asked together) share one request; the answer, URLs included,
@@ -165,7 +171,7 @@ checked against the live API by us yet.
   result.
 - Every captured model plays on the LAN today, so all keep `tutk`
   preferred and reach WebRTC only by a pin or the engine's fallback after
-  five failed TUTK tries. A model prefers `webrtc` only with the capture
+  two failed TUTK tries. A model prefers `webrtc` only with the capture
   or a named public report showing it KVS only. Gwell models stay
   unsupported.
 

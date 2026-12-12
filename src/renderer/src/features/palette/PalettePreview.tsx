@@ -2,7 +2,7 @@
  * The palette preview (docs/ux/pages/command-palette.md, Preview panel),
  * ported from Mesh UI: what the selected result is, its params form, and the
  * same call as a CLI line and an MCP tool call, so every surface reads the
- * same. A camera shows its picture, state and quick actions. After a command
+ * same. A camera shows its state and quick actions. After a command
  * runs, its result JSON shows under the MCP call. Confirms open in a dialog
  * over the palette (CommandPalette).
  */
@@ -12,9 +12,6 @@ import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { CameraStatus } from "~/components/ui/status";
 import type { ExecuteResult } from "../../../../core/errors";
-import { sceneDataUrl } from "../../../../core/demo/scenes";
-import type { CameraView } from "../../../../core/model";
-import { sceneFor } from "~/features/wall/PlaceholderVideo";
 import { cn } from "~/lib/utils";
 import { EffectTag, Keys } from "./PaletteResults";
 import { type EntityOptions, ParamsForm } from "./ParamsForm";
@@ -229,33 +226,10 @@ function CommandPreview({ item, fields, values, chosen, onValuesChange, errors, 
   );
 }
 
-const scenes = new Map<string, string>();
-/**
- * The camera's picture until snapshots arrive: the wall's placeholder scene (wall/PlaceholderVideo), still.
- * Built once per camera and kept in memory, never per keystroke.
- */
-function scenePicture(camera: CameraView): string {
-  const key = `${camera.id}|${camera.settings.nightVision === "on" ? "n" : "d"}`;
-  let url = scenes.get(key);
-  if (!url) {
-    url = sceneDataUrl(sceneFor(camera.id), { night: camera.settings.nightVision === "on", label: camera.displayName });
-    scenes.set(key, url);
-  }
-  return url;
-}
-
 function CameraPreview({ item, run, details, onGo, onCopy, copyKeys }: Props & { item: CameraItem }) {
   const c = item.camera;
-  const showPicture = c.state !== "offline" && c.state !== "off";
   return (
     <>
-      <div className="relative aspect-video w-full overflow-hidden rounded-(--card-radius) bg-muted">
-        {showPicture ? (
-          <img src={scenePicture(c)} alt={`${item.label} placeholder picture`} className="size-full object-cover" draggable={false} />
-        ) : (
-          <div className="grid size-full place-items-center text-muted-foreground text-xs">{c.state === "off" ? "Camera off" : "Offline"}</div>
-        )}
-      </div>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span className="truncate font-semibold text-base">{item.label}</span>

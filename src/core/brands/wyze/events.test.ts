@@ -187,6 +187,19 @@ describe("Wyze events()", () => {
 });
 
 describe("Wyze eventMedia()", () => {
+  it("loads older rows without rereading the head and batches simultaneous thumbnails", async () => {
+    const { backend, fake, id } = await signedIn();
+    const cameras = [id(KITCHEN), id(HALLWAY)];
+    const first = await events(backend, { cameras, limit: 2 });
+    const older = await events(backend, { cameras, before: first[1]!.at, limit: 2 });
+    expect(older.length).toBeGreaterThan(0);
+    expect(older.every(e => e.at < first[1]!.at)).toBe(true);
+    const before = fake.count(PATHS.eventList);
+    const thumbs = await Promise.all([...first, ...older].map(e => media(backend, e.id, "thumbnail")));
+    expect(thumbs.every(t => t.mimeType === "image/jpeg")).toBe(true);
+    expect(fake.count(PATHS.eventList)).toBe(before + 1);
+  });
+
   it("fetches a thumbnail and a clip, reading the event again each time", async () => {
     const { backend, fake, id } = await signedIn();
     const [pet] = await events(backend, { cameras: [id(HALLWAY)], types: ["pet"] });

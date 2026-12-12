@@ -15,6 +15,10 @@ on the left, a 340px panel on the right (under the video below 1100px).
   or the camera's state.
 - Prev and Next buttons (`[` and `]`).
 
+When opening a camera from the wall, the view uses its existing
+`camera.list` entry and polls local stream status immediately. A route
+that needs name resolution still uses `camera.get`.
+
 ## Video
 
 - The stream at the largest 16:9 size the column allows, the card radius,
@@ -23,8 +27,11 @@ on the left, a 340px panel on the right (under the video below 1100px).
   while Connecting, as on the wall ([wall.md](wall.md), Video).
 - **Control bar** under the video, one 32px row: state dot and "Live"
   (no latency figure: the stream server does not report one); then Mute
-  and a volume slider; **Talk**
-  (hold, or hold `Space`; later); Quality dropdown (HD, SD); Snapshot;
+  and a volume slider. Unmute or `M` listens without microphone access.
+  A six-second wait without audio shows a warning. **Talk**
+  (hold the button or focus it and hold `Space` on a compatible live LAN
+  stream. Release, leaving the view, losing focus or 30 seconds stops
+  the microphone. Demo simulates the speaker); Quality dropdown (HD, SD); Snapshot;
   Full screen. Outline and ghost buttons only. An offline camera that
   offers the Wyze cloud path and is neither on it nor pinned to it gets
   **Try Wyze cloud** beside the state: it pins the camera to that path
@@ -59,7 +66,7 @@ Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
    button), Wi-Fi signal (bars plus dBm), Stream path ("LAN", "LAN,
    relay", "Wyze cloud, direct"), Why (the path's reason, kept while the
    camera is not playing: "The usual path for Cam v3", "Chosen in Settings,
-   Cameras", "Switched to Wyze cloud after 5 failed LAN tries; LAN again
+   Cameras", "Switched to Wyze cloud after 2 failed LAN tries. LAN again
    after a restart"), Resolution, Bitrate. No MAC: the camera model has
    none.
 4. **Actions**, at the bottom, apart from the rest (Mesh UI's "disruptive

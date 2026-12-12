@@ -32,6 +32,20 @@ describe("app.info", () => {
   });
 });
 
+describe("app.cameras.order", () => {
+  it("swaps positions in one update and rejects the whole batch on an invalid camera or duplicate", async () => {
+    const engine = demoEngine();
+    const list = () => runOk<CameraView[]>("camera.list", {}, engine);
+    const positions = (await list()).reverse().map(({ id }, order) => ({ camera: id, order }));
+    const expected = positions.map(p => p.camera);
+    await runOk("app.cameras.order", { positions }, engine);
+    for (const bad of [[], [positions[0], positions[0]], [{ camera: expected[0], order: 4 }, { camera: "absent", order: 2 }]]) {
+      expect((await runErr("app.cameras.order", { positions: bad }, engine)).code).toBe("bad_params");
+    }
+    expect((await list()).map(c => c.id)).toEqual(expected);
+  });
+});
+
 describe("app.cameras.set", () => {
   it("hides, groups, orders and names a camera locally", async () => {
     const engine = demoEngine({ settings: { groups: ["Inside"] } });

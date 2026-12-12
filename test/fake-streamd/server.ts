@@ -1,10 +1,10 @@
 /**
  * A small Node stand-in for `cam-ui-streamd` that speaks the same contract
  * (docs/architecture/stream-server.md) for tests: the ready line, `hello`,
- * `cameras` and `quit` on stdin, the bearer-token HTTP API, exit when stdin
+ * `cameras` and `quit` on stdin, the authenticated pipe requests, exit when stdin
  * closes or the parent pid disappears. Run with node (type stripping):
  *
- *   node test/fake-streamd/server.ts [--mode <mode>] --listen 127.0.0.1:0 --parent-pid <pid>
+ *   node test/fake-streamd/server.ts [--mode <mode>] --parent-pid <pid>
  *
  * Modes, for tests only: `normal`; `crash` (exits 1 right after hello);
  * `no-ready` (never prints the ready line); `garbage` (prints a bad ready
@@ -24,7 +24,6 @@
  * Imported by tests (not run), it only exports the helpers at the bottom.
  */
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -41,7 +40,6 @@ function main(): void {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const mode = arg("--mode") ?? "normal";
-  const listen = arg("--listen") ?? "127.0.0.1:0";
   const parentPid = Number(arg("--parent-pid") ?? "0");
 
   let token: string | null = null;
@@ -66,6 +64,8 @@ function main(): void {
   const log = (event: string, extra: Record<string, unknown> = {}) =>
     process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: "info", event, ...extra })}\n`);
 
+  type Call = { id: number; method: string; path: string; body?: string; token: string };
+
   // slow-hello applies stdin late, as a busy server might, to prove the engine waits for the token.
   const apply = (fn: () => void) => (mode === "slow-hello" ? setTimeout(fn, 300) : fn());
   createInterface({ input: process.stdin }).on("line", (line) => apply(() => {
@@ -74,6 +74,10 @@ function main(): void {
       msg = JSON.parse(line);
     } catch {
       log("stdin", { code: "bad_message" });
+      return;
+    }
+    if (msg.type === "request") {
+      handle(msg as unknown as Call);
       return;
     }
     if (msg.type === "hello" && typeof msg.token === "string") {
@@ -103,32 +107,28 @@ function main(): void {
     }, 200).unref();
   }
 
-  const send = (res: ServerResponse, status: number, body?: unknown, type = "application/json") => {
-    if (body === undefined) {
-      res.writeHead(status).end();
-      return;
-    }
-    res.writeHead(status, { "Content-Type": type }).end(typeof body === "string" ? body : JSON.stringify(body));
+  const send = (id: number, status: number, body?: unknown, contentType = "application/json") => {
+    const reply = { id, status, body: typeof body === "string" ? body : JSON.stringify(body), contentType };
+    process.stdout.write(JSON.stringify(reply) + "\n");
   };
-
-  const readBody = (req: IncomingMessage): Promise<string> =>
-    new Promise((resolve) => {
-      let data = "";
-      req.on("data", (c: Buffer) => (data += c.toString()));
-      req.on("end", () => resolve(data));
-    });
 
   const secretInEnv = (): boolean => {
     const secrets = [...(token ? [token] : []), ...cameras.map((c) => c.source)];
     return Object.values(process.env).some((v) => v !== undefined && secrets.some((s) => v.includes(s)));
   };
 
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const authorized = token !== null && req.headers.authorization === `Bearer ${token}`;
+  function handle(req: Call) {
+    const res = req.id;
+    const url = new URL(req.path, "http://127.0.0.1");
+    const authorized = token !== null && req.token === token;
     requests.push({ method: req.method ?? "", path: url.pathname, authorized });
     if (!authorized) return send(res, 401, { error: { code: "unauthorized", message: "unauthorized" } });
 
+    if (url.pathname === "/__fake/late") {
+      setTimeout(() => send(res, 200, "late"), 120);
+      return;
+    }
+    if (url.pathname === "/__fake/hang") return;
     if (req.method === "GET" && url.pathname === "/__fake/seen") {
       return send(res, 200, { argv, secretInEnv: secretInEnv(), hello: token !== null, cameras: cameras.map((c) => c.id), requests, settings });
     }
@@ -162,7 +162,7 @@ function main(): void {
     if (req.method === "POST" && m) {
       const id = decodeURIComponent(m[1] as string);
       const action = m[2];
-      const body = await readBody(req);
+      const body = req.body ?? "";
       if (!cameras.some((c) => c.id === id)) return send(res, 404, { error: { code: "not_found", message: "unknown camera" } });
       if (action === "webrtc") {
         if (!body.startsWith("v=0")) return send(res, 400, { error: { code: "bad_params", message: "bad offer" } });
@@ -191,16 +191,11 @@ function main(): void {
       }
     }
     send(res, 404, { error: { code: "not_found", message: "not found" } });
-  });
+  }
 
-  const [host, port] = listen.split(":");
-  server.listen(Number(port ?? 0), host ?? "127.0.0.1", () => {
-    const address = server.address();
-    const bound = typeof address === "object" && address ? address.port : 0;
-    if (mode === "no-ready") return;
-    if (mode === "garbage") return void process.stdout.write("starting up\n");
-    process.stdout.write(`${JSON.stringify({ ready: true, port: bound })}\n`);
-  });
+  if (mode === "no-ready") return;
+  if (mode === "garbage") return void process.stdout.write("starting up\n");
+  process.stdout.write(JSON.stringify({ ready: true, protocol: 2 }) + "\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -226,11 +221,11 @@ export type Seen = { argv: string[]; secretInEnv: boolean; hello: boolean; camer
 
 /** What the fake has seen: argv, stdin and every request. */
 export async function seen(ep: Endpoint): Promise<Seen> {
-  const res = await fetch(`http://127.0.0.1:${ep.port}/__fake/seen`, { headers: { Authorization: `Bearer ${ep.token}` } });
+  const res = await ep.request({ method: "GET", path: "/__fake/seen" });
   return (await res.json()) as Seen;
 }
 
 /** Makes the fake exit 1. */
 export async function crash(ep: Endpoint): Promise<void> {
-  await fetch(`http://127.0.0.1:${ep.port}/__fake/crash`, { method: "POST", headers: { Authorization: `Bearer ${ep.token}` } });
+  await ep.request({ method: "POST", path: "/__fake/crash" });
 }

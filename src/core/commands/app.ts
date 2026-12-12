@@ -107,8 +107,33 @@ export const commands: AnyCommand[] = [
       if (clean) cameras[camera.id] = clean;
       else delete cameras[camera.id];
       const next = await ctx.settings.update({ cameras });
-      const stream = await ctx.streams.status(camera.id).catch(() => []);
+      const stream = await ctx.streams.status(camera.id, [camera]).catch(() => []);
       return cameraView(camera, next, stream.find((s) => s.camera === camera.id));
+    },
+  }),
+
+  defineCommand({
+    id: "app.cameras.order",
+    label: "Reorder cameras",
+    description: "Updates wall positions together in one local settings change. Other camera preferences stay unchanged.",
+    icon: "layout-grid",
+    params: z.object({ positions: z.array(z.object({ camera: cameraParam, order: z.number().int().min(0).max(9999) })).min(1).max(10000) }),
+    effect: "write",
+    scope: "app",
+    invalidates: ["cameras", "settings"],
+    run: async (ctx, { positions }) => {
+      const changes = new Map<string, number>();
+      const used = new Set<number>();
+      for (const { camera, order } of positions) {
+        const { id } = await ctx.resolve(camera);
+        if (changes.has(id) || used.has(order)) throw new CommandError("bad_params", "Give each camera and position only once.");
+        changes.set(id, order);
+        used.add(order);
+      }
+      const cameras = { ...(await ctx.settings.get()).cameras };
+      for (const [id, order] of changes) cameras[id] = { ...cameras[id], order };
+      await ctx.settings.update({ cameras });
+      return { updated: changes.size };
     },
   }),
 

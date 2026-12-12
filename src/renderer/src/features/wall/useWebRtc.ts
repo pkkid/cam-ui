@@ -15,17 +15,17 @@
  *   streams running in the background). A stopped tile keeps its last frame.
  * - `withConnection`: a live camera whose connection is still coming up, or
  *   has dropped, shows Connecting or Reconnecting over its dimmed last frame.
- * - `retryDelay`: a failed connection tries again after 1s, 2s, 4s ... 15s.
- * - `dialsOnViewer`: a camera on the WebRTC path that reports `connecting`
+ * - `retryDelay`: retry after 1s and 2s, then offer Retry.
+ * - `dialsOnViewer`: an on-demand camera that reports `connecting`
  *   opens its camera leg only when a viewer's offer arrives (the `kvs:`
  *   source's lazy connect), so its player starts while it is connecting.
  *   TUTK cameras keep their connection open and still wait for `live`.
  * - `afterFailure`: while such a camera is still dialing, a refused offer
  *   (streamd answers 503 after holding it 10s) is a wait, not a failure: it
- *   stays Connecting and offers again after 1s, joining the same dial, and
- *   never counts towards Unavailable.
+ *   stays Connecting and offers again after 1s, joining the same dial, for
+ *   up to 25s, then counts towards Unavailable.
  */
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { execute } from "~/app/useCommand";
 import type { CameraId, Quality, StreamStatus } from "../../../../core/model";
@@ -37,8 +37,10 @@ export const SMALL_TILE_PX = 480;
 export const HIDDEN_STOP_MS = 30_000;
 /** A disconnected connection gets this long to come back before it is replaced. */
 export const DISCONNECT_GRACE_MS = 3_000;
-/** Failed first attempts before a tile counts its stream as unavailable (the placeholder shows). */
+/** Consecutive failed player connections before showing Retry. */
 export const UNAVAILABLE_AFTER = 3;
+/** A connected peer can still be missing its first frame, or freeze later. */
+export const FRAME_TIMEOUT_MS = 12_000;
 /** Longest wait for our own ICE candidates before sending the offer anyway. */
 const GATHER_MS = 1_000;
 
@@ -79,14 +81,13 @@ export const LAZY_PATH = "webrtc";
 export const DIAL_RETRY_MS = 1_000;
 
 /**
- * Whether the camera waits for a viewer's offer to dial: it is connecting on
- * the WebRTC path. Its player starts while it connects, so the offer can
- * open the camera leg. A path fact, never a brand check.
+ * Start an on-demand source by offering while it is connecting. The WebRTC
+ * path also dials on its first offer for sources without a demand flag.
  */
-export const dialsOnViewer = (stream: Pick<StreamStatus, "state" | "path"> | undefined): boolean => stream?.state === "connecting" && stream.path === LAZY_PATH;
+export const dialsOnViewer = (stream: Pick<StreamStatus, "state" | "path" | "onDemand"> | undefined): boolean => stream?.state === "connecting" && (stream.onDemand === true || stream.path === LAZY_PATH);
 
 /** Whether a player should run for the camera: its picture is live, or it dials on its first viewer. */
-export const playerWanted = (picture: TileLook["picture"], stream: Pick<StreamStatus, "state" | "path"> | undefined): boolean => picture === "live" || dialsOnViewer(stream);
+export const playerWanted = (picture: TileLook["picture"], stream: Pick<StreamStatus, "state" | "path" | "onDemand"> | undefined): boolean => picture === "live" || dialsOnViewer(stream);
 
 /**
  * What a failed connection attempt leads to: the state to show, the wait
@@ -95,25 +96,29 @@ export const playerWanted = (picture: TileLook["picture"], stream: Pick<StreamSt
  */
 export function afterFailure({ wasLive, attempt, dialing }: { wasLive: boolean; attempt: number; dialing: boolean }): { state: RtcState; delay: number; attempt: number } {
   if (dialing) return { state: wasLive ? "reconnecting" : "connecting", delay: DIAL_RETRY_MS, attempt };
-  const state: RtcState = wasLive ? "reconnecting" : attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : "connecting";
+  const state: RtcState = attempt + 1 >= UNAVAILABLE_AFTER ? "unavailable" : wasLive ? "reconnecting" : "connecting";
   return { state, delay: retryDelay(attempt), attempt: attempt + 1 };
 }
 
 /**
  * - `idle`: no connection (stopped, or not wanted); the last frame stays.
  * - `connecting`: the first connection is coming up.
- * - `live`: connected.
+ * - `waiting`: connected, awaiting a decoded frame.
+ * - `live`: connected and receiving video frames.
  * - `reconnecting`: it was live and dropped; trying again.
- * - `unavailable`: there is no stream to play (the first 3 attempts failed:
- *   no stream server, or it refused); retried in the background, the
- *   placeholder shows meanwhile.
+ * - `unavailable`: repeated failures. Pause until Retry or a new camera session.
  */
-export type RtcState = "idle" | "connecting" | "live" | "reconnecting" | "unavailable";
+export type RtcState = "idle" | "connecting" | "waiting" | "live" | "reconnecting" | "unavailable";
 
 /** The tile's look with the connection's own state over a live camera. */
 export function withConnection(look: TileLook, rtc: RtcState, name: string): TileLook {
-  if (look.state !== "live") return look;
-  if (rtc === "connecting") return { ...look, look: "connecting", motion: false, picture: "dim", overlay: "Connecting…", label: `${name}, connecting` };
+  if (look.state !== "live" && !(rtc === "unavailable" && look.state === "connecting")) return look;
+  if (rtc === "connecting" || rtc === "waiting") return { ...look, look: "connecting", motion: false, picture: "dim", overlay: "Connecting…", label: `${name}, connecting` };
+  if (rtc === "unavailable") return {
+    state: "offline", look: "offline", motion: false, picture: "none", overlay: null, action: "retry",
+    label: `${name}, playback failed`,
+    watermark: { icon: "offline", title: "No video", detail: null, reason: "Playback failed three times. Retry to reconnect." },
+  };
   if (rtc === "reconnecting") return { ...look, look: "reconnecting", motion: false, picture: "dim", overlay: "Reconnecting…", label: `${name}, reconnecting` };
   return look;
 }
@@ -186,7 +191,12 @@ export function useWebRtc(
   epoch = 0,
   beforeStop?: RefObject<(() => void) | null>,
   dialing = false,
-): { stream: MediaStream | null; state: RtcState } {
+  talk = false,
+): { listen: RTCDataChannel | null; channel: RTCDataChannel | null; stream: MediaStream | null; state: RtcState; frame: (stream: MediaStream) => void } {
+  const receive = useRef<((stream: MediaStream) => void) | null>(null);
+  const frame = useCallback((media: MediaStream) => receive.current?.(media), []);
+  const [listen, setListen] = useState<RTCDataChannel | null>(null);
+  const [channel, setChannel] = useState<RTCDataChannel | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [state, setState] = useState<RtcState>("idle");
   // Read at each failure, so the camera's dial finishing never restarts the connection.
@@ -203,10 +213,16 @@ export function useWebRtc(
     let pc: RTCPeerConnection | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
+    const started = performance.now();
+    let watchdog: ReturnType<typeof setInterval> | undefined;
     // Live once in this run: a drop then reads as Reconnecting.
     const wasLive = { current: false };
 
     const drop = () => {
+      clearInterval(watchdog);
+      receive.current = null;
+      setChannel(null);
+      setListen(null);
       const old = pc;
       pc = null;
       if (!old) return;
@@ -218,12 +234,13 @@ export function useWebRtc(
     const retry = () => {
       if (closed) return;
       drop();
+      setStream(null);
       clearTimeout(timer);
       // A first connection that keeps failing has no stream to play (no stream server); until then it is Connecting.
-      const next = afterFailure({ wasLive: wasLive.current, attempt, dialing: dialingRef.current });
+      const next = afterFailure({ wasLive: wasLive.current, attempt, dialing: dialingRef.current && performance.now() - started < 25_000 });
       attempt = next.attempt;
       setState(next.state);
-      timer = setTimeout(() => void connect(), next.delay);
+      if (next.state !== "unavailable") timer = setTimeout(() => void connect(), next.delay);
     };
 
     const connect = async () => {
@@ -236,8 +253,29 @@ export function useWebRtc(
       }
       pc = mine;
       const media = new MediaStream();
+      let lastFrame = 0;
+      let playing = false;
+      receive.current = (source) => {
+        if (source !== media || mine.connectionState !== "connected") return;
+        lastFrame = performance.now();
+        if (playing) return;
+        playing = true;
+        attempt = 0;
+        wasLive.current = true;
+        setState("live");
+      };
+      // Bound the offer, answer and ICE handshake even if no state event arrives.
+      timer = setTimeout(() => { if (pc === mine) retry(); }, 25_000);
       mine.addTransceiver("video", { direction: "recvonly" });
-      mine.addTransceiver("audio", { direction: "recvonly" });
+      const audio = mine.createDataChannel("listen");
+      audio.binaryType = "arraybuffer";
+      audio.onopen = () => { if (pc === mine) setListen(audio); };
+      audio.onclose = () => { if (pc === mine) setListen(null); };
+      if (talk) {
+        const dc = mine.createDataChannel("talk:" + crypto.randomUUID(), { ordered: true, maxRetransmits: 0 });
+        dc.onopen = () => { if (pc === mine) setChannel(dc); };
+        dc.onclose = () => { if (pc === mine) setChannel(null); };
+      }
       mine.ontrack = (e) => {
         if (pc !== mine) return;
         media.addTrack(e.track);
@@ -247,13 +285,18 @@ export function useWebRtc(
         if (pc !== mine) return;
         const st = mine.connectionState;
         if (st === "connected") {
+          if (!playing) setState("waiting");
           clearTimeout(timer);
-          attempt = 0;
-          wasLive.current = true;
-          setState("live");
+          lastFrame = performance.now();
+          clearInterval(watchdog);
+          watchdog = setInterval(() => {
+            if (document.hidden) lastFrame = performance.now();
+            else if (pc === mine && performance.now() - lastFrame > FRAME_TIMEOUT_MS) retry();
+          }, 1000);
         } else if (st === "failed" || st === "closed") {
           retry();
         } else if (st === "disconnected") {
+          playing = false;
           if (wasLive.current) setState("reconnecting");
           clearTimeout(timer);
           timer = setTimeout(() => pc === mine && mine.connectionState !== "connected" && retry(), DISCONNECT_GRACE_MS);
@@ -280,7 +323,7 @@ export function useWebRtc(
       drop();
       setStream(null);
     };
-  }, [camera, active, epoch, beforeStop]);
+  }, [camera, active, epoch, beforeStop, talk]);
 
-  return { stream, state: active ? state : "idle" };
+  return { listen, channel, stream, frame, state: active ? state : "idle" };
 }

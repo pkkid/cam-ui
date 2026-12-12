@@ -145,7 +145,7 @@ func sourcePTZ(source string) bool {
 
 // Wyze K-commands for pan and tilt (open question 4). Each is an HL frame:
 // "HL", version 5, the command (u16 LE) at 4, the payload length (u16 LE)
-// at 6, then the payload from byte 16, as go2rtc's pkg/wyze builds its own.
+// at 6, then the payload from byte 16, as the Wyze client builds its own.
 // The cameras send no reply that is known for these, so they are written
 // without waiting; success means the frame was sent.
 const (
@@ -222,7 +222,7 @@ func (s *Server) handlePTZ(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "not_connected", errNotConnected.Error())
 			return
 		}
-		// go2rtc's error text is not logged: keep only a fixed message.
+		// transport error text is not logged: keep only a fixed message.
 		s.log.Warn("ptz", Entry{Camera: id, Code: "stream_error", Msg: errPTZFailed.Error()})
 		writeError(w, http.StatusBadGateway, "stream_error", errPTZFailed.Error())
 		return

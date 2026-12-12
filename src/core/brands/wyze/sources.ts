@@ -8,7 +8,7 @@
  * `&ptz=true` follows for models with the `ptz` capability, and
  * `&settings=<names>` for the controls the property map routes over the
  * camera session (stream-server.md#settings; none until M6.8 maps one).
- * `dtls=true` only when the camera wants DTLS; go2rtc plays DTLS firmware
+ * `dtls=true` only when the camera wants DTLS; the LAN worker plays DTLS firmware
  * only, so streamd reports the others as unsupported. Secret: only the
  * stream server client uses these. See docs/architecture/stream-server.md.
  */
@@ -25,7 +25,7 @@ import { modelControls } from "./properties";
 /** How long details asked per camera are trusted before `sources()` asks again. */
 export const IOTC_TTL_MS = 60 * 60 * 1000;
 
-/** The go2rtc source URL for one camera, or null when a detail is missing. */
+/** The worker's source URL for one camera, or null when a detail is missing. */
 export function sourceUrl(c: WyzeConnection): string | null {
   if (!c.ip || !c.p2pId || !c.enr || !c.mac || !c.model) return null;
   const q = new URLSearchParams({ uid: c.p2pId, enr: c.enr, mac: c.mac, model: c.model });

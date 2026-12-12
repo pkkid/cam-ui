@@ -62,13 +62,30 @@ never change, and never look.
   stream status agree in every scenario, and ids, addresses and the account
   are invented.
 
+## Streaming reliability
+
+Run `pnpm test:streaming` on Linux with Go and Electron installed. It
+builds the worker and app, runs focused host, viewer and simulated camera
+tests, then injects a 6.3-second network interruption into the fake peer
+in headless Electron. It needs no account or phone. Verify the same stream,
+zero camera redials and renewed presentation of frames. The negative
+control is the broken-signaling case in `pnpm test:e2e`. See the
+[release gates](wyze-streaming.md).
+
+Run `pnpm test:streaming:cold` to measure 30 fresh connections per path.
+Each timed interval starts before creating the viewer offer and ends when
+the loopback receiver has seen the H.264 parameter set and a keyframe.
+The LAN producer uses an invented clip and KVS uses a local WebRTC peer.
+Each test creates its own worker state. No camera account is needed.
+For concurrency checks run `go test -race ./...` inside `streamd/`.
+
 ## Layers
 
 | Layer | Tests |
 | --- | --- |
 | Commands | Every command through `engine.execute` on the demo backend, with its `bad_params`, `needs_confirm`, `not_supported` and `access_denied` cases |
 | Wyze client | Against `test/fake-wyze/`: sign-in, second factor, refresh, rate limits, property writes, events, error mapping |
-| Stream server | Go tests in `streamd/`: the stdin protocol, the HTTP API and its token, loopback-only binding, demo clip looping. Protocol code is go2rtc's and tested there |
+| Stream server | Go tests in `streamd/`: private pipes, authentication, cancellation, on-demand sessions, synthetic packet loss, real loopback viewers and demo clip looping |
 | Stream server client | Against `test/fake-streamd/` (a Node stand-in for the same contract): start, ready line, stdin config, token on every call, restart after a crash, giving up after repeated crashes, error mapping, no token or source URL in errors or logs |
 | Host wiring | `src/main/streamd.test.ts`: binary resolution (dev and packaged), start on first need, demo cameras as `demo:` sources, stop on quit, the missing-binary fallback, and that the server dies with its parent; the real binary too when `pnpm streamd` has built it |
 | Main and streamd together | `pnpm test:e2e` ([below](#main-and-streamd-together)): the built app and the real binary in demo mode, headless, checking a wall tile decodes frames and the server exits with the app; and [sign-in on the fake](#sign-in-on-the-fake) the [Camera view on the fake](#camera-view-on-the-fake), [Events on the fake](#events-on-the-fake) and [paths on the fake](#paths-on-the-fake) in live mode |
@@ -86,9 +103,15 @@ It builds `out/` and `resources/bin/cam-ui-streamd` when they are stale,
 starts the app as `scripts/ui-shot.mjs` does (demo mode, a temp user data
 dir, `CAM_UI_HEADLESS=1`, no display on Linux, DevTools on a random port),
 and waits on the wall until a tile's `<video>` reports decoded frames
-(`getVideoPlaybackQuality`). Then it closes the window and checks every
+(`getVideoPlaybackQuality`). It drags two live tiles to swap them, pauses
+one picture to check recovery without Retry, toggles the demo spotlight
+on and off, then opens the camera and
+holds Talk with synthetic audio. Releasing outside the button must stop
+the audio track. The Go suite exercises the viewer channel with a stub
+speaker, including disconnect during a hold. The smoke test then closes
+the window and checks every
 `cam-ui-streamd` process under the app has exited. The page only ever
-calls `window.cam`; the stream server's port and token stay in main.
+calls `window.cam`; the worker's pipe and token stay in main.
 
 The test runs it three times: against the app as built, which must pass,
 and against two staged copies that must fail: one with no binary in
@@ -202,9 +225,9 @@ camera has events today and yesterday. Then it:
 6. presses **Open camera**, follows the first today strip thumbnail, and
    checks Events opens at that event, filtered to the camera.
 
-Every `cam-media://` request reads the event from Wyze again, within the
-client's budget, so thumbnails and the clip can wait; the run allows 75
-seconds for each. About 75 seconds a run.
+Concurrent previews share event lookups within the client's budget. The
+run allows 75 seconds for each media check. The broken-player run also
+checks for a decoded preview and **Retry clip** after playback fails.
 
 It must fail twice more: with `--break-player` (the fake's clip is a bare
 `ftyp` box) and `--break-save` (the clip folder is a file) together, each
@@ -241,24 +264,25 @@ the run:
 
 1. waits for Kitchen's first TUTK dial to fail and the engine's stale-IP
    check to run on it;
-2. pins Kitchen to TUTK (`stream.path.set`) and presses Retry
-   (`stream.restart`, as the tile's button) five times, each time waiting
-   for the new failure and the engine's stale-IP check on it: it must
-   stay on TUTK with `reason: "override"`;
-3. clears the pin (`auto`) and presses Retry again: after each of the
-   first four failures it must stay on TUTK (`reason: "model"`) for 2.5
-   seconds after the engine finished with it, and after the fifth move to
-   WebRTC with `reason: "fallback"`;
+2. pins Kitchen to TUTK (`stream.path.set`) and waits for five automatic
+   retries. It must stay on TUTK with `reason: "override"`.
+3. clears the pin (`auto`) and waits without pressing Retry. After
+   the first failure it must stay on TUTK (`reason: "model"`). The
+   second moves it to WebRTC with `reason: "fallback"`.
 4. checks Kitchen's wall tile decodes frames from the fake KVS peer and
-   `stream.status` says `live`, path `webrtc`, route `lan`;
+   `stream.status` says `live`, path `webrtc`, route `lan`. It then sends
+   `pause` and `resume` to the loopback fake over stdin, dropping all
+   outbound camera UDP for 6.3 seconds. The original video stream must
+   stop advancing, then present at least three more frames within five
+   seconds without a new camera dial.
 5. hovers the tile and checks the badge shows `HD · Cloud` (on screen,
    not just in the page), and that the Camera view's Details
    say Stream path "Wyze cloud, LAN" and why ("Switched to Wyze cloud
-   after 5 failed LAN tries...").
+   after 2 failed LAN tries...").
 
 `--shots <dir>` also saves the Camera view's Details and Kitchen's tile,
-badge showing, in the default theme, light and dark. The Wyze client's
-budget paces the ten Retries; about three minutes a run.
+badge showing, in the default theme, light and dark. The retry backoff paces the seven
+automatic attempts.
 
 It must fail once more with `--break-signaling` (the fake KVS peer never
 answers), which fails only the play check. Breaking the fallback count
@@ -267,7 +291,7 @@ answers), which fails only the play check. Breaking the fallback count
 was shown by hand in M6.12's PR.
 
 `pnpm dev:fake` starts the same two fakes when Go is installed: Kitchen
-fails on TUTK and moves to WebRTC on the fifth Retry, and any camera
+fails on TUTK and moves to WebRTC on the second failure, and any camera
 pinned to WebRTC plays the fake KVS peer's clip.
 
 ## Screenshots

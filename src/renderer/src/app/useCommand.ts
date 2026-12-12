@@ -79,7 +79,16 @@ export function followHostEvents(): () => void {
   const cam = bridge();
   if (typeof cam.on !== "function") return () => {};
   return cam.on((event) => {
-    if (event.type === "session.changed") invalidate();
+    if (event.type !== "session.changed") return;
+    // A slow account query belongs to the previous session. Never wait
+    // for it on logout or let it restore signed-in data later.
+    for (const entry of entries.values()) {
+      if (!/^(auth|account|camera|event|stream)\./.test(entry.id)) continue;
+      entry.inflight = null;
+      entry.inflightFresh = false;
+      update(entry, EMPTY);
+    }
+    invalidate();
   });
 }
 
@@ -202,14 +211,16 @@ function fetchEntry(entry: Entry, fresh = false): Promise<void> {
   // Data already on screen stays as it is; only the app-wide indicator shows the refetch.
   const background = entry.snapshot.data !== undefined;
   if (background) setUpdating(1);
-  entry.inflight = execute(entry.id, entry.params, fresh ? { fresh } : undefined).then((res) => {
+  const request = execute(entry.id, entry.params, fresh ? { fresh } : undefined).then((res) => {
     if (background) setUpdating(-1);
+    if (entry.inflight !== request) return;
     entry.inflight = null;
     entry.inflightFresh = false;
     if (res.ok) update(entry, { data: res.result, error: null, loading: false, fetchedAt: Date.now() });
     else update(entry, { error: res.error, loading: false });
   });
-  return entry.inflight;
+  entry.inflight = request;
+  return request;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,7 +313,7 @@ export function invalidate(prefixes?: ReadonlyArray<string>): void {
   for (const entry of entries.values()) {
     if (prefixes && !prefixes.some((p) => entry.id === p || entry.id.startsWith(p))) continue;
     entry.stale = true;
-    if (entry.listeners.size > 0) void fetchEntry(entry);
+    if (entry.active > 0) void fetchEntry(entry);
   }
 }
 

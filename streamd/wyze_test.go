@@ -12,14 +12,15 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/AlexxIT/go2rtc/pkg/h264"
-	"github.com/AlexxIT/go2rtc/pkg/tutk"
-	"github.com/AlexxIT/go2rtc/pkg/tutk/dtls"
 	"github.com/pion/rtp"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/core"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/h264"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/tutk"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/tutk/dtls"
 )
 
 // Invented values; tests check that none of them is ever logged.
@@ -143,6 +144,9 @@ func (timeoutErr) Temporary() bool { return true }
 // The error texts are go2rtc v1.10.0's (pkg/wyze/client.go,
 // pkg/tutk/dtls/conn_dtls.go).
 func TestClassifyWyze(t *testing.T) {
+	if classifyWyze(fmt.Errorf("wyze: probe: %w", io.EOF)) != errWyzeProbe {
+		t.Fatal("media probe reported as address failure")
+	}
 	cases := map[string]error{
 		codeUnsupported: errors.New("wyze: only DTLS cameras are supported"),
 		codeTimeout:     fmt.Errorf("wyze: connect failed: %w", errors.New("discovery timeout")),
@@ -525,8 +529,8 @@ func TestWithParams(t *testing.T) {
 }
 
 // A producer that ends at once leaves the camera failed, never live: the
-// live and failure reports apply in order.
-func TestWyzeReportsInOrder(t *testing.T) {
+// probe alone does not establish playback.
+func TestWyzeNoVideoNeverLive(t *testing.T) {
 	setDialer(t, func(string) (wyzeProducer, error) {
 		c, err := loadClip(testDemoDir, "front-door", "hd")
 		if err != nil {
@@ -545,13 +549,102 @@ func TestWyzeReportsInOrder(t *testing.T) {
 		if c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout {
 			t.Fatalf("round %d: %+v", i, c)
 		}
-		// The log is written as each report is applied: live, then the failure, each once.
-		// A late live report would show after the failure (no sleep needed to catch it).
+		if c.LastError.Cause != "media_probe" {
+			t.Fatal("reported a stall without any video")
+		}
 		logs := h.stderr.String()
 		live, failed := `"event":"live","camera":"`+id+`"`, `"event":"stream_error","camera":"`+id+`"`
-		if strings.Count(logs, live) != 1 || strings.Count(logs, failed) != 1 || strings.Index(logs, live) > strings.Index(logs, failed) {
-			t.Fatalf("round %d: reports out of order:\n%s", i, logs)
+		if strings.Contains(logs, live) || strings.Count(logs, failed) != 1 {
+			t.Fatalf("round %d: unexpected playback status:\n%s", i, logs)
 		}
+	}
+}
+
+// The Wyze producer returns a read deadline without closing the DTLS
+// session. Model the same read loop and keep the original track and clock.
+type gapProducer struct {
+	*fakeProducer
+	reads  atomic.Int32
+	frame  int
+	gap    chan struct{}
+	resume bool
+}
+
+func (p *gapProducer) Start() error {
+	read := p.reads.Add(1)
+	tick := time.NewTicker(time.Second / demoFPS)
+	defer tick.Stop()
+	for {
+		if p.frame == demoFPS {
+			if read == 1 {
+				close(p.gap)
+				if !p.resume {
+					return os.ErrDeadlineExceeded
+				}
+				select {
+				case <-p.stop:
+					return io.EOF
+				case <-time.After(core.ConnDeadline):
+					return os.ErrDeadlineExceeded
+				}
+			}
+			if !p.resume {
+				return os.ErrDeadlineExceeded
+			}
+			select {
+			case <-p.stop:
+				return io.EOF
+			case <-time.After(1300 * time.Millisecond):
+			}
+		}
+		select {
+		case <-p.stop:
+			return io.EOF
+		case <-tick.C:
+			p.track.Input(&rtp.Packet{Header: rtp.Header{Timestamp: uint32(p.frame) * demoTicks}, Payload: p.clip.frames[p.frame%5]})
+			p.frame++
+		}
+	}
+}
+
+func TestWyzeReadDeadline(t *testing.T) {
+	for _, resume := range []bool{true, false} {
+		t.Run(fmt.Sprintf("resume=%t", resume), func(t *testing.T) {
+			src := wyzeURL("192.0.2.7", "subtype", "hd")
+			prod, err := newFakeProducer(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &gapProducer{fakeProducer: prod.(*fakeProducer), gap: make(chan struct{}), resume: resume}
+			setDialer(t, func(string) (wyzeProducer, error) { return p, nil })
+			h := start(t)
+			h.hello()
+			h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: src}}})
+			h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" })
+			v := newViewer(t, h, "w")
+			v.frames(3, 3*time.Second)
+			select {
+			case <-p.gap:
+			case <-time.After(2 * time.Second):
+				t.Fatal("gap never started")
+			}
+			if !resume {
+				c := h.waitFor("w", core.ConnDeadline+2*time.Second, func(c CameraStatus) bool { return c.State == "offline" })
+				if c.LastError == nil || c.LastError.Cause != "video_stopped" || p.reads.Load() != 2 {
+					t.Fatalf("expected one bounded read retry, got %d reads and %+v", p.reads.Load(), c.LastError)
+				}
+				return
+			}
+			time.Sleep(core.ConnDeadline + 300*time.Millisecond)
+			if h.camera("w").State != "live" {
+				t.Fatal("read deadline tore down the camera")
+			}
+			before := v.count()
+			h.eventually(func() bool { return v.count() >= before+3 })
+			if p.reads.Load() != 2 || h.camera("w").Viewers != 1 {
+				t.Fatal("failed to resume the original reader")
+			}
+		})
 	}
 }
 
@@ -577,7 +670,7 @@ func TestWyzeVideoStoppedNotLive(t *testing.T) {
 	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "w", Source: wyzeURL("192.0.2.7")}}})
 	h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.State == "live" })
 	c := h.waitFor("w", 5*time.Second, func(c CameraStatus) bool { return c.State != "live" })
-	if c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout || c.LastError.Message != errWyzeStopped.msg {
+	if c.State != "offline" || c.LastError == nil || c.LastError.Code != codeTimeout || c.LastError.Cause != "video_stopped" || c.LastError.Message != errWyzeStopped.msg {
 		t.Fatalf("after the video stopped: %+v", c)
 	}
 	if leaked := secretsIn(h.stderr.String(), "192.0.2.7"); len(leaked) > 0 {

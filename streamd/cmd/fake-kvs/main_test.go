@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/webrtc/kinesis"
 	"github.com/gorilla/websocket"
 	pion "github.com/pion/webrtc/v4"
+	"github.com/pkkid/cam-ui/streamd/internal/kinesis"
 )
 
 var clipsDir = filepath.Join("..", "..", "..", "test", "fixtures", "demo")
@@ -76,7 +76,7 @@ func view(t *testing.T, url string) (packets *atomic.Int32, connected chan struc
 		t.Fatalf("dial: %v", err)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
-	api, err := cameraAPI()
+	api, err := cameraAPI(pion.SettingEngine{})
 	if err != nil {
 		t.Fatal(err)
 	}

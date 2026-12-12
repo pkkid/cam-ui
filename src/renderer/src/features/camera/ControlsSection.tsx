@@ -101,8 +101,8 @@ export function appWriteDeps(confirm: WriteDeps["confirm"]): WriteDeps {
   return {
     execute: async (id, params) => {
       const res = await trackWrite(execute(id, params));
-      // Only a write that went through changes the camera; a needs_confirm or failed run leaves the last read as it is.
-      if (res.ok) invalidate(affectedBy(id));
+      // The light may have changed even if its readback failed.
+      if (res.ok || id === "camera.spotlight.set") invalidate(affectedBy(id));
       return res;
     },
     confirm,

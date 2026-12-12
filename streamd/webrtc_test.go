@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -19,15 +18,7 @@ import (
 
 func (h *harness) post(path, contentType, body string) (*http.Response, string) {
 	h.t.Helper()
-	req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d%s", h.port, path), strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+testToken)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		h.t.Fatalf("POST %s: %v", path, err)
-	}
+	res := h.request("POST", path, testToken, contentType, body)
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
 	return res, string(raw)
@@ -38,6 +29,8 @@ func (h *harness) post(path, contentType, body string) (*http.Response, string) 
 type viewer struct {
 	t      *testing.T
 	pc     *pion.PeerConnection
+	talk   *pion.DataChannel
+	listen *pion.DataChannel
 	answer string
 
 	mu     sync.Mutex
@@ -53,6 +46,8 @@ type viewer struct {
 type viewerOpts struct {
 	codecs []pion.RTPCodecParameters
 	sends  bool
+	talk   string
+	listen bool
 }
 
 func newViewer(t *testing.T, h *harness, camera string) *viewer {
@@ -89,6 +84,18 @@ func offerFrom(t *testing.T, h *harness, camera string, o viewerOpts) (*viewer, 
 	}
 	t.Cleanup(func() { _ = pc.Close() })
 	v := &viewer{t: t, pc: pc, nals: map[byte]int{}, pts: map[uint8]bool{}}
+	if o.listen {
+		v.listen, err = pc.CreateDataChannel("listen", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o.talk != "" {
+		v.talk, err = pc.CreateDataChannel("talk:"+o.talk, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if o.sends {
 		stop := make(chan struct{})
 		t.Cleanup(func() { close(stop) })

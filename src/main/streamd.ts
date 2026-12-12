@@ -119,6 +119,8 @@ export function fakeSource(source: StreamSource, index: number): string {
 }
 
 export type LiveStreamsHostOptions = {
+  autoRetry?: boolean;
+  onDemand?: boolean;
   /** The engine's settings: saved paths and qualities. */
   settings?: () => Promise<AppSettings>;
   /**
@@ -208,6 +210,7 @@ export function keepQuality(server: RealStreamServer & { stop?(): Promise<void> 
   };
   return {
     status: (camera) => server.status(camera),
+    talk: server.talk?.bind(server),
     connect: (camera, offer) => server.connect(camera, offer),
     restart: (camera) => server.restart(camera),
     ...(server.revive ? { revive: () => (server.revive as () => Promise<void>)() } : {}),
@@ -250,6 +253,8 @@ export function createStreamdHost(opts: StreamdHostOptions): StreamdHost {
       return createLiveStreams({
         backends,
         server: keepQuality(client, live.settings),
+        autoRetry: live.autoRetry,
+        onDemand: live.onDemand,
         ...(live.settings ? { settings: live.settings } : {}),
         log: opts.log,
         ...(live.fakeSources ? { rewriteSource: fakeSource } : {}),

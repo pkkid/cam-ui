@@ -111,7 +111,9 @@ describe("tile look per state", () => {
     const reasonOf = (lastError: StreamStatus["lastError"]) => tileLook(camera({ state: "offline" }), stream({ state: "offline", lastError }), NOW).watermark?.reason;
     expect(reasonOf({ code: "timeout", message: "The stream failed.", at })).toBe("The camera did not answer on your network.");
     expect(reasonOf({ code: "auth", message: "The stream failed.", at })).toBe("The camera did not accept its connection keys.");
-    expect(reasonOf({ code: "stream_error", message: "x", at, cause: "stale_ip" })).toBe("No answer at its last known address. A DHCP reservation in your router keeps it fixed.");
+    expect(reasonOf({ code: "timeout", message: "x", at, cause: "media_probe" })).toContain("Camera answered");
+    expect(reasonOf({ code: "timeout", message: "x", at, cause: "video_stopped" })).toContain("stopped sending video");
+    expect(reasonOf({ code: "stream_error", message: "x", at, cause: "stale_ip" })).toBe("LAN connection timed out. The camera address is unchanged.");
     expect(reasonOf({ code: "stream_error", message: "x", at, cause: "gave_up" })).toBe("The stream server stopped after repeated crashes.");
     expect(reasonOf({ code: "stream_error", message: "x", at })).toBe("The stream could not start.");
     expect(reasonOf({ code: "camera_offline", message: "Garage stopped answering.", at })).toBe("The camera stopped answering.");
@@ -213,7 +215,7 @@ describe("paths and routes in people's words", () => {
 
   it("says why the camera is on its path", () => {
     const tutk = camera({ path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } });
-    expect(pathReason(tutk, stream({ path: "webrtc", reason: "fallback" }))).toBe("Switched to Wyze cloud after 5 failed LAN tries; LAN again after a restart");
+    expect(pathReason(tutk, stream({ path: "webrtc", reason: "fallback" }))).toBe("Switched to Wyze cloud after 2 failed LAN tries. LAN again after a restart");
     expect(pathReason(tutk, stream({ path: "webrtc", reason: "override" }))).toBe("Chosen in Settings, Cameras");
     expect(pathReason(tutk, stream({ reason: "model" }))).toBe("The usual path for Doorbell v2");
     // Kept while the camera is not playing: why it is on that path still holds.

@@ -21,7 +21,7 @@
  *
  * Frames are read the way a person would see them: from the wall's tile
  * `<video data-camera-video>` (getVideoPlaybackQuality), once a tile's
- * player has connected (`data-rtc="live"`, src/renderer/src/features/wall).
+ * player has connected (`data-rtc="waiting"` or `"live"`, src/renderer/src/features/wall).
  * The page only uses the app's own player, which signals through
  * `window.cam.execute("stream.connect")`; it never sees the stream
  * server's port or token.
@@ -72,10 +72,10 @@
  *                      starts it on a random 127.0.0.1 port; the fake Wyze points get-streams at it
  *                      and makes Kitchen (a Cam v3) unreachable on TUTK (it answers discovery and
  *                      nothing after, so no LAN search starts). Kitchen is pinned to TUTK and must
- *                      stay there, reason override, through 5 failed tries (Retry is
- *                      stream.restart, as the tile's button); then the pin is cleared and it must
- *                      stay on TUTK through 4 failed tries and move to WebRTC, reason fallback, on
- *                      the 5th; then its tile must decode frames from the fake KVS peer, route lan,
+ *                      stay there, reason override, through 5 failed automatic retries.
+ *                      Then the pin is cleared and it must
+ *                      stay on TUTK through one failed try and move to WebRTC, reason fallback, on
+ *                      the 2nd; then its tile must decode frames from the fake KVS peer, route lan,
  *                      the tile badge must say Cloud and the Camera view's Details the path and why
  *   --break-signaling  with --paths: the fake KVS peer takes the websocket and never answers, so the
  *                      fallen-back camera cannot play
@@ -272,6 +272,7 @@ function launch(root, userData, env, demo = true, extra = []) {
   if (process.platform === "linux") args.push("--ozone-platform=headless", "--ozone-override-screen-size=3840,2160", "--disable-gpu");
   // Video plays without a click in this run only (the app itself never needs autoplay with sound).
   args.push("--autoplay-policy=no-user-gesture-required", ...extra);
+  if (demo) args.push("--use-fake-device-for-media-stream");
   const child = spawn(electron, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   const exited = new Promise((done) => child.on("exit", (code, signal) => done({ code, signal })));
@@ -340,8 +341,9 @@ const PAGE_CHECK = String.raw`async ({ want, timeout }) => {
   const videos = () => [...document.querySelectorAll("video[data-camera-video]")];
   const decoded = (v) => v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
   const live = () => document.querySelectorAll('[data-rtc="live"]').length;
-  for (let t = Date.now() + 10000; !live() && Date.now() < t; ) await sleep(100);
-  const connected = live() > 0;
+  const hasPeer = () => !!document.querySelector('[data-rtc="waiting"], [data-rtc="live"]');
+  for (let t = Date.now() + 10000; !hasPeer() && Date.now() < t; ) await sleep(100);
+  const connected = hasPeer();
   // The frame wait starts once a player is connected (or gave up), so slow signaling cannot eat it.
   const deadline = Date.now() + timeout;
   let frames = 0;
@@ -904,14 +906,19 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, midnight, b
   try {
     await waitFor(session, `(() => { const r = ${ROWS}.find((r) => r.getAttribute("data-event-id") === ${JSON.stringify(chosen.id)}); r?.click(); return r?.getAttribute("aria-selected") === "true"; })()`, "the event's row did not select");
     out.selected = true;
-    await waitFor(session, `!!${PLAYER}`, "the player shows no clip");
+    const fallback = `document.querySelector('[data-testid="clip-error"]')`;
+    await waitFor(session, `!!${PLAYER} || !!${fallback}`, "the player shows no clip");
     // Decoded frames, not just a loaded element: a picture size, frames counted and time moving.
-    const seen = `(() => { const v = ${PLAYER}; return v ? { src: decodeURIComponent(v.currentSrc).includes(${JSON.stringify(chosen.id)}), width: v.videoWidth, frames: v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: v.currentTime, error: v.error?.message ?? (v.error ? String(v.error.code) : null) } : null; })()`;
+    const seen = `(() => { const v = ${PLAYER}; if (${fallback}) return { error: "clip fallback" }; return v ? { src: decodeURIComponent(v.currentSrc).includes(${JSON.stringify(chosen.id)}), width: v.videoWidth, frames: v.getVideoPlaybackQuality?.().totalVideoFrames ?? 0, time: v.currentTime, error: v.error?.message ?? (v.error ? String(v.error.code) : null) } : null; })()`;
     const played = await waitFor(session, `(() => { const s = ${seen}; return s && (s.error || (s.width > 0 && s.frames >= 5 && s.time > 0.5)) ? s : null; })()`, "", WYZE_WAIT_MS).catch(() => evaluate(session, seen));
     // Still playing: time moves on between two looks.
     if (played && !played.error) {
       await sleep(300);
       played.later = (await evaluate(session, seen))?.time ?? null;
+    }
+    if (breaks.player) {
+      const recovered = await waitFor(session, `!!${fallback} && document.querySelector('img[alt="Event thumbnail"]')?.naturalWidth > 0 && ${fallback}.textContent.includes("Retry clip")`, "", 5000).catch(() => false);
+      if (!recovered) problems.push("fallback: missing preview or retry after clip failed");
     }
     out.player = played;
     if (!(played?.width > 0 && played.frames >= 5 && played.time > 0.5)) problems.push(`player: the clip decoded no frames (${JSON.stringify(played)})`);
@@ -963,7 +970,7 @@ async function eventsChecks(session, { fake, PATHS, fx, snapshotDir, midnight, b
 /** The fake's unreachable camera (test/fake-wyze/fixtures.ts UNREACHABLE_MAC): a Cam v3, which offers WebRTC. */
 const PATHS_CAMERA = "Kitchen";
 /** session.ts FALLBACK_AFTER, as docs/architecture/stream-server.md (Fallback) states it. */
-const FALLBACK_AFTER = 5;
+const FALLBACK_AFTER = 2;
 /** After a failure the engine has finished with, how long the run waits to see that the camera did not move. */
 const SETTLE_MS = 2_500;
 /** The view state key for the theme (src/renderer/src/lib/theme, as scripts/ui-shot.mjs sets it). */
@@ -1015,11 +1022,8 @@ const brief = (s) => (s ? { state: s.state, path: s.path, reason: s.reason ?? nu
 const moved = (s) => !!s && (s.path !== "tutk" || s.reason === "fallback");
 
 /**
- * Watches one camera's status for the whole check, every 150 ms and while a
- * Retry is in flight too, so no failure goes unseen: the engine counts every
- * TUTK failure, also those of redials the run did not ask for (a tile's
- * quality switch). `seen` lists each distinct `lastError.at` seen on TUTK
- * before a move; `movedAt` is how many there were when a move first showed.
+ * Record each distinct TUTK failure across automatic redials. A move
+ * counts only the failures seen before the new path was reported.
  */
 function watchFailures(session, id) {
   const w = { seen: [], last: null, movedAt: null, stopped: false };
@@ -1039,36 +1043,28 @@ function watchFailures(session, id) {
   return w;
 }
 
-/**
- * Waits until the watcher has seen more than `count` failures and the engine
- * has finished with the newest (the stale-IP hint on it: its refresh ran,
- * and a fallback runs right after it), or a move. False after `ms`.
- */
+/** The first timeout refreshes the address. Later attempts share that
+ * check for a minute, so they can report a plain timeout. */
 async function nextFailure(w, count, ms = WYZE_WAIT_MS) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (w.movedAt !== null) return true;
-    const at = w.seen.at(-1);
-    if (w.seen.length > count && w.last?.lastError?.at === at && w.last.lastError.cause === "stale_ip") return true;
+    const error = w.last?.lastError;
+    if (w.seen.length > count && error?.at === w.seen.at(-1) &&
+        (error.cause === "stale_ip" || (count > 0 && error.code === "timeout"))) return true;
     await sleep(100);
   }
   return false;
 }
 
-/** Retry, as the tile's button sends it. */
-async function retry(session, id) {
-  const res = await pageCommand(session, "stream.restart", { camera: id }, WYZE_WAIT_MS + 15_000);
-  if (!res.ok) throw new Error(`stream.restart answered ${res.error.code}: ${res.error.message}`);
-}
-
 /**
  * Sign-in done: pins Kitchen (unreachable on TUTK) to TUTK and checks it
- * stays there through FALLBACK_AFTER failures; clears the pin and checks it
+ * stays there through five failures; clears the pin and checks it
  * moves to WebRTC on exactly the FALLBACK_AFTER-th failure with reason
  * fallback; then that it plays from the fake KVS peer and the window shows
  * the path and why. Each part is checked on its own.
  */
-async function pathsChecks(session, { fake, shotsDir, result }) {
+async function pathsChecks(session, { fake, kvs, shotsDir, result }) {
   const problems = [];
   const out = (result.paths = {});
   const list = await pageCommand(session, "camera.list", {}, WYZE_WAIT_MS + 15_000);
@@ -1093,10 +1089,9 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     const pinMark = w.seen.length;
     const pinned = (out.pinned = { failures: 0 });
     try {
-      while (w.seen.length - pinMark < FALLBACK_AFTER) {
+      while (w.seen.length - pinMark < 5) {
         const count = w.seen.length;
-        await retry(session, cam.id);
-        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        if (!(await nextFailure(w, count))) throw new Error(`no automatic redial: ${JSON.stringify(brief(w.last))}`);
         pinned.failures = w.seen.length - pinMark;
         if (w.movedAt !== null) throw new Error(`moved after ${pinned.failures} failure(s): ${JSON.stringify(brief(w.last))}`);
         if (w.last.reason !== "override") throw new Error(`reason ${JSON.stringify(w.last.reason)} while pinned, wanted "override"`);
@@ -1114,27 +1109,22 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     const unpin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "auto" }, WYZE_WAIT_MS + 15_000);
     if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
     const mark = w.seen.length;
+    const started = Date.now();
     const fb = (out.fallback = { failures: 0, movedAfter: null });
-    // Each Retry here follows a settled failure and ends in exactly one failure of its own, so the
-    // engine has seen at least as many failures as Retries sent: that counts one the watcher missed
-    // (the engine may move between two samples), and `seen` counts redials the run did not ask for.
-    let retries = 0;
+    // Leave the tile alone. The window must make every attempt itself.
     try {
       while (w.movedAt === null && w.seen.length - mark < FALLBACK_AFTER + 2) {
         const count = w.seen.length;
-        retries++;
-        await retry(session, cam.id);
-        if (!(await nextFailure(w, count))) throw new Error(`no failure after a Retry: ${JSON.stringify(brief(w.last))}`);
+        if (!(await nextFailure(w, count))) throw new Error(`no automatic redial: ${JSON.stringify(brief(w.last))}`);
         if (w.movedAt === null && w.last.reason !== "model") throw new Error(`reason ${JSON.stringify(w.last.reason)} on TUTK by the model's choice, wanted "model"`);
         // The engine has finished with this failure; a fallback would show now.
         const until = Date.now() + (w.seen.length - mark >= FALLBACK_AFTER ? WYZE_WAIT_MS : SETTLE_MS);
         while (Date.now() < until && w.movedAt === null) await sleep(100);
       }
       fb.failures = w.seen.length - mark;
-      if (w.movedAt !== null) fb.movedAfter = Math.max(w.movedAt - mark, retries);
-      fb.retries = retries;
+      if (w.movedAt !== null) fb.movedAfter = w.movedAt - mark;
       const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
-      Object.assign(fb, brief(s));
+      Object.assign(fb, brief(s), { elapsedMs: Date.now() - started });
       if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
       if (fb.movedAfter !== FALLBACK_AFTER) throw new Error(`moved to ${s?.path} after ${fb.movedAfter} failure(s), wanted ${FALLBACK_AFTER}`);
       if (s?.path !== "webrtc" || s.reason !== "fallback") throw new Error(`after the move: path ${s?.path}, reason ${JSON.stringify(s?.reason)}, wanted webrtc and "fallback"`);
@@ -1156,6 +1146,37 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     play.frames = await evaluate(session, framesOf(cam.id));
     const s = await waitStatus(session, cam.id, (x) => x?.state === "live", 10_000);
     Object.assign(play, brief(s));
+    // Drop only the fake camera's outbound UDP. Verify the existing
+    // Electron video element presents new frames on the very same stream.
+    const video = `document.querySelector('[data-camera=${JSON.stringify(cam.id)}] video[data-camera-video]')`;
+    await evaluate(session, `(() => {
+      const view = ${video};
+      window.beforeGap = view.srcObject;
+      window.presented = 0;
+      const frame = () => {
+        if (view.srcObject !== window.beforeGap) return;
+        window.presented++;
+        view.requestVideoFrameCallback(frame);
+      };
+      view.requestVideoFrameCallback(frame);
+    })()`);
+    await waitFor(session, "window.presented >= 3", "no frames presented before the interruption", 4000);
+    const dials = () => kvs.log().split('"event":"dial"').length - 1;
+    const prior = dials();
+    kvs.child.stdin.write("pause\n");
+    await sleep(2200);
+    const frozen = await evaluate(session, "window.presented");
+    await sleep(4100);
+    const stopped = await evaluate(session, "window.presented");
+    const resumed = Date.now();
+    kvs.child.stdin.write("resume\n");
+    if (stopped !== frozen) throw new Error("fake camera traffic did not stop");
+    await waitFor(session, `window.presented >= ${stopped + 3}`, "the player never presented new frames after packet loss", 5000);
+    play.resumeMs = Date.now() - resumed;
+    play.sameStream = await evaluate(session, `${video}.srcObject === window.beforeGap`);
+    await evaluate(session, "window.beforeGap = null");
+    play.redials = dials() - prior;
+    if (!play.sameStream || play.redials) throw new Error("a short packet outage replaced a healthy session");
     if (s?.state !== "live" || s.path !== "webrtc" || s.route !== "lan") throw new Error(`stream.status: ${JSON.stringify(brief(s))}, wanted live on webrtc, route lan`);
   } catch (err) {
     play.frames ??= await evaluate(session, framesOf(cam.id)).catch(() => 0);
@@ -1179,7 +1200,7 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     shown.why = rows.Why ?? null;
     if (shown.badge !== "HD · Cloud" && shown.badge !== "SD · Cloud") throw new Error(`the tile badge says ${JSON.stringify(shown.badge)}, wanted "HD · Cloud"`);
     if (shown.path !== "Wyze cloud, LAN") throw new Error(`Details says Stream path ${JSON.stringify(shown.path)}, wanted "Wyze cloud, LAN"`);
-    if (!/^Switched to Wyze cloud after 5 failed LAN tries/.test(shown.why ?? "")) throw new Error(`Details says Why ${JSON.stringify(shown.why)}, wanted the fallback`);
+    if (!/^Switched to Wyze cloud after 2 failed LAN tries/.test(shown.why ?? "")) throw new Error(`Details says Why ${JSON.stringify(shown.why)}, wanted the fallback`);
   } catch (err) {
     problems.push(`reason: ${err instanceof Error ? err.message : err}`);
   }
@@ -1194,6 +1215,88 @@ async function pathsChecks(session, { fake, shotsDir, result }) {
     }
   }
   return problems;
+}
+
+/** Real input on demo video: swap tiles, then hold Talk with synthetic audio only. */
+async function checkWallAndTalk(session) {
+  const positions = `Array.from(document.querySelectorAll('[data-wall-grid] [data-camera]'), t => {
+    const r = t.getBoundingClientRect();
+    return { id: t.dataset.camera, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })`;
+  const [a, b] = await evaluate(session, positions);
+  const mouse = (type, point) => session.send("Input.dispatchMouseEvent", {
+    type, x: point.x, y: point.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
+  });
+  await mouse("mousePressed", a);
+  await mouse("mouseMoved", b);
+  await mouse("mouseReleased", b);
+  await waitFor(session, `(${positions})[0]?.id === ${JSON.stringify(b.id)} && (${positions})[1]?.id === ${JSON.stringify(a.id)}`, "drag did not swap the first two tiles");
+  // A connected peer with a frozen picture must recover without a manual Retry.
+  const tile = `document.querySelector('[data-camera=${JSON.stringify(b.id)}]')`;
+  await waitFor(session, `${tile}?.dataset.rtc === "live"`, "no live picture after reorder");
+  await evaluate(session, `${tile}.querySelector("video").pause()`);
+  await waitFor(session, `${tile}?.dataset.rtc === "reconnecting" && ${tile}.textContent.includes("/3")`, "no staged recovery for stalled video", 17_000);
+  await waitFor(session, `${tile}?.dataset.rtc === "live" && !${tile}.querySelector("video").paused`, "stalled video never recovered", 20_000);
+  log("frozen tile reconnected and resumed playback");
+  const spotlight = `${tile}.querySelector('button[aria-label="Spotlight"]')`;
+  for (const on of [true, false]) {
+    await evaluate(session, `${spotlight}.click()`);
+    await waitFor(session, `!${spotlight}.disabled && ${spotlight}.getAttribute("aria-pressed") === "${on}"`, "the demo spotlight did not update");
+  }
+  log("demo spotlight changed on and off after drag and recovery");
+  await evaluate(session, `location.hash = ${JSON.stringify("#/camera/" + encodeURIComponent(b.id))}`);
+  const button = `document.querySelector('button[aria-label="Hold to talk"]')`;
+  const point = await waitFor(session, `(() => {
+    const r = ${button}?.getBoundingClientRect();
+    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`, "no Talk button on demo camera");
+  // A generated stream even when the browser ignores the fake-device flag.
+  await evaluate(session, `(() => {
+    const context = new AudioContext();
+    const tone = context.createOscillator();
+    const dest = context.createMediaStreamDestination();
+    tone.connect(dest);
+    tone.start();
+    navigator.mediaDevices.getUserMedia = async () => window.demoMic = dest.stream;
+    // Loop the synthetic AAC tone back as a LAN producer packet. Check
+    // decoded samples at Web Audio output without playing a real sound.
+    const send = RTCDataChannel.prototype.send;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      if (this.buffer?.sampleRate === 16000 && this.buffer.getChannelData(0).some(v => Math.abs(v) > 0.01)) {
+        window.heardTone = true;
+        this.disconnect();
+      }
+      return start.apply(this, args);
+    };
+    RTCDataChannel.prototype.send = function(data) {
+      if (this.label === "listen") window.listening = data === "on" ? this : null;
+      if (this.label.startsWith("talk:") && window.listening && data[0] === 255) {
+        const raw = data.subarray(data[1] & 1 ? 7 : 9);
+        const packet = new Uint8Array(4 + raw.length);
+        packet.set([2, 1, 62, 128]);
+        packet.set(raw, 4);
+        window.listening.dispatchEvent(new MessageEvent("message", { data: packet.buffer }));
+      }
+      return send.call(this, data);
+    };
+    window.restoreAudio = () => {
+      RTCDataChannel.prototype.send = send;
+      AudioBufferSourceNode.prototype.start = start;
+      context.close();
+    };
+    document.querySelector('button[aria-label="Unmute"]').click();
+  })()`);
+  await waitFor(session, '!!window.listening', "unmute did not subscribe");
+  await mouse("mousePressed", point);
+  await waitFor(session, `${button}?.getAttribute('aria-pressed') === "true"`, "no encoded microphone frames", 7000);
+  await waitFor(session, '!!window.heardTone', "no non-silent audio decoded from the synthetic AAC tone", 5000);
+  await mouse("mouseReleased", a);
+  await evaluate(session, `document.querySelector('button[aria-label="Mute"]').click()`);
+  await waitFor(session, 'window.listening === null', "mute did not unsubscribe");
+  await evaluate(session, 'window.restoreAudio()');
+  await waitFor(session, `window.demoMic?.getAudioTracks()[0].readyState === "ended" && ${button}?.getAttribute('aria-pressed') === "false"`, "Talk did not release capture");
+  log("swapped live tiles and sent synthetic audio, release outside stopped the track");
 }
 
 /** Moves the pointer to the centre of the camera's wall tile. */
@@ -1333,7 +1436,7 @@ async function main() {
       log(`events checks; app time zone ${timeZone}; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
     }
     if (opts.paths) {
-      paths = { fake, shotsDir: opts.shots ?? null };
+      paths = { fake, kvs, shotsDir: opts.shots ?? null };
       log(`paths checks; ${fake.unreachable ? `${PATHS_CAMERA} is unreachable on TUTK at ${fake.unreachable.address}` : "no unreachable camera"}`);
     }
     if (opts.camera) {
@@ -1370,6 +1473,7 @@ async function main() {
       const seen = await evaluate(session, `(${PAGE_CHECK})(${JSON.stringify({ want: FRAMES, timeout: opts.timeout })})`);
       Object.assign(result, seen);
       log(`frames: ${JSON.stringify(seen)}`);
+      if (seen.frames >= FRAMES) await checkWallAndTalk(session);
       result.streamd = streamdPids(app.child.pid);
     }
     log(`streamd pids under the app: ${result.streamd.join(", ") || "none"}`);

@@ -76,8 +76,10 @@ describe("withConnection", () => {
     expect(withConnection(live, "reconnecting", "Front door")).toMatchObject({ look: "reconnecting", picture: "dim", overlay: "Reconnecting…" });
   });
 
-  it("leaves a live, idle or unavailable connection and every other state alone", () => {
-    for (const rtc of ["live", "idle", "unavailable"] as const) expect(withConnection(live, rtc, "Front door")).toBe(live);
+  it("leaves a live or idle connection and every other state alone", () => {
+    for (const rtc of ["live", "idle"] as const) expect(withConnection(live, rtc, "Front door")).toBe(live);
+    expect(withConnection(live, "waiting", "Front door").look).toBe("connecting");
+    expect(withConnection(live, "unavailable", "Front door")).toMatchObject({ look: "offline", action: "retry", picture: "none" });
     const off = tileLook({ ...camera, state: "off" }, undefined, 0);
     expect(withConnection(off, "connecting", "Front door")).toBe(off);
   });
@@ -112,6 +114,14 @@ describe("a lazy WebRTC-path camera's first viewer (dialsOnViewer, playerWanted,
     expect(wanted(webrtc.camera, webrtc.stream, true)).toBe(true);
   });
 
+  it("starts a closed LAN camera only for a visible viewer", async () => {
+    const { tutk } = await demo();
+    const stream = { ...tutk.stream, onDemand: true };
+    expect(wanted(tutk.camera, stream, false)).toBe(false);
+    expect(wanted(tutk.camera, stream, true)).toBe(true);
+    expect(playerWanted("none", { ...stream, state: "off" })).toBe(false);
+  });
+
   it("does not start the player of a connecting TUTK camera, which keeps its own connection", async () => {
     const { tutk } = await demo();
     expect(dialsOnViewer(tutk.stream)).toBe(false);
@@ -142,7 +152,7 @@ describe("a lazy WebRTC-path camera's first viewer (dialsOnViewer, playerWanted,
       attempt = next.attempt;
     }
     expect(states).toEqual(["connecting", "connecting", "unavailable"]);
-    expect(afterFailure({ wasLive: true, attempt: 3, dialing: false })).toEqual({ state: "reconnecting", delay: 8000, attempt: 4 });
+    expect(afterFailure({ wasLive: true, attempt: 3, dialing: false })).toEqual({ state: "unavailable", delay: 8000, attempt: 4 });
     // A camera that played and is dialing again: Reconnecting, but the same quick, uncounted retry.
     expect(afterFailure({ wasLive: true, attempt: 3, dialing: true })).toEqual({ state: "reconnecting", delay: DIAL_RETRY_MS, attempt: 3 });
   });

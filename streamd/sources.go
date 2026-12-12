@@ -6,11 +6,10 @@ import (
 )
 
 // allowedSchemes is the compiled-in source allowlist
-// (docs/architecture/stream-server.md#sources). It grows only when a brand
-// is added.
+// (docs/architecture/stream-server.md#sources).
 var allowedSchemes = map[string]bool{
 	"demo": true,
-	"wyze": true, // go2rtc's LAN TUTK producer (wyze.go)
+	"wyze": true, // Cam UI's LAN TUTK producer (wyze.go)
 	"kvs":  true, // WebRTC behind KVS-style signaling (kvs.go)
 }
 
@@ -27,7 +26,7 @@ var (
 	errSchemeRefused = errors.New("source scheme is not allowed")
 )
 
-// sourceScheme returns the lowercase scheme of a go2rtc source URL
+// sourceScheme returns the lowercase scheme of a camera source URL
 // ("demo:clip", "wyze://..."). Errors never include the source itself.
 func sourceScheme(source string) (string, error) {
 	i := strings.Index(source, ":")

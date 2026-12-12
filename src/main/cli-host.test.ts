@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CLI_CRASH_EXIT, cliExitDelay, crashLine, guardCliHost, WIN_EXIT_SETTLE_MS } from "./cli-host";
@@ -126,6 +128,34 @@ async function ensureStreamd(): Promise<Ensure> {
 }
 
 describe("pnpm dev builds streamd if it is missing (cam-ui-dev.mjs --ensure-streamd)", () => {
+  it("rebuilds a stale development binary for source changes but skips test-only changes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cam-ui-dev-build-"));
+    const run = vi.fn(() => ({ status: 0 }));
+    const ensure = await ensureStreamd();
+    try {
+      const dir = join(root, "streamd");
+      const binary = join(root, "resources", "bin", "cam-ui-streamd");
+      mkdirSync(dir);
+      mkdirSync(join(root, "resources", "bin"), { recursive: true });
+      writeFileSync(binary, "");
+      utimesSync(binary, 1, 1);
+      const options = { root, platform: "linux" as const, run, log: () => {} };
+      writeFileSync(join(dir, "sound_test.go"), "");
+      expect(ensure(options)).toBe("present");
+      const nested = join(dir, "internal", "camera");
+      mkdirSync(nested, { recursive: true });
+      writeFileSync(join(nested, "transport_test.go"), "");
+      expect(ensure(options)).toBe("present");
+      writeFileSync(join(nested, "transport.go"), "");
+      expect(ensure(options)).toBe("built");
+      utimesSync(join(nested, "transport.go"), 1, 1);
+      writeFileSync(join(dir, "sound.go"), "");
+      expect(ensure(options)).toBe("built");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("does nothing when the binary is there", async () => {
     const run = vi.fn();
     expect((await ensureStreamd())({ root: "/src", platform: "linux", exists: () => true, run, log: () => {} })).toBe("present");

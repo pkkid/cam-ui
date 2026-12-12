@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,18 +13,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/AlexxIT/go2rtc/pkg/h264"
-	"github.com/AlexxIT/go2rtc/pkg/tutk/dtls"
-	"github.com/AlexxIT/go2rtc/pkg/wyze"
 	"github.com/pion/rtp"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/core"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/h264"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/tutk/dtls"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/wyze"
 )
 
 // The Wyze source, "wyze://<ip>[:port]?uid=..&enr=..&mac=..&model=..&dtls=true",
-// is the URL shape go2rtc v1.10.0's pkg/wyze takes, built by the Wyze
-// backend. It plays over go2rtc's LAN TUTK producer only: no relay, no KVS.
+// is built by the Wyze backend for the LAN TUTK path.
 // When the camera does not answer at that IP, streamd searches the LAN for
-// its UID once (the pkkid/go2rtc search patch in PATCHES.md) and plays the
+// its UID once and plays the
 // camera it finds there, still on the LAN.
 // The URL carries the camera's keys, so no part of it is ever logged or
 // put in an error; failures become fixed messages with a code the engine
@@ -48,12 +48,13 @@ var (
 	errWyzeCodec   = &codedError{codeUnsupported, "camera video is not H.264"}
 	errWyzeTimeout = &codedError{codeTimeout, "camera did not answer on the LAN"}
 	errWyzeAuth    = &codedError{codeAuth, "camera refused its keys"}
+	errWyzeProbe   = &codedError{codeTimeout, "camera answered but media negotiation did not finish"}
 	errWyzeStopped = &codedError{codeTimeout, "camera stopped sending video"}
 	errWyzeFailed  = &codedError{"stream_error", "camera stream failed"}
 )
 
 // videoStall is how long a live Wyze camera may send no video before its
-// player ends with errWyzeStopped. Audio alone keeps go2rtc's producer
+// player ends with errWyzeStopped. Audio alone keeps the LAN reader
 // running, so without this a camera whose video stopped would stay live.
 // Nanoseconds; tests shorten it.
 var videoStall atomic.Int64
@@ -71,14 +72,14 @@ func errorCode(err error) string {
 
 var (
 	wyzeUID   = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
-	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`) // as Wyze reports it; go2rtc hashes it uppercased, so no other spelling
+	wyzeMAC   = regexp.MustCompile(`^[0-9A-Fa-f]{12}$`) // as Wyze reports it; the client hashes it uppercased, so no other spelling
 	wyzeModel = regexp.MustCompile(`^[A-Za-z0-9_.-]{0,64}$`)
 	wyzeENR   = regexp.MustCompile(`^[!-~]{1,256}$`) // printable ASCII, no spaces
 )
 
 // wyzeSource is a checked Wyze source: an IPv4 address (and port) and the
-// query go2rtc reads. Anything else in the URL (verbose, subtype) is
-// dropped, so go2rtc can never be told to print it.
+// query the client reads. Anything else in the URL (verbose, subtype) is
+// dropped before dialing.
 type wyzeSource struct {
 	host string
 	uid  string
@@ -136,12 +137,12 @@ func parseWyzeSource(src string) (*wyzeSource, error) {
 	case len(d) > 1:
 		return nil, errWyzeSource
 	case len(d) == 0 || d[0] != "true":
-		return nil, errWyzeNoDTLS // go2rtc plays DTLS firmware only
+		return nil, errWyzeNoDTLS // the LAN client plays DTLS firmware only
 	}
 	return w, nil
 }
 
-// url is the source go2rtc dials, at a quality ("sd", else HD).
+// url is the source the client dials, at a quality ("sd", else HD).
 func (w *wyzeSource) url(quality string) string {
 	q := url.Values{"uid": {w.uid}, "enr": {w.enr}, "mac": {w.mac}, "dtls": {"true"}, "subtype": {"hd"}}
 	if w.mdl != "" {
@@ -153,7 +154,7 @@ func (w *wyzeSource) url(quality string) string {
 	return "wyze://" + w.host + "?" + q.Encode()
 }
 
-// wyzeProducer is the part of go2rtc's Wyze producer streamd uses; tests
+// wyzeProducer delivers video on one authenticated LAN session. Tests
 // swap the dialer for a fake.
 type wyzeProducer interface {
 	GetMedias() []*core.Media
@@ -162,28 +163,17 @@ type wyzeProducer interface {
 	Stop() error
 }
 
-// ioSession is a camera session that takes raw K-command frames: go2rtc's
-// wyze.Client (through the pkkid/go2rtc patch in PATCHES.md), or a test stub.
+// ioSession accepts raw K-command frames on the same camera session.
 type ioSession interface {
 	WriteIOCtrl(frame []byte) error
 }
 
-// go2rtc's Wyze client takes raw K-command frames (pkkid/go2rtc patch).
 var _ ioSession = (*wyze.Client)(nil)
 
-// sessionOf is the session pan, tilt and settings go over: go2rtc's client
-// behind its producer, or the producer itself when it takes frames (a test
-// stub).
+// The real producer and simulated controls both use the existing session.
 func sessionOf(prod wyzeProducer) ioSession {
-	if s, ok := prod.(ioSession); ok {
-		return s
-	}
-	if p, ok := prod.(*wyze.Producer); ok {
-		if s, ok := p.Transport.(ioSession); ok {
-			return s
-		}
-	}
-	return nil
+	session, _ := prod.(ioSession)
+	return session
 }
 
 // sessionHolder is a Wyze camera's open session, shared by pan and tilt
@@ -191,12 +181,17 @@ func sessionOf(prod wyzeProducer) ioSession {
 // a request never waits on s.mu while a camera is sent a frame, and frames
 // from both go out one at a time.
 type sessionHolder struct {
+	// SetResolution and StartIntercom wait for replies on the same channel.
+	// Serialize those waits outside the server and audio locks.
+	exchange sync.Mutex
+	talkState
 	mu      sync.Mutex
 	session ioSession
 }
 
 func (h *sessionHolder) set(s ioSession) {
 	h.mu.Lock()
+	h.endTalk()
 	h.session = s
 	h.mu.Unlock()
 }
@@ -221,11 +216,11 @@ var dialWyze atomic.Pointer[wyzeDialer]
 
 func init() {
 	d := wyzeDialer(func(rawURL string) (wyzeProducer, error) {
-		p, err := wyze.NewProducer(rawURL)
+		client, err := wyze.Dial(rawURL)
 		if err != nil {
 			return nil, err
 		}
-		return p, nil
+		return openLAN(client, rawURL)
 	})
 	dialWyze.Store(&d)
 }
@@ -251,11 +246,15 @@ func init() {
 		if err != nil || len(targets) == 0 {
 			return nil, "", errWyzeTimeout
 		}
-		p, err := wyze.NewSearchProducer(rawURL, targets)
+		client, err := wyze.DialSearch(rawURL, targets)
 		if err != nil {
 			return nil, "", err
 		}
-		found, ok := foundHost(p.RemoteAddr)
+		p, err := openLAN(client, rawURL)
+		if err != nil {
+			return nil, "", err
+		}
+		found, ok := foundHost(client.RemoteAddr().String())
 		if !ok {
 			_ = p.Stop()
 			return nil, "", errWyzeFailed
@@ -280,8 +279,7 @@ func foundHost(addr string) (string, bool) {
 	return ip.String() + ":" + strconv.Itoa(n), true
 }
 
-// classifyWyze maps a go2rtc dial error to a coded one. It reads go2rtc's
-// wrapping text (pinned at v1.10.0) and never keeps it.
+// classifyWyze maps transport failures to safe codes and discards raw text.
 func classifyWyze(err error) error {
 	if err == nil {
 		return nil
@@ -300,8 +298,10 @@ func classifyWyze(err error) error {
 	case strings.Contains(s, "handshake failed"), strings.Contains(s, "av login"),
 		strings.Contains(s, "K10001"), strings.Contains(s, "K10002"), strings.Contains(s, "K10003"):
 		return errWyzeAuth
+	case strings.Contains(s, "wyze: probe"):
+		return errWyzeProbe
 	case errors.Is(err, dtls.ErrSearchTimeout),
-		strings.Contains(s, "discovery timeout"), strings.Contains(s, "wyze: probe"),
+		strings.Contains(s, "discovery timeout"),
 		errors.As(err, &ne) && ne.Timeout():
 		return errWyzeTimeout
 	}
@@ -335,9 +335,52 @@ func spsSize(codec *core.Codec) (int, int) {
 	return 0, 0
 }
 
+// changeQuality runs under s.mu for both configuration and control requests.
+// A camera that ignores a live switch keeps its working stream. Its next
+// dial still uses the new preference. A KVS source has only one quality.
+func (s *Server) changeQuality(cam *camera, quality string) {
+	if cam.cfg.Quality == quality {
+		return
+	}
+	cam.cfg.Quality = quality
+	if cam.clip != "" {
+		s.restart(cam)
+		return
+	}
+	if cam.wyze == nil {
+		return
+	}
+	resize := cam.resize
+	if resize == nil || cam.status.State != "live" {
+		s.restart(cam)
+		return
+	}
+	gen := cam.gen
+	go func() {
+		cam.session.exchange.Lock()
+		defer cam.session.exchange.Unlock()
+		s.mu.RLock()
+		current := cam.gen == gen && cam.cfg.Quality == quality && cam.status.State == "live"
+		s.mu.RUnlock()
+		if !current {
+			return
+		}
+		var q byte
+		if quality == "sd" {
+			q = wyze.FrameSize360P
+		}
+		if err := resize(q); err != nil {
+			s.log.Warn("quality", Entry{Camera: cam.cfg.ID, Msg: "live quality change was not acknowledged"})
+		}
+	}()
+}
+
 // startWyze starts a Wyze player for the camera at its quality. Caller
 // holds s.mu; the camera is already halted and "connecting".
 func (s *Server) startWyze(cam *camera) {
+	if cam.onDemand() {
+		cam.lanReady = newLatch()
+	}
 	cam.bytesPerSec.Store(-1)
 	cam.framesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
@@ -351,12 +394,15 @@ func (s *Server) startWyze(cam *camera) {
 // goroutine so a player never waits on s.mu (halt holds it while it waits
 // for the player). Close the channel when the player ends.
 func (s *Server) reporter(cam *camera, gen uint64) chan<- func() {
-	ch := make(chan func(), 4) // a player sends at most two
+	ch := make(chan func(), 4) // live, optional Talk and terminal status
 	go func() {
 		for apply := range ch {
 			s.mu.Lock()
 			if cam.gen == gen && s.cameras[cam.cfg.ID] == cam {
 				apply()
+				if cam.lanReady != nil && cam.status.State != "connecting" {
+					cam.lanReady.fire()
+				}
 			}
 			s.mu.Unlock()
 		}
@@ -372,6 +418,12 @@ func (s *Server) wyzeFailed(cam *camera, report chan<- func(), err error) {
 	}
 	report <- func() {
 		cam.status.setFailed(state, code, err.Error())
+		switch err {
+		case errWyzeProbe:
+			cam.status.LastError.Cause = "media_probe"
+		case errWyzeStopped:
+			cam.status.LastError.Cause = "video_stopped"
+		}
 		s.log.Warn("stream_error", Entry{Camera: cam.cfg.ID, Code: code, Msg: err.Error()})
 	}
 }
@@ -447,36 +499,85 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		s.wyzeFailed(cam, report, errWyzeCodec)
 		return
 	}
+	if lan, ok := prod.(*lanProducer); ok {
+		lan.audio = cam.audio.send
+		lan.onVoice = func() { report <- func() { cam.status.Talk = true } }
+	} else {
+		cam.audio.attach(prod)
+	}
 	track, err := prod.GetTrack(media, codec)
 	if err != nil {
 		_ = prod.Stop()
 		s.wyzeFailed(cam, report, errWyzeFailed)
 		return
 	}
-	track.Input = cam.wyzeFeed(codec)
-	cam.session.set(sessionOf(prod))
+	feed := cam.wyzeFeed(codec)
+	session := sessionOf(prod)
+	cam.session.set(session)
+	_, canTalk := voiceOf(session)
 
 	width, height := spsSize(codec)
-	report <- func() {
-		cam.feed.Lock()
-		if cam.recv == nil {
-			cam.recv = core.NewReceiver(&core.Media{Kind: core.KindVideo, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{codec}}, codec)
+	// Dial returns after probing the codecs. The producer can still end
+	// without delivering any frames. Only announce live from its first
+	// actual video packet, or the engine clears the recovery budget early.
+	announced := false
+	track.Input = func(p *core.Packet) {
+		if !announced {
+			announced = true
+			report <- func() {
+				cam.feed.Lock()
+				if cam.recv == nil {
+					cam.recv = newVideoFeed(codec)
+				}
+				cam.feed.Unlock()
+				cam.status.setLive("h264", width, height, 0)
+				cam.status.Talk = canTalk
+				if control, ok := session.(interface{ SetResolution(byte) error }); ok {
+					cam.resize = control.SetResolution
+				}
+				cam.status.Route = ptr("lan") // The Wyze source is LAN TUTK only, searched or not
+				if d.found != "" {
+					// Redials go to the found address until the source changes.
+					cam.wyze.host = d.found
+					s.log.Info("lan_search", Entry{Camera: cam.cfg.ID, Msg: "found the camera by a LAN search"})
+				}
+				s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
+			}
 		}
-		cam.feed.Unlock()
-		cam.status.setLive("h264", width, height, 0)
-		cam.status.Route = ptr("lan") // go2rtc's Wyze source is LAN TUTK only, searched or not
-		if d.found != "" {
-			// Redials go to the found address until the source changes.
-			cam.wyze.host = d.found
-			s.log.Info("lan_search", Entry{Camera: cam.cfg.ID, Msg: "found the camera by a LAN search"})
+		feed(p)
+	}
+	stopped := func() {
+		if announced {
+			s.wyzeFailed(cam, report, errWyzeStopped)
+		} else {
+			s.wyzeFailed(cam, report, errWyzeProbe)
 		}
-		s.log.Info("live", Entry{Camera: cam.cfg.ID, Msg: quality})
 	}
 
 	stall := time.Duration(videoStall.Load())
 	cam.lastVideo.Store(time.Now().UnixNano())
 	ended := make(chan error, 1)
-	go func() { ended <- prod.Start() }()
+	// The LAN producer's Start is a read loop. A five-second packet deadline
+	// returns without closing DTLS. Re-enter on that same producer only
+	// after actual video progress. A second timeout without video, a hard
+	// error or the watchdog ends the session as usual.
+	go func() {
+		for {
+			before := cam.lastVideo.Load()
+			err := prod.Start()
+			last := cam.lastVideo.Load()
+			if !errors.Is(err, os.ErrDeadlineExceeded) || last == before || time.Since(time.Unix(0, last)) >= stall {
+				ended <- err
+				return
+			}
+			select {
+			case <-stop:
+				ended <- err
+				return
+			default:
+			}
+		}
+	}()
 	check := time.NewTicker(stall / 4)
 	defer check.Stop()
 	for {
@@ -489,7 +590,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		case <-ended:
 			cam.session.set(nil)
 			_ = prod.Stop()
-			s.wyzeFailed(cam, report, errWyzeStopped)
+			stopped()
 			return
 		case <-check.C:
 			// Video stopped while the session lives on (audio still coming): not live any more.
@@ -499,7 +600,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 			cam.session.set(nil)
 			_ = prod.Stop()
 			<-ended
-			s.wyzeFailed(cam, report, errWyzeStopped)
+			stopped()
 			return
 		}
 	}
@@ -507,7 +608,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 
 // withParams puts this producer's SPS and PPS before a keyframe that has
 // none. The camera's receiver keeps the codec of its first player, and
-// go2rtc's WebRTC sender prepends that codec's SPS and PPS to a bare IDR,
+// the WebRTC sender prepends that codec's SPS and PPS to a bare IDR,
 // which after a quality switch would be the other resolution's.
 func withParams(payload, ps []byte) []byte {
 	if len(ps) == 0 || !h264.IsKeyframe(payload) || bytes.IndexByte(h264.NALUTypes(payload), h264.NALUTypeSPS) >= 0 {
@@ -532,6 +633,18 @@ func (cam *camera) wyzeFeed(codec *core.Codec) func(*core.Packet) {
 			first, started = p.Timestamp, true
 		}
 		ts := base + (p.Timestamp - first)
+		// A live resize changes the in-band SPS. Never prepend the old
+		// resolution to a later IDR that has no parameter sets of its own.
+		if w, h, ok := frameSize(p.Payload); ok {
+			cam.size.Store(uint64(w)<<32 | uint64(h))
+			c := h264.AVCCToCodec(p.Payload)
+			sps, pps := h264.GetParameterSet(c.FmtpLine)
+			if len(sps) > 0 && len(pps) > 0 {
+				ps = h264.JoinNALU(sps, pps)
+			} else {
+				ps = nil
+			}
+		}
 		payload := withParams(p.Payload, ps)
 		cam.feed.Lock()
 		if cam.recv != nil {

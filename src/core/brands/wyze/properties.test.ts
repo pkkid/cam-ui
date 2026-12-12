@@ -63,7 +63,7 @@ describe("Wyze property map", () => {
     expect(controlFor("XX_NEW1", "power")).toBeNull();
   });
 
-  it("maps spotlight on HL_CAM4 only, from P1063 as the 2026-12-06 capture showed, and no other light or picture setting", () => {
+  it("does not infer a spotlight command from a change in P1063", () => {
     // Only HL_CAM4#2 had its spotlight toggled between the two runs (1 off, 2 on), and only P1063 moved (#138).
     const runs = ["properties.before.json", "properties.json"].map(
       (f) => (JSON.parse(readFileSync(join(CAPTURES, f), "utf8")) as { cameras: Record<string, Record<string, string>> }).cameras,
@@ -71,10 +71,9 @@ describe("Wyze property map", () => {
     const [before, after] = runs;
     expect(before?.["HL_CAM4#2"]?.P1063).toBe("2");
     expect(after?.["HL_CAM4#2"]?.P1063).toBe("1");
-    expect(controlFor("HL_CAM4", "spotlight")).toMatchObject({ via: "property", pids: ["P1063"], on: "2", off: "1", read: { pid: "P1063", on: "2", off: "1" } });
-    expect(controlFor("HL_CAM4", "spotlight")?.source).toContain("2026-12-06");
+    expect(controlFor("HL_CAM4", "spotlight")).toBeNull();
     for (const [model, controls] of Object.entries(WYZE_PROPERTY_MAP)) {
-      if (model !== "HL_CAM4") expect(controls.spotlight, model).toBeUndefined();
+      expect(controls.spotlight, model).toBeUndefined();
     }
     // Not in property_list on HL_CAM4 (they need P2P), and not captured on WYZE_CAKP2JFUS: unmapped on both.
     for (const model of ["HL_CAM4", "WYZE_CAKP2JFUS"]) {

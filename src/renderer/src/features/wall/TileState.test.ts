@@ -30,6 +30,18 @@ const tile = (look: TileLook, retrying = false) => renderToStaticMarkup(createEl
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("connection progress", () => {
+  it("names each stage until a frame arrives", async () => {
+    const { camera, stream } = await load(demoEngine(), DEMO_IDS.garage);
+    const look = retryingLook(tileLook(camera, stream, NOW), camera.displayName);
+    for (const stage of [1, 2, 3] as const) {
+      const html = renderToStaticMarkup(createElement(TileState, { look, width: 420, stage }));
+      expect(html).toContain(stage + "/3");
+      expect(html).toContain(["Connecting", "Opening stream", "Waiting for video"][stage - 1]);
+    }
+  });
+});
+
 describe("Try Wyze cloud on the tile", () => {
   it("shows beside Retry on an offline camera that offers the cloud path (demo Garage)", async () => {
     const { camera, stream } = await load(demoEngine(), DEMO_IDS.garage);

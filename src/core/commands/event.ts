@@ -88,6 +88,7 @@ export const commands: AnyCommand[] = [
       cameras: z.array(ref("camera")).min(1).max(50).optional().describe("Only these cameras (ids or exact names)."),
       types: z.array(z.enum(EVENT_TYPES)).min(1).optional().describe("Only these event types."),
       since: z.iso.datetime({ offset: true }).optional().describe("Only events at or after this ISO 8601 time."),
+      before: z.iso.datetime({ offset: true }).optional().describe("Only events earlier than this ISO 8601 time."),
       limit: z.number().int().min(1).max(MAX_EVENT_LIMIT).optional().describe(`Most events to list (default ${DEFAULT_EVENT_LIMIT}).`),
     }),
     effect: "query",
@@ -105,12 +106,13 @@ export const commands: AnyCommand[] = [
         }
       }
       const limit = p.limit ?? DEFAULT_EVENT_LIMIT;
+      const before = p.before === undefined ? undefined : new Date(p.before).toISOString();
       const since = p.since === undefined ? undefined : new Date(p.since).toISOString();
       const settings = await ctx.settings.get();
       const out: EventView[] = [];
       for (const { backend, cameras } of await eventSources(ctx, only)) {
         const names = new Map<CameraId, string>(cameras.map((c) => [c.id, displayName(c, settings)]));
-        const events = (await backend.events?.({ cameras: cameras.map((c) => c.id), ...(p.types ? { types: p.types } : {}), ...(since ? { since } : {}), limit })) ?? [];
+        const events = (await backend.events?.({ cameras: cameras.map((c) => c.id), ...(p.types ? { types: p.types } : {}), ...(since ? { since } : {}), ...(before ? { before } : {}), limit })) ?? [];
         for (const e of events) {
           const name = names.get(e.camera);
           if (name !== undefined) out.push({ ...e, name });

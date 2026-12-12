@@ -103,6 +103,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     return {
       camera: c.id,
       state: "live",
+      talk: c.capabilities.includes("talk"),
       path,
       reason: s.reason,
       route: s.route,
@@ -182,14 +183,14 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
   /** One camera's status with the stream server's numbers, where the world says it streams. */
   const realStatusOf = (dc: DemoCamera, index: number, live: Map<M.CameraId, M.StreamStatus>): M.StreamStatus => {
     const simulated = statusOf(dc, index);
-    // Offline, off and a camera restart are the world's to say.
+    // Preserve the scenario's connecting and reconnecting states even with real demo clips.
     const r = live.get(dc.camera.id);
-    if (simulated.state === "offline" || simulated.state === "off" || world.restartingUntil(dc.camera.id) !== null) {
+    if (simulated.state !== "live") {
       return { ...simulated, viewers: r?.viewers ?? 0 };
     }
     const reason = pinned.has(dc.camera.id) ? "override" : dc.stream.reason;
     if (!r) return { ...simulated, state: "connecting", route: null, codec: null, width: null, height: null, fps: null, kbps: null, viewers: 0, lastError: null };
-    return { ...r, path: r.path ?? simulated.path, ...(reason ? { reason } : {}) };
+    return { ...r, talk: simulated.talk, path: r.path ?? simulated.path, ...(reason ? { reason } : {}) };
   };
 
   const realStatus = async (real: RealStreamServer, camera?: M.CameraId): Promise<M.StreamStatus[]> => {
@@ -227,6 +228,11 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
         return server.connect(camera, offer);
       }
       throw new BackendError("stream_error", "Demo video needs the stream server (pnpm streamd).");
+    },
+    talk: async (camera, _viewer, action) => {
+      if (action === "stop") return null;
+      playable(camera);
+      return { codec: "aac", rate: 16_000 };
     },
     restart: async (camera) => {
       await world.gate();

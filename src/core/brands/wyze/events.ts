@@ -8,8 +8,8 @@
  * Cameras go in batches, each request through the client's shared limiter;
  * pages follow `next_page`, newest first.
  *
- * `event()` and `eventMedia()` look one event up by id: one request for
- * only the camera the id names, in a two-second window around its time.
+ * `event()` and `eventMedia()` look up an event near its timestamp.
+ * Simultaneous requests share one window across the requested cameras.
  *
  * Media URLs in `file_list` are signed and short-lived. They are never
  * stored, logged or returned: `eventMedia` reads the event again on every
@@ -166,7 +166,8 @@ export async function listEvents(ctx: WyzeContext, query: M.EventQuery): Promise
   const now = ctx.clock();
   const begin = query.since ? Date.parse(query.since) : now - DEFAULT_WINDOW_MS;
   // Nothing has happened after now; never send Wyze an inverted range.
-  if (!(begin <= now)) return [];
+  const until = query.before ? Math.min(now, Date.parse(query.before) - 1) : now;
+  if (!(begin <= until)) return [];
   const types = query.types ? new Set(query.types) : null;
   const stored = await connections(ctx, ids);
   const byMac = new Map<string, M.CameraId>();
@@ -179,7 +180,7 @@ export async function listEvents(ctx: WyzeContext, query: M.EventQuery): Promise
   const seen = new Set<string>();
   for (let i = 0; i < macs.length; i += EVENT_BATCH) {
     const batch = macs.slice(i, i + EVENT_BATCH);
-    let end = now;
+    let end = until;
     let kept = 0;
     for (;;) {
       const { list, more } = await page(ctx, batch, begin, end, EVENT_PAGE);
@@ -190,13 +191,13 @@ export async function listEvents(ctx: WyzeContext, query: M.EventQuery): Promise
         const camera = byMac.get(mac);
         if (!camera) continue;
         const ev = toEvent(raw, camera);
-        if (!ev || seen.has(ev.id) || (types && !types.has(ev.type))) continue;
+        if (!ev || Number(raw.event_ts) > end || Number(raw.event_ts) < begin || seen.has(ev.id) || (types && !types.has(ev.type))) continue;
         seen.add(ev.id);
         out.push(ev);
         kept++;
       }
       // Next page: everything older than the oldest event on this one.
-      if (!more || list.length === 0 || kept >= limit || !Number.isFinite(oldest) || oldest - 1 < begin) break;
+      if (!more || list.length === 0 || kept >= limit || !Number.isFinite(oldest) || oldest > end || oldest - 1 < begin) break;
       end = oldest - 1;
     }
   }
@@ -276,6 +277,43 @@ function isMp4(b: Uint8Array): boolean {
 /** How far either side of an id's time a lookup asks, in case Wyze's range is exclusive. */
 export const LOOKUP_WINDOW_MS = 1000;
 
+// Group simultaneous visible rows into a single list request. Never cache
+// signed links. A sparse selection can span more than one page, so look up
+// a missing row individually when the batch was truncated.
+type PendingRow = { mac: string; ts: number; wyzeId: string; resolve: (row: WyzeEvent | null) => void; reject: (error: unknown) => void };
+const pending = new WeakMap<WyzeContext, PendingRow[]>();
+
+function batchRow(ctx: WyzeContext, mac: string, ts: number, wyzeId: string): Promise<WyzeEvent | null> {
+  return new Promise((resolve, reject) => {
+    let rows = pending.get(ctx);
+    if (!rows) {
+      const batch: PendingRow[] = [];
+      rows = batch;
+      pending.set(ctx, batch);
+      setTimeout(() => {
+        pending.delete(ctx);
+        for (let i = 0; i < batch.length; i += EVENT_BATCH) void readRows(ctx, batch.slice(i, i + EVENT_BATCH));
+      }, 20);
+    }
+    rows.push({ mac, ts, wyzeId, resolve, reject });
+  });
+}
+
+async function readRows(ctx: WyzeContext, rows: PendingRow[]): Promise<void> {
+  try {
+    const times = rows.map((r) => r.ts);
+    const macs = [...new Set(rows.map((r) => r.mac))];
+    const { list, more } = await page(ctx, macs, Math.min(...times) - LOOKUP_WINDOW_MS, Math.max(...times) + LOOKUP_WINDOW_MS, EVENT_PAGE);
+    for (const row of rows) {
+      const hit = list.find((e) => e.event_id === row.wyzeId && e.event_ts === row.ts && typeof e.device_id === "string" && normalMac(e.device_id) === row.mac);
+      if (!hit && rows.length > 1 && (more || list.length >= EVENT_PAGE)) void readRows(ctx, [row]);
+      else row.resolve(hit ?? null);
+    }
+  } catch (err) {
+    for (const row of rows) row.reject(err);
+  }
+}
+
 /**
  * Lookups running now, by event id: callers that ask for the same event
  * while one runs (a thumbnail and its clip) share it. An entry holds the
@@ -285,8 +323,8 @@ export const LOOKUP_WINDOW_MS = 1000;
 const lookups = new WeakMap<WyzeContext, Map<M.EventId, Promise<{ raw: WyzeEvent; camera: M.CameraId } | null>>>();
 
 /**
- * One event by Cam UI's id: one get_event_list for only the camera the id
- * names, within `LOOKUP_WINDOW_MS` of its time. Null when the id is not a
+ * One event by Cam UI's id. Batched lookups still require an exact
+ * camera, event id and timestamp match. Null when the id is not a
  * Wyze event id or Wyze no longer has the event.
  */
 function lookup(ctx: WyzeContext, id: M.EventId): Promise<{ raw: WyzeEvent; camera: M.CameraId } | null> {
@@ -300,8 +338,7 @@ function lookup(ctx: WyzeContext, id: M.EventId): Promise<{ raw: WyzeEvent; came
     const conn = (await connections(ctx, [parsed.camera]))[parsed.camera];
     if (!conn?.mac) return null;
     const mac = normalMac(conn.mac);
-    const { list } = await page(ctx, [conn.mac], parsed.ts - LOOKUP_WINDOW_MS, parsed.ts + LOOKUP_WINDOW_MS, EVENT_PAGE);
-    const raw = list.find((e) => e.event_id === parsed.wyzeId && e.event_ts === parsed.ts && typeof e.device_id === "string" && normalMac(e.device_id) === mac);
+    const raw = await batchRow(ctx, mac, parsed.ts, parsed.wyzeId);
     return raw ? { raw, camera: parsed.camera } : null;
   })();
   running.set(id, p);

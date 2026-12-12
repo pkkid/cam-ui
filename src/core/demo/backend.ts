@@ -440,7 +440,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       const withEvents = new Set(fx.cameras.filter((dc) => dc.camera.capabilities.includes("events")).map((dc) => dc.camera.id));
       const cameras = query.cameras ? new Set(query.cameras) : null;
       const types = query.types ? new Set(query.types) : null;
-      const out = fx.events.filter((e) => withEvents.has(e.camera) && (!cameras || cameras.has(e.camera)) && (!types || types.has(e.type)) && (!query.since || e.at >= query.since));
+      const out = fx.events.filter((e) => withEvents.has(e.camera) && (!cameras || cameras.has(e.camera)) && (!types || types.has(e.type)) && (!query.since || e.at >= query.since) && (!query.before || e.at < query.before));
       return clone(query.limit !== undefined ? out.slice(0, Math.max(0, query.limit)) : out);
     },
     // Thumbnails: the camera's scene as a small PNG. Clips: the scene's short MP4 from the demo clips folder.

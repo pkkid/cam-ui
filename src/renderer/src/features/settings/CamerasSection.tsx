@@ -8,8 +8,8 @@
  * button never names a brand itself). Re-import is disabled while no
  * account is signed in, or while the engine does not offer `camera.import`.
  *
- * Every change is `app.cameras.set` (local to this computer, never sent to
- * the brand): group, hidden, a local name, and the wall order. A drag (or
+ * Group, visibility and name use `app.cameras.set`. Wall order uses
+ * `app.cameras.order`. All are local to this computer. A drag (or
  * Move up and down) gives every camera whose place changed its new index as
  * `order`, so the order is explicit from then on and survives a restart.
  * Stream path (`stream.path.set`: Auto or a path the camera offers, in
@@ -36,18 +36,13 @@ import { ChoiceSelect, FormDialog, useSettingsWrite } from "./parts";
 
 const NO_GROUP = "__none";
 
-/** Saves a new wall order: one `app.cameras.set` per camera that moved, then one refetch. */
+/** Saves a new wall order: one `app.cameras.order` for all moved cameras, then one refetch. */
 async function saveOrder(cameras: ReadonlyArray<CameraView>, ids: ReadonlyArray<string>): Promise<void> {
   const writes = orderWrites(cameras, ids);
   if (writes.length === 0) return;
-  for (const w of writes) {
-    const res = await execute("app.cameras.set", w);
-    if (!res.ok) {
-      toast.error("Couldn't change the wall order", { detail: res.error.message });
-      break;
-    }
-  }
-  invalidate(affectedBy("app.cameras.set"));
+  const res = await execute("app.cameras.order", { positions: writes });
+  if (!res.ok) toast.error("Couldn't change the wall order", { detail: res.error.message });
+  invalidate(["app.settings.get", "camera."]);
 }
 
 export type Reimport = { label: string; params: { brand?: string }; blocked: string | null };

@@ -95,6 +95,7 @@ export interface IpcMainLike {
 
 export type IpcOptions = {
   engine: Engine;
+  microphone?: ReturnType<typeof microphoneGate>;
   /** True for URLs of the app's own pages. */
   isAppUrl(url: string): boolean;
   /** Sends a host event to every open window. */
@@ -128,6 +129,9 @@ export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void 
     // Only the known option crosses: `fresh`, and only as a real boolean.
     const fresh = !!options && typeof options === "object" && (options as { fresh?: unknown }).fresh === true;
     const name = typeof id === "string" ? id : String(id);
+    // Invalidate immediately, even if a start is still waiting for the speaker.
+    const grant = name === "stream.talk.start" ? opts.microphone?.begin() : undefined;
+    if (name === "stream.talk.stop") opts.microphone?.cancel();
     let res: ExecuteResult;
     try {
       res = await opts.engine.execute(name, params, fresh ? { fresh } : undefined);
@@ -140,6 +144,7 @@ export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void 
       opts.onWithheld?.(name, leak);
       return withheld();
     }
+    if (res.ok) grant?.();
     return res;
   });
 
@@ -193,6 +198,22 @@ export function caughtKey(input: KeyInput, platform: string): string | null {
 // ---------------------------------------------------------------------------
 // Permissions
 
+/** At most one audio request, only after a successful Talk start on this hold. */
+export function microphoneGate(now = Date.now) {
+  let generation = 0;
+  let expires = 0;
+  const cancel = () => { generation++; expires = 0; };
+  return {
+    cancel,
+    begin() {
+      cancel();
+      const hold = generation;
+      return () => { if (hold === generation) expires = now() + 5000; };
+    },
+    allowed: () => now() < expires,
+  };
+}
+
 /** What a permission request carries that the policy reads (Electron's `details`). */
 export type PermissionRequest = {
   permission: string;
@@ -205,8 +226,7 @@ export type PermissionRequest = {
 /**
  * The session's permission policy (docs/architecture/security.md#window-lockdown):
  * every permission is denied, except the microphone for the app's own page
- * while Talk is held on a camera. Talk comes in a later milestone, so in M1
- * `talking()` is always false and nothing is ever granted.
+ * while Talk is held on a camera.
  */
 export function allowPermission(req: PermissionRequest, ctx: { isAppUrl(url: string): boolean; talking(): boolean }): boolean {
   if (req.permission !== "media") return false;

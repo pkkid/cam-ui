@@ -24,7 +24,7 @@
  * never changes the border; focus and a drop target show the ring outside it.
  */
 import { Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
-import { type CSSProperties, type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { StatusDot, cameraStatus, trackWrite, withMissingDetails } from "~/components/ui/status";
@@ -37,17 +37,14 @@ import { lightWrite, type TileActions } from "./TileMenu";
 import { CameraVideo } from "./CameraVideo";
 import { MOTION_MS, motionTimes, streamBadge, type TileLook, withMotion } from "./cameraState";
 import { TileState } from "./TileState";
+import { useCameraAudio } from "~/features/wall/useCameraAudio";
 import { dialsOnViewer, playerWanted, playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
 import type { WallSettings } from "./useWallPrefs";
-
-/** The drag payload type: a camera id. */
-export const DRAG_TYPE = "application/x-cam-ui-camera";
 
 type Props = {
   camera: CameraView;
   stream: StreamStatus | undefined;
   look: TileLook;
-  index: number;
   /** The tile's size in px, and whether it letterboxes ("1 x 1"). */
   width: number;
   height: number;
@@ -58,8 +55,6 @@ type Props = {
   retrying: boolean;
   onTurnOn?: () => void;
   turnOnTitle?: string;
-  /** Another tile was dropped on this one. */
-  onSwap: (fromId: string) => void;
   /** Settings' Wall options (names, badge, small-tile quality, background streams). */
   wall: WallSettings;
   /** The camera's saved quality (`stream.quality.set`), if any. */
@@ -85,17 +80,19 @@ async function switchLight(camera: CameraView, light: TileActions["light"]): Pro
 const QUALITY_SETTLE_MS = 800;
 
 export function CameraTile(props: Props) {
-  const { camera, stream, index, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, onSwap, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot } = props;
-  const [dropping, setDropping] = useState(false);
+  const { camera, stream, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot } = props;
+  const [switching, setSwitching] = useState(false);
 
   const tile = useRef<HTMLDivElement>(null);
   const inView = useInView(tile);
   const hidden = useHiddenTooLong(wall.keepStreams);
   const playable = playerWanted(props.look.picture, stream);
   const keepFrame = useRef<(() => void) | null>(null);
-  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch, keepFrame, dialsOnViewer(stream));
+  const [playerRetry, setPlayerRetry] = useState(0);
+  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch + playerRetry, keepFrame, dialsOnViewer(stream));
   const motion = useMotion(camera.id);
   // "Missing connection details" on its state as on its watermark.
+  useCameraAudio(rtc.listen, rtc.state === "live" && !muted, 1);
   const look = withMissingDetails(withConnection(withMotion(props.look, camera.displayName, motion.at, motion.now), rtc.state, camera.displayName));
   const status = cameraStatus(look.look);
   const badge = wall.showBadge ? streamBadge(stream) : null;
@@ -114,25 +111,6 @@ export function CameraTile(props: Props) {
       onSnapshot();
     }
   };
-  const onDragStart = (e: DragEvent<HTMLDivElement>) => {
-    e.dataTransfer.setData(DRAG_TYPE, camera.id);
-    e.dataTransfer.effectAllowed = "move";
-  };
-  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE);
-  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (!accepts(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    setDropping(true);
-  };
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    setDropping(false);
-    if (!accepts(e)) return;
-    e.preventDefault();
-    const from = e.dataTransfer.getData(DRAG_TYPE);
-    if (from && from !== camera.id) onSwap(from);
-  };
-
   return (
     <div
       ref={tile}
@@ -142,25 +120,19 @@ export function CameraTile(props: Props) {
       data-camera={camera.id}
       data-state={look.look}
       data-rtc={rtc.state}
-      draggable
-      onDoubleClick={onOpen}
+      onDoubleClick={(e) => { if (!(e.target as Element).closest("button")) onOpen(); }}
       onKeyDown={onKeyDown}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDragLeave={() => setDropping(false)}
-      onDragEnd={() => setDropping(false)}
-      onDrop={onDrop}
       style={{ width, height, ...style }}
       className={cn(
-        "group/tile relative cursor-default select-none overflow-hidden rounded-xl border border-border/60 bg-muted outline-none",
+        "group/tile relative cursor-grab select-none overflow-hidden rounded-xl border border-border/60 bg-muted outline-none",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        dropping && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+        "data-[dragging]:cursor-grabbing data-[dragging]:opacity-60 data-[dropping]:ring-2 data-[dropping]:ring-ring data-[dropping]:ring-offset-2 data-[dropping]:ring-offset-background",
       )}
     >
-      {look.picture !== "none" && (
-        <CameraVideo camera={camera} stream={rtc.stream} rtc={rtc.state} muted={muted} fit={fill ? "contain" : "cover"} dim={look.picture === "dim"} index={index} keepFrame={keepFrame} />
+      {(look.picture !== "none" || look.state === "offline") && (
+        <CameraVideo key={camera.id} offline={look.state === "offline"} camera={camera} stream={rtc.stream} onFrame={rtc.frame} muted={muted} fit={fill ? "contain" : "cover"} dim={look.picture === "dim"} keepFrame={keepFrame} />
       )}
-      <TileState look={look} width={width} onRetry={onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
+      <TileState stage={rtc.state === "waiting" ? 3 : props.look.state === "live" ? 2 : 1} look={look} width={width} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
 
       {badge && (
         <VideoChip mono className="absolute top-2.5 left-2.5 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">
@@ -182,8 +154,11 @@ export function CameraTile(props: Props) {
             aria-label={actions.light.label}
             aria-pressed={actions.light.on}
             title={actions.light.blocked ?? `${actions.light.label} ${actions.light.on ? "on" : "off"}`}
-            onClick={() => void switchLight(camera, actions.light)}
-            disabled={actions.light.blocked !== null}
+            onClick={() => {
+              setSwitching(true);
+              void switchLight(camera, actions.light).finally(() => setSwitching(false));
+            }}
+            disabled={switching || actions.light.blocked !== null}
           >
             {actions.light.on ? <Lightbulb /> : <LightbulbOff />}
           </VideoChipButton>
@@ -233,7 +208,7 @@ function useMotion(id: string): { at: Iso | null; now: number } {
 function useTileQuality(camera: CameraView, stream: StreamStatus | undefined, width: number, saved: Quality | undefined, small: Quality, playing: boolean): void {
   const want = qualityFor(width, saved, small);
   const current = stream?.state === "live" ? playingQuality(stream.height) : null;
-  const switchable = !saved && playing && width > 0 && camera.capabilities.includes("quality");
+  const switchable = stream?.path !== "webrtc" && !saved && playing && width > 0 && camera.capabilities.includes("quality");
   useEffect(() => {
     if (!switchable || current === null || current === want) return;
     const t = setTimeout(() => void execute("stream.quality.set", { camera: camera.id, quality: want, save: false }), QUALITY_SETTLE_MS);

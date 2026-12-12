@@ -141,7 +141,7 @@ async function streamdSmoke(bin) {
   }
   const ready = await readyLine(streamd);
   if (ready.exit !== 0) fail(`The packaged stream server exited ${ready.exit} after stdin closed`);
-  log(`streamd: ${streamd}${arches.length ? ` (${arches.join(", ")})` : ""} ready on port ${ready.port}`);
+  log(`streamd: ${streamd}${arches.length ? ` (${arches.join(", ")})` : ""} ready on stdio v${ready.protocol}`);
 }
 
 // ---------------------------------------------------------------------------

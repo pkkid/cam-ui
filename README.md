@@ -46,19 +46,20 @@ AI agents can check on your cameras too.
 ```text
 Wyze cloud ◄── sign-in, camera list, settings, events ── Cam UI (Electron)
                                                             │
-cameras ◄── direct on your network (or Wyze WebRTC) ── stream server (local) ──► the window
+cameras ◄── direct on your network (or Wyze WebRTC) ── camera worker ──► the window
 ```
 
-The Electron app talks to Wyze for your account. A small local stream
-server, built on [go2rtc](https://github.com/AlexxIT/go2rtc), connects to
-the cameras and hands their video to the window. Your tokens and camera keys
-stay in your system keychain. Details: [docs/architecture/overview.md](docs/architecture/overview.md).
+The Electron app talks to Wyze for your account. A separate Go worker
+connects to the cameras. It takes commands over private pipes and delivers
+video to the window over local WebRTC. See the
+[architecture](docs/architecture/overview.md) and the
+[streaming reliability plan](docs/wyze-streaming.md).
 
 ## Development
 
-Nothing to build yet. When there is, it will follow Mesh UI's setup: pnpm,
-Electron with electron-vite, React 19, TypeScript, Tailwind CSS v4, plus Go
-for the stream server. `pnpm check` runs typecheck, tests and the build.
+Run `pnpm streamd` to build the worker and `pnpm check` for type checking,
+tests and the app build. On Linux, `pnpm test:streaming` runs the
+headless playback and recovery checks without a Wyze account.
 
 Contributors and AI agents: read [AGENTS.md](AGENTS.md) first.
 

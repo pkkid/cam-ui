@@ -17,8 +17,8 @@ home, and the pictures themselves.
 
 ## Threat model
 
-In scope: other users and processes on the LAN, other local apps reaching
-the stream server's port, a compromised or malicious web page in the window,
+In scope: other users and processes on the LAN, other local apps attempting
+to control the worker, a compromised or malicious web page in the window,
 an AI agent with MCP access doing more than the user meant (including text
 in event or camera names written to mislead it), logs and crash reports
 leaking secrets, and accidental commits of real data.
@@ -49,7 +49,7 @@ removed while the other brands' sections stay. Writes are atomic and `0600`
 | --- | --- |
 | Electron main (engine) | Every brand's tokens and API keys, camera keys, stream source URLs (signaling URLs, client ids and ICE credentials included) |
 | Stream server | Source URLs for the cameras it serves, with their keys, signaling URLs, client ids and ICE credentials (from stdin, in memory only), a random API token |
-| Renderer | Nothing secret. No tokens, keys, source URLs, brand URLs, or the stream server's port or token |
+| Renderer | Nothing secret. No tokens, keys, source URLs, brand URLs, or the worker's pipe or token |
 
 These rules are the same for every brand ([brands.md](brands.md)). A
 password in an RTSP URL is a secret exactly as a Wyze token is, and so is
@@ -60,9 +60,9 @@ IPC, MCP, the audit log, streamd's log or an error.
 
 - Camera keys and source URLs reach the stream server only on its stdin. Never argv (other
   users can read process arguments), never the environment, never a file.
-- The stream server listens on `127.0.0.1` only, on a random port, and
-  refuses any request without its bearer token. It never binds `0.0.0.0`
-  and has no CORS headers, so a web page cannot use it.
+- The camera worker receives commands over inherited stdin and responds
+  on stdout. Each request requires the per-child bearer token. The worker
+  opens no HTTP control socket. Signaling and media remain separate.
 - The bridge (`src/main/ipc.ts`) checks every result and host event before
   it leaves main. One holding a `StreamSource` or a field named like a
   secret (`token`, `accessToken`, `apiKey`, `keyId`, `password`, `enr`,
@@ -90,9 +90,11 @@ Mesh UI's `web-contents-created` lockdown, unchanged: no off-app
 navigation or redirects, no popups (an `https` link opens in the browser),
 no webviews. Permissions are denied except `media` for the microphone
 (audio only), granted only while Talk is held on a camera that supports it
-(later), and only for the app's own origin. Until Talk exists the
-microphone path is a stub that always denies (`allowPermission` in
-`src/main/ipc.ts`).
+and only for the main window's own top frame and origin. A successful
+`stream.talk.start` allows one request within five seconds. Stop, blur,
+navigation and session changes revoke any pending grant, including a late
+start response. Releasing Talk stops the tracks and encoder. No microphone
+audio goes to disk. See `microphoneGate` in `src/main/ipc.ts`.
 
 ## Event media
 

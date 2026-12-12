@@ -263,9 +263,20 @@ describe("parseStatus", () => {
     ...over,
   });
 
+  it("only propagates an explicit boolean for viewer demand", () => {
+    const rows = parseStatus({ cameras: [cam({ onDemand: true }), cam({ onDemand: "false" })] });
+    expect(rows.map(r => r.onDemand)).toEqual([true, undefined]);
+  });
+
   it("accepts every route the contract names, direct included", () => {
     const out = parseStatus({ cameras: ["lan", "direct", "relay"].map((route) => cam({ route })) });
     expect(out.map((s) => s.route)).toEqual(["lan", "direct", "relay"]);
+  });
+
+  it("passes only known media failure causes from the server", () => {
+    const cameras = ["video_stopped", "media_probe", "untrusted"].map(cause =>
+      cam({ state: "offline", lastError: { code: "timeout", message: "m", at, cause } }));
+    expect(parseStatus({ cameras }).map(s => s.lastError?.cause)).toEqual(["video_stopped", "media_probe", undefined]);
   });
 
   it("reads an unknown route as null", () => {

@@ -14,13 +14,13 @@ const echoing = (echo: boolean, delay = 0): StreamdOptions => ({
   command: process.execPath,
   args: [
     "-e",
-    `const http = require("node:http"), readline = require("node:readline");
+    `const readline = require("node:readline");
 let token = null;
-const srv = http.createServer((req, res) => { res.statusCode = token && req.headers.authorization === "Bearer " + token ? 200 : 401; res.end('{"cameras":[]}'); });
-srv.listen(0, "127.0.0.1", () => process.stdout.write(JSON.stringify({ ready: true, port: srv.address().port }) + "\\n"));
+process.stdout.write(JSON.stringify({ready: true, protocol: 2}) + "\\n");
 readline.createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.type === "hello") token = m.token;
+  if (m.type === "request") process.stdout.write(JSON.stringify({ id: m.id, status: token === m.token ? 200 : 401 }) + "\\n");
   if (m.type === "cameras" && ${echo}) setTimeout(() => process.stderr.write(JSON.stringify({ event: "applied", seq: m.seq }) + "\\n"), ${delay});
 });
 process.stdin.on("end", () => process.exit(0));`,
@@ -58,7 +58,7 @@ describe("StreamdProcess", () => {
     const proc = make(fakeOptions());
     proc.setCameras(CAMERAS);
     const ep = await proc.ready();
-    expect(ep.port).toBeGreaterThan(0);
+    expect(ep).not.toHaveProperty("port");
     expect(ep.token).toMatch(/^[0-9a-f]{64}$/);
     expect(proc.status).toBe("running");
 
@@ -67,10 +67,37 @@ describe("StreamdProcess", () => {
     const s = await seen(ep);
     expect(s.hello).toBe(true);
     // Nothing secret in argv or the environment.
-    expect(s.argv).toEqual(["--mode", "normal", "--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+    expect(s.argv).toEqual(["--mode", "normal", "--parent-pid", String(process.pid)]);
     expect(s.secretInEnv).toBe(false);
     // A second ready() reuses the running server.
     expect(await proc.ready()).toEqual(ep);
+  });
+
+  it("keeps status responsive during a blocked call and ignores a late reply", async () => {
+    const proc = make(fakeOptions());
+    const ep = await proc.ready();
+    const late = ep.request({ method: "GET", path: "/__fake/late" }, 30);
+    const expired = expect(late).rejects.toThrow("did not answer");
+    const slow = ep.request({ method: "GET", path: "/__fake/late" });
+    const status = await ep.request({ method: "GET", path: "/status" });
+    expect(await status.json()).toEqual({ cameras: [] });
+    await expired;
+    expect(await (await slow).text()).toBe("late");
+    expect((await seen(ep)).hello).toBe(true);
+  });
+
+  it("bounds pending requests, fails them on exit and never replays them", async () => {
+    const proc = make(fakeOptions());
+    const ep = await proc.ready();
+    const pending = Array.from({ length: 64 }, () => ep.request({ method: "POST", path: "/__fake/hang" }));
+    const settled = Promise.allSettled(pending);
+    await expect(ep.request({ method: "GET", path: "/status" })).rejects.toThrow("did not answer");
+    process.kill(proc.pid!, "SIGKILL");
+    expect((await settled).every(r => r.status === "rejected")).toBe(true);
+    await vi.waitFor(() => expect(restarts(proc)).toBe(1), SLOW);
+    const fresh = await proc.ready();
+    expect((await seen(fresh)).requests.some(r => r.path.includes("hang"))).toBe(false);
+    await expect(ep.request({ method: "GET", path: "/status" })).rejects.toThrow();
   });
 
   it("resends the camera list when it changes", async () => {
@@ -146,7 +173,7 @@ describe("StreamdProcess", () => {
     const proc = make(fakeOptions("slow-hello"));
     proc.setCameras(CAMERAS);
     const ep = await proc.ready();
-    const res = await fetch(`http://127.0.0.1:${ep.port}/status`, { headers: { Authorization: `Bearer ${ep.token}` } });
+    const res = await ep.request({ method: "GET", path: "/status" });
     expect(res.status).toBe(200);
   });
 

@@ -2,8 +2,8 @@
  * Camera (`#/camera/:id`, docs/ux/pages/camera.md, mockup 02-camera): one
  * camera, large. Full window width: the video on the left and a 340px panel
  * on the right, the panel under the video below 1100px (the view then
- * scrolls). Reads `camera.get` (every 60s), `stream.status` for the camera
- * (every 2s), `camera.list` (the switcher and Prev and Next, wall order) and
+ * scrolls). Reads `camera.list` (every 60s) with `camera.get` for
+ * unlisted references, `stream.status` for the camera (every 2s), and
  * `app.settings.get` (its saved quality).
  *
  * Snapshot uses the wall's `takeSnapshot` (M4.4). Pan models get the Pan
@@ -86,11 +86,15 @@ export function stepKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "
 
 export function CameraView({ params }: PageProps) {
   const ref = params.id ?? "";
-  const got = useQuery<Camera>("camera.get", { camera: ref }, { poll: true, enabled: ref !== "" });
-  const camera = got.data;
+  // A wall entry already contains the full CameraView. Reuse it while a
+  // background account refresh is slow or unavailable. Names still resolve
+  // through camera.get when a route does not contain a listed ID.
+  const list = useQuery<Camera[]>("camera.list", undefined, { poll: true });
+  const listed = list.data?.find(c => c.id === ref);
+  const got = useQuery<Camera>("camera.get", { camera: ref }, { poll: true, enabled: !listed && ref !== "" });
+  const camera = listed ?? got.data;
   const id = camera?.id;
   const streams = useQuery<StreamStatus[]>("stream.status", { camera: id }, { poll: true, enabled: id !== undefined });
-  const list = useQuery<Camera[]>("camera.list", undefined, { poll: true });
   const settings = useQuery<AppSettings>("app.settings.get");
   const commands = useCommands();
   const now = useNow(5000);
@@ -98,7 +102,7 @@ export function CameraView({ params }: PageProps) {
   const [retrying, setRetrying] = useState(false);
   const [connected, setConnected] = useState<TileLook | null>(null);
   const videoColumn = useRef<HTMLDivElement>(null);
-  useTopBarUpdated(got.fetchedAt);
+  useTopBarUpdated(listed ? list.fetchedAt : got.fetchedAt);
 
   const cameras = list.data ?? (camera ? [camera] : []);
   const stream = streams.data?.find((s) => s.camera === id);
@@ -152,7 +156,7 @@ export function CameraView({ params }: PageProps) {
   const retry = async () => {
     setRetrying(true);
     await write("stream.restart", { camera: camera.id }, `Could not reconnect ${camera.displayName}`);
-    await Promise.all([got.refetch({ fresh: true }), streams.refetch({ fresh: true })]);
+    await Promise.all([(listed ? list : got).refetch({ fresh: true }), streams.refetch()]);
     setRetrying(false);
   };
   const turnOn: { run?: () => void; title: string } = !camera.capabilities.includes("power")

@@ -17,7 +17,7 @@
  * (Secret Service over the D-Bus session bus) does not need a display.
  *
  * `--ensure-streamd` (what `pnpm dev` runs first) only builds the stream
- * server into resources/bin/ when it is missing and exits. Without Go it
+ * server into resources/bin/ when it is missing or stale. Without Go it
  * says so and exits 0: the app then shows simulated demo stream status.
  *
  * `--fake [command...]` (`pnpm dev:fake`) starts the fake Wyze
@@ -45,7 +45,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -77,11 +77,18 @@ export function streamdBinary(root, platform) {
 }
 
 /**
- * Builds the stream server when it is missing. Returns what it did:
+ * Builds the stream server when it is missing or stale. Returns what it did:
  * "present", "built", "no-go" or "failed". Never throws.
  */
 export function ensureStreamd({ root, platform, exists = existsSync, run = spawnSync, log = (l) => process.stderr.write(`${l}\n`) }) {
-  if (exists(streamdBinary(root, platform))) return "present";
+  const binary = streamdBinary(root, platform);
+  if (exists(binary)) {
+    const dir = join(root, "streamd");
+    const built = statSync(binary, { throwIfNoEntry: false })?.mtimeMs;
+    if (!built || !existsSync(dir) || !readdirSync(dir, { recursive: true }).some(name =>
+      /^(go\.(mod|sum)|.+\.go)$/.test(name) && !name.endsWith("_test.go") && statSync(join(dir, name)).mtimeMs > built
+    )) return "present";
+  }
   const go = run("go", ["version"], { stdio: "ignore" });
   if (go.error || go.status !== 0) {
     log("streamd: Go not found, so no stream server; demo shows simulated stream status. Install Go 1.26+ and run pnpm streamd.");

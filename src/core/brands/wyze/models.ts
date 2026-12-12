@@ -1,7 +1,7 @@
 /**
  * The Wyze models table: every camera model Cam UI knows, its name for
  * people, and the stream path it plays on. `tutk` models play over LAN TUTK
- * through streamd (go2rtc v1.10.0's `pkg/wyze`), and `webrtc` ones also over
+ * through the worker's LAN client, and `webrtc` ones also over
  * Wyze's KVS signaling (kvs.ts); `null` models are listed but not supported
  * yet (KVS only, Gwell or battery cameras). Models not in the
  * table are not supported either. Each model's controls are in properties.ts.
@@ -17,7 +17,7 @@ export type WyzeModel = {
   path: "tutk" | null;
   /**
    * Also plays over Wyze's WebRTC (KVS) signaling (kvs.ts): offered as a pin
-   * and as the engine's fallback after five failed TUTK tries. Only models
+   * and as the engine's fallback after two failed TUTK tries. Only models
    * the path capture (2026-12-10) shows answering `get-streams`. None
    * prefers it yet: that needs the capture or a named public report showing
    * the model is KVS only.
@@ -71,7 +71,7 @@ export const WYZE_MODELS: Readonly<Record<string, WyzeModel>> = {
 };
 
 /** What every supported camera can do: what the stream server provides. Controls come from the property map. */
-const STREAM_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot"];
+const STREAM_CAPABILITIES: readonly M.Capability[] = ["quality", "stream_path", "snapshot", "talk"];
 
 /** The model's entry; an unknown model is named by its id and not supported. */
 export function modelInfo(model: string): WyzeModel {

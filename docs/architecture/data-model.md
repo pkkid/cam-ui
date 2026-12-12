@@ -60,6 +60,7 @@ type Camera = {
 };
 
 type StreamStatus = {
+  onDemand?: boolean; // a viewer offer can open a closed source
   camera: CameraId;
   state: CameraState;
   path: StreamPath | null;
@@ -108,7 +109,7 @@ type SavedClip = EventView & { path: string; bytes: number; mimeType: string };
 // kvs: source, the signaling URL, client id and ICE credentials).
 type StreamSource = {
   camera: CameraId;
-  url: string;              // a go2rtc source URL: "wyze://...", "kvs:{...}", "rtsp://..."
+  url: string;              // a worker source such as "wyze://..." or "kvs:{...}"
   path: StreamPath | null;
 };
 ```

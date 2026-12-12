@@ -12,13 +12,15 @@ const maxLine = 4 << 20
 // CameraConfig is one camera from a "cameras" message. Source is secret: it
 // stays in memory and never reaches logs, errors or the HTTP API.
 type CameraConfig struct {
-	ID      string `json:"id"`
-	Source  string `json:"source"`
-	Path    string `json:"path"`
-	Quality string `json:"quality"`
+	OnDemand bool   `json:"onDemand,omitempty"`
+	ID       string `json:"id"`
+	Source   string `json:"source"`
+	Path     string `json:"path"`
+	Quality  string `json:"quality"`
 }
 
 type message struct {
+	controlRequest
 	Type    string         `json:"type"`
 	Token   string         `json:"token"`
 	Cameras []CameraConfig `json:"cameras"`
@@ -29,7 +31,7 @@ type message struct {
 
 // readStdin applies messages until stdin closes or a quit arrives. Bad lines
 // are logged by type only, never by content.
-func readStdin(r io.Reader, srv *Server, log *Logger) {
+func readStdin(r io.Reader, srv *Server, log *Logger, pipe *controlPipe) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
@@ -54,6 +56,10 @@ func readStdin(r io.Reader, srv *Server, log *Logger) {
 			// SetCameras returns once the list is in /status: the engine waits
 			// for this line, not for the ids, to know new sources are in use.
 			log.Info("applied", Entry{Seq: m.Seq})
+		case "request":
+			pipe.submit(m.controlRequest, m.Token)
+		case "cancel":
+			pipe.cancel(m.ID)
 		case "quit":
 			log.Info("quit", Entry{})
 			return

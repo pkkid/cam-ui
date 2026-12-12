@@ -1,57 +1,37 @@
-# Stream server (`streamd`)
+# Stream worker (`streamd`)
 
-A small Go program that connects to the cameras and serves their video to
-the window as WebRTC. It is the only part of Cam UI that is not TypeScript,
-because the camera protocols already exist as MIT Go code in go2rtc and
-porting them would mean writing our own DTLS (see
-[Why Go](#why-go)).
+Cam UI spawns its own Go worker for Wyze playback. The parent controls
+it through inherited pipes. There is no HTTP control listener. Camera
+traffic and local WebRTC media still use sockets. See the
+[M7 plan](../wyze-streaming.md) for the decision and acceptance tests.
 
 ## What it is built from
 
-`streamd/` is its own Go module that imports go2rtc as a library:
-
-| go2rtc package | Used for |
+| Component | Responsibility |
 | --- | --- |
-| `pkg/wyze` | Wyze camera client: K-command auth, video and audio start, resolution, intercom |
-| other source packages | Only those a brand in [brands.md](brands.md) uses, added with that brand |
-| `pkg/tutk`, `pkg/tutk/dtls` | TUTK/IOTC peer-to-peer and its DTLS (PSK, ChaCha20-Poly1305) |
-| `pkg/webrtc` | Serving each camera to the renderer, and the WebRTC (KVS) client for cameras on that path |
-| `pkg/core`, `pkg/h264`, `pkg/h265`, `pkg/aac` | Codecs and the producer/consumer plumbing |
+| `streamd/lan.go`, `wyze.go`, `internal/camera/` | LAN discovery, authentication, TUTK over DTLS, H.264 frames, audio and controls |
+| `streamd/kvs.go`, `internal/kinesis/` | Wyze signaling and the camera WebRTC peer |
+| `streamd/demand.go`, `viewer.go`, `webrtc.go` | Shared camera sessions, compressed video fan-out and local WebRTC viewers |
+| `streamd/pipe.go`, `stdin.go` | Correlated, cancellable control requests and private camera configuration |
 
-Our code is the glue: about a few hundred lines that read camera config,
-run producers, serve WebRTC, and answer the control API below. No go2rtc
-web UI, RTSP, HomeKit, or anything else is compiled in.
-
-Pinning: go2rtc is pinned to a tagged release in `go.mod`. A fix that is not
-upstream yet (the Pan v3 PTZ fix, for example) is carried as a `replace` to
-a fork under `pkkid/`, recorded in `streamd/PATCHES.md` with the upstream
-PR, and dropped when upstream merges it.
+Pion handles both WebRTC peers and the LAN DTLS handshake. Selected MIT
+protocol and codec routines from go2rtc are maintained locally with
+[provenance](../../streamd/PATCHES.md). The Go module and fork replacement
+have been removed.
 
 ## Why Go
 
-- go2rtc's Wyze and TUTK code is pure Go, no cgo, so all six targets build
-  on one machine with `GOOS`/`GOARCH`.
-- The TUTK path needs DTLS with a pre-shared key and ChaCha20-Poly1305.
-  Node has no DTLS client, and the JavaScript ones do not support that
-  cipher.
-- Fixes for Wyze firmware changes land in go2rtc first; depending on it as
-  a library keeps us one `go get -u` behind them.
-
-Rejected: a Node native addon built from Go (`c-shared`, cgo, a rebuild per
-Electron version, a crash takes the app down); WebAssembly (no UDP
-sockets); a full TypeScript port (our own DTLS, and we own every protocol
-fix).
+The worker builds with cgo disabled on the supported desktop targets. It
+keeps protocol crashes outside Electron. The LAN client needs DTLS with
+a pre-shared key and the camera's cipher suite. The renderer only handles
+local media and receives no camera credentials.
 
 ## Sources
 
-The stream server is brand-neutral: each camera arrives as a go2rtc source
-URL built by its brand's backend (`StreamSource` in
-[data-model.md](data-model.md)). It plays any source whose scheme is on its
-allowlist, compiled in, and refuses the rest with `stream_error`. The
-allowlist starts as `wyze` and the demo clip source, and grows only when a
-brand is added ([brands.md](brands.md)). Today it is `demo` and `wyze`
-([Wyze source](#wyze-source)); M6 adds the brand-neutral `kvs`
-([kvs source](#kvs-source)). The scheme is the text before the first `:`
+The Wyze backend builds private [source descriptors](data-model.md) for
+[LAN](#wyze-source) and [cloud signaling](#kvs-source). Only `wyze`,
+`kvs` and the `demo` clip scheme are allowed.
+The scheme is the text before the first `:`
 (`demo:front-door`, `wyze://...`), matched without case. A refused camera
 stays in `/status` as `unsupported` with `lastError.code: "stream_error"`. `exec`, `ffmpeg`, `echo`, `expr`,
 `ngrok`, `pinggy` and `webtorrent` are never on it.
@@ -60,12 +40,12 @@ stays in `/status` as `unsupported` with `lastError.code: "stream_error"`. `exec
 
 The Wyze backend picks the path from the model and lists the ones a
 camera can be pinned to in `Camera.path.offered`; `stream.path.set`
-overrides it. Other brands may define their own paths or none.
+overrides it.
 
 `stream.path.set` and `stream.quality.set` keep the choice in settings
 (`cameras[id].path`, `cameras[id].quality`). The host builds each
 `StreamCamera` from them (`path`: the override, else the brand's choice;
-`quality`: the saved one, else `hd`) and resends the camera list when they
+`quality`: the saved choice, else SD for dense LAN walls or HD) and resends the camera list when they
 change. `stream.quality.set` also calls the running server's quality
 endpoint, so the change shows without a restart.
 
@@ -79,8 +59,8 @@ endpoint, so the change shows without a restart.
 
 **Checked against go2rtc v1.10.0:** its Wyze source is LAN TUTK only, with
 no relay and no Wyze KVS signaling, and Gwell models (Pan v4, Cam OG, OG
-Telephoto) are unsupported. M6 builds the WebRTC row as the `kvs:` source
-on go2rtc's MIT Kinesis client ([kvs source](#kvs-source)). From the
+Telephoto) are unsupported. Cam UI supports WebRTC separately through the
+[kvs source](#kvs-source). From the
 M6.3 spike ([tutk-paths.md](tutk-paths.md)) the maintainer chose a LAN
 search for TUTK (M6.9, below); no TUTK relay is planned.
 
@@ -95,7 +75,7 @@ reaches the stream server, on any path:
 | `null` | Not playing, or the server cannot tell yet |
 
 **Fallback.** The engine (not the stream server) moves a camera from
-`tutk` to `webrtc` after 5 consecutive TUTK failures. Precisely:
+`tutk` to `webrtc` after two consecutive TUTK failures. The window gives a failed route up to five attempts when it cannot switch. Headless status reads do not schedule automatic retries.
 
 - **Who:** a camera whose path is `tutk` by its brand's choice (`reason:
   "model"`) and whose `path.offered` includes `webrtc`. A camera pinned
@@ -104,14 +84,15 @@ reaches the stream server, on any path:
   (a new `lastError.at`) with code `timeout` (the camera did not answer,
   including a timeout the engine turned into `stale_ip`) or `auth` (the
   DTLS handshake or login failed, after the engine's key refresh).
-  `unsupported`, `stream_error` and `gave_up` do not count: they are not
-  about reaching the camera.
+  Generic stream failures and camera offline errors also count.
+  Unsupported cameras, power off and a stopped server are excluded.
 - **What resets the count:** the camera going `live` on TUTK, a change to
   its pin (`stream.path.set`, set or cleared), and the app restarting.
   Retry (`stream.restart`, which since #146 reads the camera afresh and
   always redials) does not reset it: a Retry that fails again counts.
-- **When it moves:** on the fifth, the engine asks the brand for a
-  `webrtc` source (`Backend.streamSource`, else `sources`) and sends it;
+- **When it moves:** on the second, the engine asks the brand for a
+  `webrtc` source with `Backend.streamSource` outside the shared list rebuild.
+  It checks the pin and failure count again after signaling returns.
   `stream.status` then reports `path: "webrtc", reason: "fallback"`.
   With no `webrtc` source the camera stays on TUTK and failed.
 - **How long:** until the engine process ends (the app quits, or a
@@ -125,13 +106,14 @@ reaches the stream server, on any path:
 
 **Stale IPs.** Wyze reports each camera's LAN IP as of its last check-in.
 When a TUTK connect times out, the engine refreshes the camera from Wyze
-once; if the IP is unchanged, it reports `stream_error` (`cause:
-"stale_ip"`) with a hint to give the camera a DHCP reservation. The camera
-then stays offline until **Retry** (`stream.restart`), which reads it from
+at most once per minute during automatic recovery. An unchanged address
+is reported as `stream_error` with the existing `stale_ip` hint. This does
+not establish that the address is wrong. A media probe failure or a
+stopped video feed skips this lookup. Concurrent failures share a list
+read without requesting each camera's settings. **Retry** (`stream.restart`) reads it from
 Wyze again (the camera list, then that camera's `get_iotc_info` and
 `get_device_Info` whatever their age) and always redials it, even at the
-same address, unless that timeout was the fifth and moved the camera to
-WebRTC ([Fallback](#wyze-paths-per-camera)). Before any of that, the
+same address. A fallback stays on WebRTC ([Fallback](#wyze-paths-per-camera)). Before any of that, the
 stream server has already searched the LAN for the camera's UID once
 ([LAN search](#wyze-source)), so a camera that moved on the same subnet
 plays without waiting for Wyze to see its new IP. Finding cameras on the LAN by MAC (ARP) is a
@@ -139,29 +121,28 @@ later improvement ([open questions](../open-questions.md)).
 
 ## Wyze source
 
-`streamd/wyze.go` plays `wyze://` sources through go2rtc v1.10.0's
-`pkg/wyze` producer: TUTK with DTLS, direct to the camera on the LAN. No
-relay and no KVS; cameras that need them never get a `wyze://` source.
+`streamd/wyze.go` and `streamd/lan.go` play `wyze://` sources directly
+on the LAN using TUTK with DTLS. These sources have no relay.
 
 - **Shape:** `wyze://<ipv4>[:port]?uid=<p2pId>&enr=<enr>&mac=<mac>&model=<model>&dtls=true`,
-  the URL go2rtc's own Wyze module builds, made by the Wyze backend. Without
-  a port go2rtc uses 32761.
+  built by the Wyze backend. The default port is 32761.
 - **Checked on arrival:** an IPv4 literal (not unspecified, multicast or
   broadcast; no host names, user info, path or fragment), exactly one
   `uid` (letters and digits), `enr` (printable, no spaces), `mac` (12 hex
-  digits, as Wyze reports it; go2rtc uppercases it into the auth key), at most one `model`. Anything else malformed leaves
+  digits, as Wyze reports it; the client uppercases it into the auth key), at most one `model`. Anything else malformed leaves
   the camera `unsupported` with `stream_error`. `dtls` missing or not
-  `true` leaves it `unsupported` with `unsupported` (go2rtc plays DTLS
-  firmware only).
-- **Rebuilt before dialing:** only the fields above go to go2rtc, plus
-  `subtype=hd` or `sd` from the camera's quality, so a `verbose` flag
-  (which makes go2rtc print the host and `uid` to stdout) or any other
-  extra never reaches it. A quality switch redials at the new subtype;
-  viewers stay attached to the camera's receiver.
+  `true` leaves it `unsupported` with `unsupported` (DTLS firmware only).
+- **Rebuilt before dialing:** only validated fields and the selected quality
+  (`subtype=hd` or `sd`) reach the client. A live LAN session with resolution control uses
+  `wyze.Client.SetResolution` on the same connection. This happens outside
+  the server lock and shares a lock with opening the intercom since both
+  await camera replies. If the camera ignores a change, video continues
+  at the received resolution and the next dial uses the new preference.
+  A producer without that control still redials. The stream server reads
+  the actual dimensions and current parameter sets from incoming H.264.
 - **LAN search** (M6.9, [tutk-paths.md](tutk-paths.md) option a): when
   nothing answers discovery at the reported IP, streamd searches once before
-  reporting `timeout`, through `wyze.NewSearchProducer` (the
-  `pkkid/go2rtc` patch in `streamd/PATCHES.md`). It sends go2rtc's IOTC
+  reporting `timeout`, through `wyze.DialSearch`. It sends IOTC
   stage 1 discovery for the UID, with the auth key field empty, to the
   directed broadcast address of each up IPv4 interface on port 32761
   for 5 s (it does not stop at the first answer). Answers from
@@ -170,23 +151,37 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   key; the first that completes the DTLS handshake with the PSK from
   `enr` is the camera, and none left is `timeout`. A found camera plays
   with `route: "lan"`, logs `lan_search` (camera id only, never the
-  address or UID), and redials (a quality switch, Retry with the same
-  source) go to the found address until the source changes. CC51
+  address or UID), and redials with the same source go to the found address until the source changes. CC51
   framing is not searched. Broadcasts do not cross routers: another
   subnet or VLAN still needs the WebRTC path.
+- **Window demand.** For a LAN camera with `onDemand: true` the first
+  viewer offer opens the camera. Concurrent offers share that dial. The
+  session stays open through navigation, then closes 30 seconds after the
+  last viewer leaves. A pending offer prevents expiry. Closed cameras
+  report `connecting` with null media fields. The worker leaves failures
+  intact until the engine requests a retry. Removal and logout release
+  the session immediately. Headless LAN controls retain eager connection.
 - **Playing:** the dial runs off the server lock, and connections to
   one camera id never overlap (a new dial waits until the last connection
   is closed); the camera is
-  `connecting` until the producer has probed an H.264 track, then `live`
+  `connecting` until the producer delivers its first video packet, then `live`
   with `route: "lan"`, the size from the SPS, and fps and kbps measured
   each second. Frames go into the same receiver and WebRTC path as demo,
-  with RTP timestamps carried on across restarts. Audio is not played yet.
+  with RTP timestamps carried on across restarts. See [Listening](#listening) for audio.
+- **Video startup.** The first H.264 frame with a valid size completes the
+  probe. It is retained for delivery to the video feed. Audio can arrive
+  later or remain absent. Only supported intercom formats enable Talk.
+- **Brief packet gaps.** The Wyze producer exits its read loop at a
+  five-second packet deadline while the DTLS session remains open. After
+  video progress, streamd resumes the same reader on that deadline.
+  A deadline without new video, a hard error or the ten-second video
+  watchdog ends playback. Initial discovery and probe timeouts are unchanged.
 - **Failures** become `lastError` codes the engine acts on, with fixed
-  messages (go2rtc's error text is never kept, since it can name the host):
+  messages (raw transport error text is never kept, since it can name the host):
 
   | `code` | `state` | When | Engine |
   | --- | --- | --- | --- |
-  | `timeout` | `offline` | No answer to discovery (nor to the LAN search), no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | On TUTK, refresh the camera's IP once ([stale IPs](#wyze-paths-per-camera)) |
+  | `timeout` | `offline` | No answer to discovery (nor to the LAN search), no video in the probe, or the video stopped (no video frame for 10 s, even while audio keeps coming) | On TUTK, refresh the address only before media negotiation ([stale IPs](#wyze-paths-per-camera)) |
   | `auth` | `offline` | The camera answered but the DTLS handshake (PSK from `enr`) or the AV login or K-auth failed | On TUTK, refresh the camera's keys from Wyze |
   | `unsupported` | `unsupported` | No DTLS, or the video is not H.264 | Show the camera as not supported |
   | `expired` | `offline` | A `kvs:` source was dialed at or after its `expires` | Ask the brand for a fresh source ([kvs source](#kvs-source)) |
@@ -195,19 +190,37 @@ relay and no KVS; cameras that need them never get a `wyze://` source.
   For a `kvs:` camera, `auth` means signaling refused the URL or
   credentials before their expiry, and the engine asks the brand for one
   fresh source, as for `expired`; `timeout` means signaling or ICE never
-  completed, and the engine shows the error until Retry. The IP refresh,
+  completed, and the window schedules another attempt. The IP refresh,
   the DHCP hint and the key re-import are for TUTK only.
 
   A failed camera stays failed until `restart`, a quality switch or a
   changed source; streamd does not redial on its own. Retry in the window
   is `stream.restart`, which refreshes the camera from its brand first.
 
+  The window retries transient offline failures while polling status.
+  It waits two seconds before the first retry and four seconds between
+  subsequent retries, up to five attempts per path including the initial dial. A fresh live status resets the delay. Repeated TUTK
+  timeouts during the same outage share one address check per minute.
+  Automatic retries still count towards fallback. Off, unsupported and
+  server gave-up states wait for intervention. Headless queries do not
+  schedule retries.
+
+## Talk
+
+Only a compatible live session reports `talk: true`. The Camera viewer
+opens a `talk:<viewer UUID>` WebRTC data channel. The engine posts to
+`/cameras/{id}/talk/{viewer}/start` to enable the speaker for that channel.
+The window sends mono PCM16 or AAC in ADTS frames at the negotiated rate.
+The server forwards them to the camera intercom without transcoding.
+Audio outside an active hold is discarded. Only one viewer can hold a
+camera at a time. The matching `stop` endpoint, loss of the channel or
+camera session, a forwarding failure or a 35 second deadline releases it.
+Cloud signaling has no return audio path.
+
 ## kvs source
 
-A brand-neutral source for a camera that speaks WebRTC behind an
-AWS Kinesis Video Streams (KVS) style signaling channel, built on
-go2rtc's MIT Kinesis client (`pkg/webrtc/kinesis` in the `pkkid/go2rtc`
-fork). The brand's backend makes it; nothing in streamd knows the brand.
+The Wyze backend creates the source for a camera using AWS Kinesis Video
+Streams (KVS) signaling. The worker owns the camera peer and its secrets.
 
 - **Shape:** `kvs:` followed by one JSON object (no spaces needed):
 
@@ -254,12 +267,12 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   redialed just because its source is aging. Refreshes are single-flight
   per camera and stay inside the brand's request budget.
 - **Logs** name the camera and the code only: never the URL, client id,
-  ICE servers or credentials, nor go2rtc's error text.
+  ICE servers or credentials, nor raw transport error text.
 
 ### kvs source as built (M6.6)
 
-`streamd/kvs.go`, on `kinesis.Dial` from the fork's `pkg/webrtc/kinesis`
-([PATCHES.md](../../streamd/PATCHES.md)).
+`streamd/kvs.go` owns the Pion peer. `internal/kinesis.Exchange` handles
+the short-lived WebSocket and buffers early candidates until the answer.
 
 - **Dev flag:** `--dev-loopback-signaling` allows `ws://` or `wss://` to
   a loopback IP literal (never a name such as `localhost`) and lets the
@@ -273,14 +286,33 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   comes from it), within 20 s of the dial covering signaling, ICE and
   that frame; later, 10 s with no video, or the peer connection
   failing, ends the session with `timeout`. Signaling closes once the
-  peer connection is up, as go2rtc does.
+  peer connection is up. If the WebSocket closes after a valid answer,
+  the worker still lets ICE finish.
 - **Closed** (before the first viewer, 30 s after the last, or after
   `restart`) reports `connecting` with no error: `restart` clears a
   failed camera so the next viewer dials again. A quality switch
   changes nothing on the camera leg (KVS offers one stream).
-- **Not yet:** audio is received and dropped; a viewer's keyframe
-  request is not passed to the camera (cameras on KVS send keyframes
-  every few seconds).
+- A transient ICE disconnect leaves the camera peer intact. A failed or
+  closed peer or ten seconds without video ends the session.
+- Each new local connection, a decoder request for a full picture, or
+  resumed dependent frames after a gap of at least one second can request
+  an upstream keyframe. The camera receives at most one picture loss
+  indication per 500 ms across viewers. A peer may ignore this request.
+
+## Listening
+
+The local WebRTC viewer opens a `listen` data channel on the same peer as
+video. It sends `on` while unmuted and `off` to unsubscribe. A closed
+channel also unsubscribes. LAN receives PCM16 little endian, AAC-LC,
+Opus, PCMU or PCMA according to the producer. KVS forwards supported
+Opus and G.711 RTP payloads. Neither path transcodes or records sound.
+
+One binary message holds a format byte (1 to 5 in the order above), a
+channel count, a two-byte big-endian sample rate and one source packet.
+An independent bounded queue for each listener keeps a slow player from
+blocking the video producer. The renderer decodes into Web Audio and
+limits queued playback to avoid accumulating delay. Talk is independent
+and requires its own explicit hold and microphone permission.
 
 ## Process contract
 
@@ -288,16 +320,14 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   `resources/bin/` via electron-builder `extraResources`, one per target.
   Signed with the app on macOS and Windows.
 - **Start:** main spawns it with no arguments that carry secrets:
-  `cam-ui-streamd --listen 127.0.0.1:0 --parent-pid <pid>` (plus
+  `cam-ui-streamd --parent-pid <pid>` (plus
   `--dev-loopback-signaling` only with `CAM_UI_FAKE_ORIGIN` set; see
-  [kvs source as built](#kvs-source-as-built-m66)). It binds a
-  random port on loopback only and prints one JSON line to stdout:
-  `{"ready":true,"port":53817}`.
+  [kvs source as built](#kvs-source-as-built-m66)). It prints `{"ready":true,"protocol":2}` on stdout. The host rejects a version mismatch.
 - **Config on stdin**, never argv, env or files: the engine writes one JSON
   message per line, starting with `{"type":"hello","token":"<random 32
   bytes>"}`, then `{"type":"cameras","cameras":[...]}` with each camera's
   id, source URL (for Wyze it carries IP, `p2pId`, `enr`, MAC and model),
-  path and quality. Updates resend the list. The token guards the HTTP API.
+  path, quality and optional `onDemand`. Updates resend the list. The token guards each control request.
   Exact shapes:
 
   ```jsonc
@@ -319,9 +349,9 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   hex characters) on every start and counts the server ready once an
   authorized `GET /status` answers 200; it resends the latest camera list
   at that moment.
-- **Listen:** `--listen` takes a loopback IP literal and port only
-  (`127.0.0.1:0`, `[::1]:0`); any other host, `localhost` included, exits
-  with code 2 before binding.
+- **Transport.** Only stdin and stdout carry control traffic. The worker
+  rejects `--listen` even for localhost. It routes authenticated calls in
+  memory with Go's request handlers. The renderer cannot open this pipe.
 - **Demo clips:** `--clips <folder>` names the clip folder. Without it
   the server looks beside its own binary (symlinks resolved): first
   `<bin>/../demo` (packaged: `<resources>/bin/cam-ui-streamd` next to
@@ -332,7 +362,7 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   in dev). With no folder found,
   demo cameras are `offline` with a `stream_error`.
 - **Restarts:** if it exits on its own, the engine starts it again with
-  backoff (0.5s, 1s, 2s), a new port and token, and resends `hello` and the
+  backoff (0.5s, 1s, 2s), a fresh pipe and token, and resends `hello` and the
   camera list. After 3 restarts inside a minute it gives up: `stream.status`
   reports every camera it served `offline` with `stream_error` (`cause:
   "gave_up"`), other calls answer `stream_error`, until a Retry
@@ -357,7 +387,23 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
   viewers after the change), `webrtc` (an offer was refused, `code`
   `bad_offer`), `stdin`, `stdin_closed`, `quit`, `parent_exited`, `exit`.
 
-## HTTP API (127.0.0.1, `Authorization: Bearer <token>`)
+## Private control protocol
+
+A request on stdin and its reply on stdout are each a single JSON line.
+Method, path, content type and status retain their existing meanings.
+
+```jsonc
+{"type":"request","id":3,"token":"<per-process token>","method":"GET","path":"/status"}
+{"id":3,"status":200,"contentType":"application/json","body":"{\"cameras\":[]}"}
+{"type":"cancel","id":4}
+```
+
+The host correlates replies by request id within one child. Both sides
+limit outstanding calls to 64. The worker bounds each call at 15 seconds.
+An expired host call cancels the handler, and any late answer is ignored.
+An interrupted write may have reached the camera and is never replayed.
+Child replacement rejects outstanding requests and restores configuration.
+Each stdin line is limited to 4 MiB. No command payload is sent to logs.
 
 | Method and path | Does |
 | --- | --- |
@@ -367,7 +413,7 @@ fork). The brand's backend makes it; nothing in streamd knows the brand.
 | `POST /cameras/{id}/quality` | `{"quality":"hd"\|"sd"}` |
 | `POST /cameras/{id}/ptz` | `{"direction":"left","steps":1}`, `{"pan":90,"tilt":10}` or `{"home":true}`, for a camera whose source has `ptz=true`. See [Pan and tilt](#pan-and-tilt) |
 
-Only the engine calls this API. The renderer never gets the port or token.
+Only the engine calls this API. The renderer never gets the pipe or token.
 
 There is no snapshot route: the stream server never decodes video, so
 `camera.snapshot` takes the frame from the window's own `<video>` (the CLI
@@ -379,6 +425,11 @@ Every response is JSON. Errors are `{"error":{"code","message"}}`: 401
 `not_found` for an unknown route or camera id, 501 `not_supported` for a
 camera whose source was refused (`unsupported`) and for a camera that
 cannot pan on `ptz`.
+
+Each local viewer has an independent queue of eight compressed frames.
+Overflow discards its backlog and dependent frames until another keyframe
+arrives. On KVS the worker can request one upstream. A slow viewer never
+holds the camera feed lock during a network write.
 
 `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
 application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the
@@ -394,14 +445,12 @@ missing or oversized body, 400 `bad_offer` for an offer that is not SDP or
 has no H.264 video to receive, 503 `stream_error` while the camera is not
 `live`.
 
-`restart` stops the camera's producer and starts it again; `quality`
-(`{"quality":"hd"|"sd"}`, else 400 `bad_request`) switches it to that
-quality. Both answer 204 once the camera is playing again (or has failed,
-which `/status` then shows), and keep every viewer connected: viewers
-are attached to the camera, not to one producer run, so the picture
-carries on, at the new resolution after a quality switch. A camera list
-that resends a camera with the same source and path leaves it running;
-one with a new quality switches it the same way. The engine (`src/core/streams/client.ts`)
+A restart resets the source. An on-demand camera without viewers waits
+for the next offer. A quality request (`{"quality":"hd"|"sd"}`, else 400
+`bad_request`) changes the preference. A 204 acknowledges the request. The actual resolution
+appears in `/status` when video arrives. Attached viewers stay on the
+same camera receiver. A resent list with a changed quality follows
+the same rules as the endpoint. The engine (`src/core/streams/client.ts`)
 never shows an error body: any failure becomes `stream_error` with
 `detail.path` and `detail.status`, except 501, which becomes
 `not_supported`, and 409, which becomes `camera_offline`.
@@ -453,7 +502,7 @@ answers 501 `not_supported` (before the body is checked); an unknown id
   for a reply, as no reply is known for these; 204 means it was sent, not
   that the camera moved. While the camera is not connected the answer is
   409 `not_connected`, and a failed write is 502 `stream_error` with a
-  fixed message. Neither the frame, nor the source, nor go2rtc's error
+  fixed message. Neither the frame, nor the source, nor the transport error
   text is logged.
 
 | Request | K-command | Payload (little-endian) |
@@ -462,9 +511,8 @@ answers 501 `not_supported` (before the body is checked); an unknown id
 | goto | 11018 | u32 0, vertical u8 (tilt + 90), horizontal u16 (pan mod 360) |
 | home | 11004 | u8 3 (both axes) |
 
-go2rtc v1.10.0 keeps its camera session private, so the frame goes through
-`Client.WriteIOCtrl`, a one-method patch carried in
-[PATCHES.md](../../streamd/PATCHES.md). K11000 matches go2rtc's open PR
+The authenticated client sends the frame through `Client.WriteIOCtrl`.
+K11000 matches go2rtc's open PR
 #2761, tested there on a Pan v3. The 11018 field and scale and the 11004
 argument are read from how other clients behave and are unverified: a
 real Pan camera is a manual check (open question 4).
@@ -502,7 +550,7 @@ source; an unknown id is 404. Success is 204.
   message.
 
 Nothing about a setting is logged: not the name, the value, the frame or
-go2rtc's error text. The engine (`StreamServer.setting`,
+raw transport error text. The engine (`StreamServer.setting`,
 `src/core/streams/client.ts`) maps 501 to `not_supported` and 409 to
 `camera_offline`; `camera.night_vision.set`, `.status_light.set`,
 `.flip.set` and `camera.logo.set` call it when the backend routes that
@@ -568,11 +616,11 @@ every release target into `resources/bin/<os>-<arch>/` (macOS universal),
 which electron-builder ships as `<resources>/bin/`
 ([build and release](../platform/build-and-release.md#building-the-stream-server)). Releases build all targets
 in one job and the per-OS packaging jobs download them. Go is pinned in
-`streamd/go.mod` (`go 1.26`, as go2rtc requires).
+`streamd/go.mod` (`go 1.26`).
 
 ## Licensing
 
-go2rtc is MIT: we import it, keep its copyright notice in
-`THIRD_PARTY_NOTICES.md`, and show it in About. `docker-wyze-bridge` is
+The retained MIT code carries its original notice in
+`streamd/internal/camera/LICENSE` and `THIRD_PARTY_NOTICES.md`. About displays the notice. `docker-wyze-bridge` is
 AGPL-3.0: we do not copy, translate or vendor its code. Reading it to learn
 how Wyze behaves is fine; the implementation here is our own.

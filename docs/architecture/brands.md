@@ -1,5 +1,9 @@
 # Brands
 
+**Historical proposal.** [M7](../wyze-streaming.md) targets Wyze cameras
+only. Keep the demo backend for tests. The contribution and go2rtc
+requirements below are archived and do not describe the current worker.
+
 Cam UI fully supports one brand, **Wyze**: video, talk, settings, actions,
 pan and tilt, firmware and events. It is built so that other people can add
 more brands without touching the rest of the app. The maintainer can only

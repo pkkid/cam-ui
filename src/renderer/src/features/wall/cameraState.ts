@@ -54,7 +54,9 @@ export type TileLook = {
 export const OFFLINE_REASONS = {
   timeout: "The camera did not answer on your network.",
   auth: "The camera did not accept its connection keys.",
-  stale_ip: "No answer at its last known address. A DHCP reservation in your router keeps it fixed.",
+  stale_ip: "LAN connection timed out. The camera address is unchanged.",
+  media_probe: "Camera answered, but the media stream did not start.",
+  video_stopped: "The camera stopped sending video.",
   gave_up: "The stream server stopped after repeated crashes.",
   camera_offline: "The camera stopped answering.",
   stream_error: "The stream could not start.",
@@ -63,7 +65,7 @@ export const OFFLINE_REASONS = {
 /** Why an offline camera failed, from its stream's `lastError` code and cause; null with no error. */
 export function offlineReason(error: StreamStatus["lastError"] | undefined): string | null {
   if (!error) return null;
-  if (error.cause === "stale_ip" || error.cause === "gave_up") return OFFLINE_REASONS[error.cause];
+  if (error.cause) return OFFLINE_REASONS[error.cause];
   switch (error.code) {
     case "timeout":
     case "auth":
@@ -151,7 +153,7 @@ export function pathRouteText(path: StreamPath, route: StreamRoute | null): stri
 /**
  * Why the camera is on its path, from `stream.status`'s `reason`; null when
  * the server does not say. `fallback` follows the engine's rule
- * (docs/architecture/stream-server.md, Fallback): 5 failed tries on the
+ * (docs/architecture/stream-server.md, Fallback): 2 failed tries on the
  * brand's own path, until the app restarts.
  */
 export function pathReason(camera: Pick<CameraView, "modelName" | "path">, stream: StreamStatus | undefined): string | null {
@@ -159,7 +161,7 @@ export function pathReason(camera: Pick<CameraView, "modelName" | "path">, strea
   switch (stream.reason) {
     case "fallback": {
       const from = pathName(camera.path.preferred ?? "tutk");
-      return `Switched to ${pathName(stream.path)} after 5 failed ${from} tries; ${from} again after a restart`;
+      return `Switched to ${pathName(stream.path)} after 2 failed ${from} tries. ${from} again after a restart`;
     }
     case "override":
       return "Chosen in Settings, Cameras";
@@ -198,11 +200,15 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
       return { ...base, look: "reconnecting", picture: "dim", overlay: "Reconnecting…", label: `${name}, reconnecting` };
     case "offline": {
       const seen = ago(stream?.since, now);
+      const recovery = stream?.recovery;
+      const detail = recovery ? (recovery.next ? `Retrying ${stream?.path === CLOUD_PATH ? "cloud" : "LAN"} automatically` : "Automatic retries paused") : seen ? `Last seen ${seen}` : null;
+      const reason = stream?.path === CLOUD_PATH && stream.lastError?.code === "timeout" && !stream.lastError.cause
+        ? "The cloud stream timed out." : offlineReason(stream?.lastError);
       return {
         ...base,
         look: "offline",
         picture: "none",
-        watermark: { icon: "offline", title: "Offline", detail: seen ? `Last seen ${seen}` : null, reason: offlineReason(stream?.lastError) },
+        watermark: { icon: "offline", title: "Offline", detail, reason },
         action: "retry",
         tryPath: tryPathFor(camera, stream),
         label: `${name}, offline`,

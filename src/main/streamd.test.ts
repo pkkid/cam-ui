@@ -214,14 +214,14 @@ describe("createStreamdHost", () => {
     hosts.push(host);
     await host.demoStreams(createDemoBackend()).status();
     const s = await seen(await host.clients[0]!.process.ready());
-    expect(s.argv).toEqual(["--mode", "normal", "--clips", clips, "--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+    expect(s.argv).toEqual(["--mode", "normal", "--clips", clips, "--parent-pid", String(process.pid)]);
   });
 
   it("passes this process as the parent and nothing secret in argv", async () => {
     const { host } = fakeHost();
     await host.demoStreams(createDemoBackend()).status();
     const s = await seen(await host.clients[0]!.process.ready());
-    expect(s.argv.slice(-4)).toEqual(["--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)]);
+    expect(s.argv.slice(-2)).toEqual(["--parent-pid", String(process.pid)]);
     expect(s.argv.join(" ")).not.toMatch(/demo:/);
   });
 
@@ -362,7 +362,9 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     const { host, engine, signIn } = await liveEngine({ fakeSources: true, clips });
     await signIn();
     const status = await engine.execute<StreamStatus[]>("stream.status");
-    expect(status.ok && status.result.filter((x) => x.state === "live").length).toBe(supported.length);
+    const off = cameraId(DEVICES.find(d => d.device_params?.power_switch === 2)!.mac, ID_KEY);
+    expect(status.ok && status.result.find(s => s.camera === off)?.state).toBe("off");
+    expect(status.ok && status.result.filter((x) => x.state === "live").length).toBe(supported.length - 1);
     const s = await seen(await host.clients[0]!.process.ready());
     expect(s.argv).toContain("--clips");
     // The fake's signaling URLs and the fake KVS peer are loopback: only this run passes the dev flag.
@@ -417,7 +419,7 @@ describe("liveStreams (live mode against the fake Wyze)", () => {
     expect(await engine.execute("stream.status")).toMatchObject({ ok: true });
     const ep = await host.clients[0]!.process.ready();
     const position = async (): Promise<unknown> => {
-      const res = await fetch(`http://127.0.0.1:${ep.port}/status`, { headers: { Authorization: `Bearer ${ep.token}` } });
+      const res = await ep.request({ method: "GET", path: "/status" });
       const body = (await res.json()) as { cameras: { id: string; ptz?: unknown }[] };
       return body.cameras.find((c) => c.id === nursery)?.ptz;
     };

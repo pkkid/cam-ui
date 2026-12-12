@@ -128,7 +128,7 @@ export function spanSize(grid: Grid, cells: number, gap = TILE_GAP): { width: nu
 export type Ordered = { id: string; order: number | null };
 
 /**
- * The `app.cameras.set {order}` writes that swap cameras `a` and `b` on the
+ * The `app.cameras.order` positions that swap cameras `a` and `b` on the
  * wall. `cameras` is every camera in wall order (as `camera.list` returns
  * them, hidden ones included). After the swap every camera gets its index
  * as its order, so the result never depends on name sorting; only cameras

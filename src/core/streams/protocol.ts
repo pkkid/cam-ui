@@ -1,6 +1,6 @@
 /**
  * The wire contract between the engine and `cam-ui-streamd`: the ready line
- * on stdout, the config messages on stdin and the HTTP API's JSON shapes.
+ * on stdout, the config and control messages on stdin and the worker's JSON shapes.
  * Plain types and parsers only; see docs/architecture/stream-server.md.
  */
 
@@ -19,8 +19,9 @@ import {
 
 /** One camera as the stream server gets it on stdin. `source` holds keys: it never leaves the engine except on stdin. */
 export type StreamCamera = {
+  onDemand?: boolean;
   id: CameraId;
-  /** A go2rtc source URL. Secret. */
+  /** A worker source descriptor. Secret. */
   source: string;
   path: StreamPath | null;
   quality: Quality;
@@ -31,7 +32,7 @@ export type StreamCamera = {
 export type StdinMessage = { type: "hello"; token: string } | { type: "cameras"; cameras: StreamCamera[]; seq?: number } | { type: "quit" };
 
 /** The first line the stream server prints on stdout. */
-export type ReadyLine = { ready: true; port: number };
+export type ReadyLine = { ready: true; protocol: 2 };
 
 /** Parses the ready line, or returns null for anything else. */
 export function parseReadyLine(line: string): ReadyLine | null {
@@ -39,8 +40,8 @@ export function parseReadyLine(line: string): ReadyLine | null {
     const v = JSON.parse(line) as unknown;
     if (typeof v !== "object" || v === null) return null;
     const o = v as Record<string, unknown>;
-    if (o.ready !== true || typeof o.port !== "number" || !Number.isInteger(o.port) || o.port <= 0 || o.port > 65535) return null;
-    return { ready: true, port: o.port };
+    if (o.ready !== true || o.protocol !== 2 || "port" in o) return null;
+    return { ready: true, protocol: 2 };
   } catch {
     return null;
   }
@@ -65,6 +66,7 @@ export function encodeMessage(msg: StdinMessage): string {
 
 /** One camera in `GET /status`: `{"cameras":[...]}`. */
 export type WireCameraStatus = {
+  onDemand?: boolean;
   id: CameraId;
   state: CameraState;
   path: StreamPath | null;
@@ -103,10 +105,13 @@ export function parseStatus(body: unknown): StreamStatus[] {
     const e = c.lastError as Record<string, unknown> | null | undefined;
     const lastError =
       e && typeof e === "object" && str(e.code) && str(e.message) && str(e.at)
-        ? { code: oneOf(e.code, STREAM_ERROR_CODES) ?? "stream_error", message: e.message as string, at: e.at as string }
+        ? { ...(e.cause === "media_probe" || e.cause === "video_stopped" ? { cause: e.cause as "media_probe" | "video_stopped" } : {}),
+            code: oneOf(e.code, STREAM_ERROR_CODES) ?? "stream_error", message: e.message as string, at: e.at as string }
         : null;
     out.push({
       camera: id,
+      ...(c.onDemand === true ? { onDemand: true } : {}),
+      ...(c.talk === true ? { talk: true } : {}),
       state,
       path: str(c.path),
       route: oneOf(c.route, STREAM_ROUTES),

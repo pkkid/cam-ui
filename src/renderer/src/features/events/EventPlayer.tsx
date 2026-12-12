@@ -19,7 +19,7 @@ import { EVENT_TYPE_LABEL } from "~/lib/chartColors";
 import { formatDuration } from "../../../../core/format";
 import type { EventView, SavedClip } from "../../../../core/model";
 import type { ExecuteResult } from "../../../../shared/types";
-import { exactTime, mediaRef, TypeDot } from "./EventList";
+import { EventImage, exactTime, mediaRef, TypeDot } from "./EventList";
 
 /** The toast for one Save clip. Pure, for tests. */
 export function saveClipToast(res: ExecuteResult<SavedClip>): { kind: "success" | "error"; title: string; detail?: string } {
@@ -37,6 +37,7 @@ export async function saveClip(event: Pick<EventView, "id">): Promise<ExecuteRes
 }
 
 export function EventPlayer({ event, model, clips, now }: { event: EventView; model: string | null; clips: boolean; now: number }) {
+  const [clipFailed, setClipFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const hasClip = event.hasClip && clips;
   const save = async () => {
@@ -50,12 +51,13 @@ export function EventPlayer({ event, model, clips, now }: { event: EventView; mo
   return (
     <div className="flex flex-col">
       <div className="relative aspect-video overflow-hidden rounded-xl bg-muted shadow-[0_0_0_1px_var(--color-border)]">
-        {hasClip ? (
+        {hasClip && !clipFailed ? (
           // A new key per event: the element restarts, so it plays from the top on select.
           <video
             key={event.id}
             src={mediaRef(event.id, "clip")}
             poster={mediaRef(event.id, "thumbnail")}
+            onError={() => setClipFailed(true)}
             autoPlay
             muted
             controls
@@ -65,9 +67,13 @@ export function EventPlayer({ event, model, clips, now }: { event: EventView; mo
             className="size-full object-contain"
           />
         ) : (
-          <img key={event.id} src={mediaRef(event.id, "thumbnail")} alt="Event thumbnail" className="size-full object-cover" />
+          <EventImage key={event.id} id={event.id} large />
         )}
       </div>
+      {clipFailed && <div data-testid="clip-error" className="mt-2 flex items-center gap-2 text-muted-foreground text-xs">
+        Couldn't play this clip.
+        <Button size="sm" variant="outline" onClick={() => setClipFailed(false)}>Retry clip</Button>
+      </div>}
       <div className="mt-4 flex items-center gap-1.5 text-sm">
         <TypeDot type={event.type} />
         <span className="font-medium">{EVENT_TYPE_LABEL[event.type]}</span>

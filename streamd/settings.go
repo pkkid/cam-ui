@@ -144,7 +144,7 @@ func (s *Server) handleSetting(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "not_connected", errNotConnected.Error())
 			return
 		}
-		// Fixed message, and no log line: go2rtc's error text may carry the camera's address.
+		// Fixed message, and no log line: a transport error may carry the camera's address.
 		writeError(w, http.StatusBadGateway, "stream_error", errSettingFailed.Error())
 		return
 	}

@@ -71,8 +71,8 @@ export function byWallOrder(a: CameraView, b: CameraView): number {
 }
 
 /** Stream status by camera. A stream server that fails leaves the states to the cameras. */
-async function streamsById(ctx: CommandContext): Promise<Map<string, StreamStatus>> {
-  const list = await ctx.streams.status().catch(() => [] as StreamStatus[]);
+async function streamsById(ctx: CommandContext, cameras: readonly Camera[]): Promise<Map<string, StreamStatus>> {
+  const list = await ctx.streams.status(undefined, cameras).catch(() => [] as StreamStatus[]);
   return new Map(list.map((s) => [s.camera, s]));
 }
 
@@ -208,7 +208,7 @@ export const commands: AnyCommand[] = [
         if (!group) throw new CommandError("bad_params", `No group named "${p.group}".`);
       }
       const cameras = await ctx.cameras();
-      const streams = await streamsById(ctx);
+      const streams = await streamsById(ctx, cameras);
       const missing = await withoutSource(ctx, cameras);
       // Read after listing: a brand may have moved saved prefs to new camera ids meanwhile.
       const settings = await ctx.settings.get();
@@ -229,7 +229,7 @@ export const commands: AnyCommand[] = [
     poll: POLL.cameras,
     run: async (ctx, p): Promise<CameraView> => {
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
-      const [settings, stream, missing] = await Promise.all([ctx.settings.get(), ctx.streams.status(camera.id).catch(() => [] as StreamStatus[]), withoutSource(ctx, [camera])]);
+      const [settings, stream, missing] = await Promise.all([ctx.settings.get(), ctx.streams.status(camera.id, [camera]).catch(() => [] as StreamStatus[]), withoutSource(ctx, [camera])]);
       return cameraView(camera, settings, stream.find((s) => s.camera === camera.id), missing.has(camera.id));
     },
   }),

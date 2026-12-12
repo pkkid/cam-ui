@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -48,20 +48,18 @@ func (s *syncBuffer) String() string {
 }
 
 type harness struct {
-	t      *testing.T
-	port   int
-	stdin  *io.PipeWriter
-	stderr *syncBuffer
-	done   chan int
-	cancel context.CancelFunc
+	t       *testing.T
+	seq     atomic.Int64
+	replies sync.Map
+	stdin   *io.PipeWriter
+	stderr  *syncBuffer
+	done    chan int
+	cancel  context.CancelFunc
 }
 
 // start runs the server in-process and waits for its ready line.
 func start(t *testing.T, args ...string) *harness {
 	t.Helper()
-	if len(args) == 0 {
-		args = []string{"--listen", "127.0.0.1:0"}
-	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	h := &harness{t: t, stdin: inW, stderr: &syncBuffer{}, done: make(chan int, 1)}
@@ -71,19 +69,26 @@ func start(t *testing.T, args ...string) *harness {
 		h.done <- run(ctx, args, inR, outW, h.stderr)
 		outW.Close()
 	}()
-	line, err := bufio.NewReader(outR).ReadString('\n')
+	reader := bufio.NewReader(outR)
+	line, err := reader.ReadString('\n')
 	if err != nil {
 		t.Fatalf("no ready line: %v; stderr: %s", err, h.stderr)
 	}
-	go io.Copy(io.Discard, outR)
-	var ready struct {
-		Ready bool `json:"ready"`
-		Port  int  `json:"port"`
-	}
-	if err := json.Unmarshal([]byte(line), &ready); err != nil || !ready.Ready || ready.Port == 0 {
+	if strings.TrimSpace(line) != `{"ready":true,"protocol":2}` {
 		t.Fatalf("bad ready line %q", line)
 	}
-	h.port = ready.Port
+	go func() {
+		dec := json.NewDecoder(reader)
+		for {
+			var reply controlReply
+			if dec.Decode(&reply) != nil {
+				return
+			}
+			if ch, ok := h.replies.LoadAndDelete(reply.ID); ok {
+				ch.(chan controlReply) <- reply
+			}
+		}
+	}()
 	t.Cleanup(func() {
 		cancel()
 		inW.Close()
@@ -127,66 +132,33 @@ func (h *harness) eventually(ok func() bool) {
 
 func (h *harness) get(path, token string) *http.Response {
 	h.t.Helper()
-	req, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", h.port, path), nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		h.t.Fatalf("GET %s: %v", path, err)
-	}
-	h.t.Cleanup(func() { res.Body.Close() })
-	return res
+	return h.request("GET", path, token, "", "")
 }
 
-func TestCheckListen(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:0", "127.0.0.1:8080", "[::1]:0"} {
-		if err := checkListen(addr); err != nil {
-			t.Errorf("%s refused: %v", addr, err)
-		}
-	}
-	for _, addr := range []string{"0.0.0.0:0", ":0", "[::]:0", "localhost:0", "192.168.1.20:0", "10.0.0.1:0", "127.0.0.1", "127.0.0.1:x"} {
-		if err := checkListen(addr); err == nil {
-			t.Errorf("%s accepted", addr)
-		}
+func (h *harness) request(method, path, token, contentType, body string) *http.Response {
+	h.t.Helper()
+	id := h.seq.Add(1)
+	ch := make(chan controlReply, 1)
+	h.replies.Store(id, ch)
+	h.send(map[string]any{"type": "request", "id": id, "token": token, "method": method, "path": path, "contentType": contentType, "body": body})
+	select {
+	case r := <-ch:
+		header := make(http.Header)
+		header.Set("Content-Type", r.ContentType)
+		return &http.Response{StatusCode: r.Status, Header: header, Body: io.NopCloser(strings.NewReader(r.Body))}
+	case <-time.After(16 * time.Second):
+		h.t.Fatalf("no reply for %s", path)
+		return nil
 	}
 }
 
-func TestRefusesNonLoopbackListen(t *testing.T) {
-	for _, addr := range []string{"0.0.0.0:0", ":0", "localhost:0"} {
+func TestRejectsListenFlag(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:0", "0.0.0.0:0", "localhost:0"} {
 		var out, errOut bytes.Buffer
 		code := run(context.Background(), []string{"--listen", addr}, strings.NewReader(""), &out, &errOut)
-		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "bad_listen") {
-			t.Errorf("%s: code %d, stdout %q, stderr %q", addr, code, out.String(), errOut.String())
+		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "bad_args") {
+			t.Fatal("worker accepted a listen address")
 		}
-	}
-}
-
-// The default listen binds loopback only: another interface's address does
-// not reach it.
-func TestBindsLoopbackOnly(t *testing.T) {
-	h := start(t, "--parent-pid", "0")
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", h.port))
-	if err != nil {
-		t.Fatalf("loopback dial: %v", err)
-	}
-	conn.Close()
-	addrs, _ := net.InterfaceAddrs()
-	tried := 0
-	for _, a := range addrs {
-		ipn, ok := a.(*net.IPNet)
-		if !ok || ipn.IP.IsLoopback() || ipn.IP.To4() == nil || ipn.IP.IsLinkLocalUnicast() {
-			continue
-		}
-		tried++
-		c, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", ipn.IP, h.port), time.Second)
-		if err == nil {
-			c.Close()
-			t.Errorf("reachable on %s", ipn.IP)
-		}
-	}
-	if tried == 0 {
-		t.Log("no non-loopback IPv4 interface to try")
 	}
 }
 
@@ -220,7 +192,7 @@ func TestExitsWhenParentDies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = parent.Process.Kill() })
-	h := start(t, "--listen", "127.0.0.1:0", "--parent-pid", fmt.Sprint(parent.Process.Pid))
+	h := start(t, "--parent-pid", fmt.Sprint(parent.Process.Pid))
 	if _, ok := h.wait(2 * parentPollInterval); ok {
 		t.Fatal("exited while the parent was alive")
 	}

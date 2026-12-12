@@ -26,7 +26,7 @@ export type EventsWhere = "events" | "elsewhere";
 export const EVENTS_POLL_SEC: Record<EventsWhere, number> = { events: POLL.events, elsewhere: 60 };
 
 /** The one set of `event.list` params every reader uses, so they share one query. */
-export const EVENT_LIST_PARAMS = Object.freeze({ limit: 1000 });
+export const EVENT_LIST_PARAMS = Object.freeze({ limit: 60 });
 
 /** `event.list` for the whole app, polled for where the reader is. */
 export function useEvents(where: EventsWhere, options: { enabled?: boolean } = {}): QueryState<EventView[]> {

@@ -6,31 +6,27 @@
  * When the stream stops (scrolled away, window hidden, a drop) the last
  * frame stays: `useWebRtc` calls `keepFrame` just before it closes the
  * connection, which copies the frame to a canvas.
- * Until a first frame arrives the tile is blank, except for a camera with
- * no stream to play (`unavailable`: no stream server), which keeps M1's
- * illustrated placeholder. Audio plays only when `muted` is false.
+ * Only actual camera frames may appear here.
  */
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import type { CameraView } from "../../../../core/model";
-import { PlaceholderVideo } from "./PlaceholderVideo";
-import type { RtcState } from "./useWebRtc";
-
 type Props = {
   camera: Pick<CameraView, "id" | "displayName" | "settings">;
   stream: MediaStream | null;
-  rtc: RtcState;
+  onFrame: (stream: MediaStream) => void;
   muted: boolean;
   fit: "cover" | "contain";
   /** The last frame under a word (Connecting, Reconnecting): 40%. */
   dim: boolean;
-  index: number;
+  /** Retain the last frame across a source failure, behind the offline state. */
+  offline?: boolean;
   /** Set to a function that copies the current frame to the canvas (for `useWebRtc`'s `beforeStop`). */
   keepFrame: RefObject<(() => void) | null>;
 };
 
-export function CameraVideo({ camera, stream, rtc, muted, fit, dim, index, keepFrame }: Props) {
+export function CameraVideo({ camera, stream, onFrame, muted, fit, dim, offline, keepFrame }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   // "video" while frames play, "frame" while the canvas holds the last one, "none" before any.
@@ -55,14 +51,20 @@ export function CameraVideo({ camera, stream, rtc, muted, fit, dim, index, keepF
     const v = video.current;
     if (!v) return;
     v.srcObject = stream;
-    if (stream) void v.play().catch(() => {});
-  }, [stream]);
+    if (!stream) return;
+    void v.play().catch(() => {});
+    const frame = () => {
+      if (v.srcObject !== stream) return;
+      onFrame(stream);
+      handle = v.requestVideoFrameCallback(frame);
+    };
+    let handle = v.requestVideoFrameCallback(frame);
+    return () => v.cancelVideoFrameCallback(handle);
+  }, [stream, onFrame]);
 
-  const placeholder = shows === "none" && rtc === "unavailable";
   const media = cn("absolute inset-0 size-full", fit === "contain" ? "object-contain" : "object-cover");
   return (
-    <div aria-hidden className={cn("absolute inset-0 overflow-hidden", dim && "[&>video]:opacity-40 [&>canvas]:opacity-40")}>
-      {placeholder && <PlaceholderVideo camera={camera} fit={fit} dim={dim} index={index} />}
+    <div aria-hidden className={cn("absolute inset-0 overflow-hidden", offline && "invisible", dim && "[&>video]:opacity-40 [&>canvas]:opacity-40")}>
       <canvas ref={canvas} className={cn(media, shows !== "frame" && "invisible")} />
       <video
         ref={video}

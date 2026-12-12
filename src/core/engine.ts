@@ -181,7 +181,21 @@ export function createEngine(opts: EngineOptions): Engine {
   const listeners = new Set<(e: HostEvent) => void>();
   const writeQueues = new Map<string, Promise<unknown>>();
 
+  // The window polls camera.list independently of local video. A slow
+  // refresh must not hold every healthy viewer behind a network request.
+  // Only a finished list from the current session may resolve local IDs.
+  let playbackIndex: CameraIndex | undefined;
+  let indexGeneration = 0;
+  const forgetPlayback = () => {
+    playbackIndex = undefined;
+    indexGeneration++;
+  };
+
   const emit = (event: HostEvent) => {
+    if (event.type === "session.changed") {
+      forgetPlayback();
+      cache.clear();
+    }
     for (const l of listeners) {
       try {
         l(event);
@@ -198,6 +212,7 @@ export function createEngine(opts: EngineOptions): Engine {
       "cameras",
       TTL.cameras,
       async () => {
+        const generation = ++indexGeneration;
         const owner = new Map<CameraId, Backend>();
         const cameras: Camera[] = [];
         for (const backend of backends) {
@@ -208,14 +223,17 @@ export function createEngine(opts: EngineOptions): Engine {
             cameras.push(camera);
           }
         }
-        return { cameras, owner };
+        const index = { cameras, owner };
+        if (surface === "ui" && generation === indexGeneration) playbackIndex = index;
+        return index;
       },
       fresh,
     );
 
   /** For one execute: the first camera read is fresh when the caller asked for fresh data. */
-  type Reader = { fresh: boolean };
+  type Reader = { fresh: boolean; local?: CameraIndex };
   const readIndex = (reader: Reader): Promise<CameraIndex> => {
+    if (reader.local) return Promise.resolve(reader.local);
     const fresh = reader.fresh;
     reader.fresh = false;
     return cameraIndex(fresh);
@@ -269,6 +287,15 @@ export function createEngine(opts: EngineOptions): Engine {
 
     // A fresh query reads the camera list again too.
     const reader: Reader = { fresh: fresh && spec.effect === "query" };
+    // Local playback and controls already bound to the camera session
+    // must keep working while account reads wait for a cloud budget slot.
+    // Names, unknown IDs, explicit refreshes and cloud writes resolve normally.
+    const localSession = spec.id === "stream.status" || spec.id === "stream.connect" ||
+      spec.id.startsWith("camera.ptz.") || spec.id.startsWith("stream.talk.");
+    if (!fresh && playbackIndex && localSession &&
+        (rest.camera === undefined || (typeof rest.camera === "string" && playbackIndex.owner.has(rest.camera)))) {
+      reader.local = playbackIndex;
+    }
     // Ref resolution, then the capability check, before any confirm or backend call.
     let camera: Camera | null = null;
     if (scope === "camera" && typeof rest.camera === "string") {
@@ -311,6 +338,14 @@ export function createEngine(opts: EngineOptions): Engine {
       // Also after a failure: a write that timed out may still have landed.
       if (spec.invalidates?.length) {
         const at = now();
+        // A restart or settings write invalidates metadata, but leaves
+        // membership and power unchanged. Keep the last completed list for
+        // local viewers while discarding older refreshes already in flight.
+        if (spec.invalidates.includes("cameras")) {
+          const sameDevices = spec.id === "camera.restart" || (spec.id.startsWith("camera.") && spec.id.endsWith(".set"));
+          if (sameDevices) indexGeneration++;
+          else forgetPlayback();
+        }
         cache.invalidate(spec.invalidates, at);
         cache.invalidate(spec.invalidates, at + WRITE_SETTLE_SEC * 1000);
       }
@@ -345,6 +380,7 @@ export function createEngine(opts: EngineOptions): Engine {
       const error: ExecuteError = toExecuteError(err);
       if (error.code === "not_signed_in" && !(err instanceof CommandError)) {
         // A backend found its session dead: drop every cached answer.
+        forgetPlayback();
         cache.clear();
         const brand = error.detail?.brand;
         if (brand) emit({ type: "session.changed", brand, state: "signed_out", storage: "memory" });

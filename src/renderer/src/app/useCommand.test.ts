@@ -11,7 +11,7 @@ import { z } from "zod";
 import { demoEngine } from "../../../core/commands/testkit";
 import type { ExecuteOptions } from "../../../core/engine";
 import { defineCommand } from "../../../core/spec";
-import { affectedBy, engineConnected, execute, isRefreshing, isUpdating, mountQuery, refreshAll, resetRegistry } from "./useCommand";
+import { affectedBy, engineConnected, execute, followHostEvents, isRefreshing, isUpdating, mountQuery, refreshAll, resetRegistry } from "./useCommand";
 
 function setup() {
   const runs: Record<string, number> = {};
@@ -89,6 +89,37 @@ describe("affectedBy", () => {
 
   it("refreshes everything after a sign-in or sign-out", () => {
     expect(affectedBy("auth.logout")).toBeUndefined();
+  });
+});
+
+describe("session changes", () => {
+  it("replaces a blocked account request at sign-out and ignores its late reply", async () => {
+    let changed!: () => void;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const read = vi.fn().mockImplementationOnce(async () => {
+      await pending;
+      return { ok: true, result: [{ signedIn: true }] };
+    }).mockResolvedValue({ ok: true, result: [{ signedIn: false }] });
+    vi.stubGlobal("window", { cam: {
+      commands: async () => [],
+      execute: read,
+      on(listener: (event: unknown) => void) {
+        changed = () => listener({ type: "session.changed", state: "signed_out", brand: "demo", storage: "memory" });
+        return () => {};
+      },
+    } });
+    offs.push(followHostEvents(), mountQuery("account.get", undefined));
+    const first = refreshAll();
+    try {
+      expect(read).toHaveBeenCalledTimes(1);
+      changed();
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      await first;
+    }
+    expect(isUpdating()).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@
  * one 32px row. The state dot and word; then Mute and a volume slider; then
  * on the right the Quality dropdown (HD, SD, for cameras with `quality`),
  * Snapshot (cameras with `snapshot`; disabled until its command lands) and
- * Full screen. Outline and ghost buttons only. Talk comes later. An offline
+ * Full screen. Outline and ghost buttons only. Hold Talk while speaking. An offline
  * camera that offers the cloud path and is not on it gets **Try Wyze cloud**
  * beside the state (`stream.path.set`, a write: the same pin as Settings,
  * Cameras, Stream path).
@@ -12,6 +12,7 @@
  * "Live · Cloud · 1080p, 20 fps", or the camera's state ("Camera off").
  */
 import { Camera, Cloud, Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
+import { TalkButton, type TalkProps } from "./TalkButton";
 import { useState } from "react";
 
 import { affectedBy, execute, invalidate } from "~/app/useCommand";
@@ -42,6 +43,7 @@ const QUALITY_ITEMS = [
 ];
 
 type Props = {
+  talk?: TalkProps | null;
   look: TileLook;
   /** Sound can play (the picture is live). */
   playing: boolean;
@@ -59,7 +61,7 @@ type Props = {
   onFullscreen: () => void;
 };
 
-export function ControlBar({ look, playing, muted, onToggleMute, volume, onVolume, quality, onQuality, snapshot, fullscreen, onFullscreen }: Props) {
+export function ControlBar({ talk, look, playing, muted, onToggleMute, volume, onVolume, quality, onQuality, snapshot, fullscreen, onFullscreen }: Props) {
   const silent = muted || volume === 0;
   return (
     <div data-slot="control-bar" className="flex h-8 shrink-0 items-center gap-1.5">
@@ -82,6 +84,7 @@ export function ControlBar({ look, playing, muted, onToggleMute, volume, onVolum
       />
 
       <div className="ms-auto flex items-center gap-1.5">
+        {talk && <TalkButton {...talk} />}
         {quality !== null && (
           <Select items={QUALITY_ITEMS} value={quality} onValueChange={(v) => (v === "hd" || v === "sd") && onQuality(v)}>
             <SelectTrigger size="tool" aria-label="Quality" title="Stream quality" className="w-[68px]">

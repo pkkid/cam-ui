@@ -1,13 +1,13 @@
 /**
  * The stream server client interface: what `stream.*` commands call. The
- * real client (spawn contract, HTTP API, restarts) is src/core/streams/
+ * real client (spawn contract, private pipe, restarts) is src/core/streams/
  * (`createStreamClient`); the demo backend has its own (src/core/demo). The
- * renderer never sees the stream server's port or token: SDP goes through
+ * renderer never sees the worker's pipe or token: SDP goes through
  * `stream.connect` over IPC. See docs/architecture/stream-server.md.
  */
 
 import { BackendError } from "./errors";
-import type { CameraId, Quality, StreamStatus } from "./model";
+import type { CameraId, Quality, StreamStatus, VoiceFormat } from "./model";
 import type { CameraSetting, PtzAction } from "./streams/client";
 import type { StreamCamera } from "./streams/protocol";
 
@@ -16,9 +16,10 @@ export type { StreamCamera } from "./streams/protocol";
 
 export interface StreamServer {
   /** Every camera's stream status, or just one. Local only, cheap to poll. */
-  status(camera?: CameraId): Promise<StreamStatus[]>;
+  status(camera?: CameraId, power?: readonly {id: CameraId; on: boolean}[]): Promise<StreamStatus[]>;
   /** WebRTC signaling: an SDP offer in, the stream server's SDP answer out. */
   connect(camera: CameraId, offer: string): Promise<string>;
+  talk?(camera: CameraId, viewer: string, action: "start" | "stop"): Promise<VoiceFormat | null>;
   /** Reconnects one camera's stream. */
   restart(camera: CameraId): Promise<void>;
   /**

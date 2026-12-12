@@ -8,6 +8,94 @@ import { noStreams, type StreamCamera } from "../streams";
 import { MAX_OFFER } from "./stream";
 import { demoEngine, runErr, runOk } from "./testkit";
 
+describe("stream.talk", () => {
+  const params = { camera: DEMO_IDS.driveway, viewer: "9eb9c100-90d5-4ede-ac77-02f3086137a1" };
+  it("opens and closes the demo speaker for the window only", async () => {
+    const e = demoEngine();
+    expect(await runOk("stream.talk.start", params, e)).toEqual({ codec: "aac", rate: 16000 });
+    expect(await runOk("stream.talk.stop", params, e)).toBeNull();
+    for (const id of ["stream.talk.start", "stream.talk.stop"]) {
+      expect((await runErr(id, { ...params, viewer: "" }, e)).code).toBe("bad_params");
+      expect((await runErr(id, { ...params, camera: DEMO_IDS.shed }, e)).code).toBe("not_supported");
+      for (const surface of ["cli", "mcp"] as const) expect((await runErr(id, params, demoEngine({ surface }))).code).toBe("unknown_command");
+    }
+    expect((await runErr("stream.talk.start", { ...params, camera: DEMO_IDS.garage }, e)).code).toBe("camera_offline");
+  });
+});
+
+describe("local playback during a cloud outage", () => {
+  it("keeps known players responsive while the camera list refresh is blocked", async () => {
+    const backend = createDemoBackend();
+    let now = 1;
+    const engine = demoEngine({ backend, clock: () => now, streams: { ...createDemoStreams(backend), connect: async () => "answer" } });
+    await runOk("camera.list", {}, engine);
+    now += 61_000;
+    let release!: () => void;
+    let started!: () => void;
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    backend.cameras = async () => {
+      started();
+      await gate;
+      throw new Error("account service unreachable");
+    };
+    const refresh = engine.execute("camera.list");
+    await waiting;
+    const camera = DEMO_IDS.driveway;
+    const local = Promise.all([
+      engine.execute("stream.status"),
+      engine.execute("stream.status", { camera }),
+      engine.execute("stream.connect", { camera, offer: "offer" }),
+    ]);
+    try {
+      // Even one slow account read must not stall all the local players.
+      const answers = await Promise.race([local, new Promise<null>(resolve => setTimeout(() => resolve(null), 250))]);
+      expect(answers?.every(r => r.ok)).toBe(true);
+    } finally {
+      release();
+    }
+    expect((await refresh).ok).toBe(false);
+    expect((await engine.execute("stream.status")).ok).toBe(true);
+    expect((await engine.execute("stream.status", {}, { fresh: true })).ok).toBe(false);
+    expect((await engine.execute("stream.connect", { camera: "unknown", offer: "offer" })).ok).toBe(false);
+  });
+
+  it("keeps other local viewers available after a camera restart invalidates account data", async () => {
+    const backend = createDemoBackend();
+    const engine = demoEngine({ backend, streams: { ...createDemoStreams(backend), connect: async () => "answer" } });
+    await runOk("camera.list", {}, engine);
+    await runOk("camera.restart", { camera: DEMO_IDS.driveway, confirm: true }, engine);
+    backend.cameras = async () => { throw new Error("camera list unavailable"); };
+    expect((await engine.execute("camera.list")).ok).toBe(false);
+    const camera = DEMO_IDS.frontDoor;
+    expect(await runOk("stream.connect", { camera, offer: "offer" }, engine)).toEqual({ answer: "answer" });
+    expect(await runOk("stream.status", { camera }, engine)).toMatchObject([{ camera }]);
+    await runOk("camera.ptz.goto", { camera: DEMO_IDS.nursery, pan: 30, tilt: 10 }, engine);
+    const talk = { camera: DEMO_IDS.nursery, viewer: "9eb9c100-90d5-4ede-ac77-02f3086137a1" };
+    await runOk("stream.talk.start", talk, engine);
+    await runOk("stream.talk.stop", talk, engine);
+    expect((await engine.execute("camera.get", { camera })).ok).toBe(false);
+  });
+
+  it("requires current power state after a camera is switched off", async () => {
+    const backend = createDemoBackend();
+    const engine = demoEngine({ backend, streams: { ...noStreams, connect: async () => "answer" } });
+    const camera = DEMO_IDS.driveway;
+    await runOk("camera.list", {}, engine);
+    await runOk("camera.off", { camera, confirm: true }, engine);
+    backend.cameras = async () => { throw new Error("camera list unavailable"); };
+    expect((await engine.execute("stream.connect", { camera, offer: "offer" })).ok).toBe(false);
+  });
+
+  it("forgets the previous camera list at sign out", async () => {
+    const backend = createDemoBackend();
+    const engine = demoEngine({ backend, streams: { ...noStreams, connect: async () => "answer" } });
+    await runOk("camera.list", {}, engine);
+    await runOk("auth.logout", { brand: backend.brand }, engine);
+    expect((await engine.execute("stream.connect", { camera: DEMO_IDS.driveway, offer: "offer" })).ok).toBe(false);
+  });
+});
+
 describe("stream.status", () => {
   it("reports every demo camera's stream", async () => {
     const list = await runOk<StreamStatus[]>("stream.status");

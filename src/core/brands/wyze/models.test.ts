@@ -31,7 +31,7 @@ describe("Wyze models", () => {
         // WebRTC beside TUTK only where the path capture (2026-12-10) shows get-streams answering; TUTK stays preferred.
         expect(path).toEqual({ preferred: "tutk", override: null, offered: info.webrtc ? ["tutk", "webrtc"] : ["tutk"] });
         // The stream's capabilities, plus exactly the property map's controls: none without an entry.
-        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : []), ...(info.events ? ["events", "event_clips"] : [])]);
+        expect(capabilities).toEqual(["quality", "stream_path", "snapshot", "talk", ...Object.keys(WYZE_PROPERTY_MAP[model] ?? {}), ...(info.ptz ? ["ptz"] : []), ...(info.events ? ["events", "event_clips"] : [])]);
       }
       else {
         expect(capabilities).toEqual(["snapshot"]);

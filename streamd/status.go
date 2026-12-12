@@ -7,6 +7,7 @@ import (
 
 // LastError is a camera's most recent failure.
 type LastError struct {
+	Cause   string `json:"cause,omitempty"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	At      string `json:"at"`
@@ -15,6 +16,8 @@ type LastError struct {
 // CameraStatus is one camera in GET /status. Field names follow
 // StreamStatus in docs/architecture/data-model.md.
 type CameraStatus struct {
+	OnDemand  bool       `json:"onDemand,omitempty"`
+	Talk      bool       `json:"talk,omitempty"`
 	ID        string     `json:"id"`
 	State     string     `json:"state"`
 	Path      *string    `json:"path"`
@@ -57,14 +60,16 @@ func (st *CameraStatus) setLive(codec string, width, height int, fps float64) {
 // setFailed marks a camera as not playing, with the reason. Video fields
 // go back to unknown.
 func (st *CameraStatus) setFailed(state, code, msg string) {
+	st.Talk = false
 	st.State = state
 	st.Route, st.Codec, st.Width, st.Height, st.FPS, st.Kbps, st.Since = nil, nil, nil, nil, nil, nil, nil
-	st.LastError = &LastError{Code: code, Message: msg, At: now()}
+	st.LastError = &LastError{Code: code, Message: msg, At: time.Now().UTC().Format(time.RFC3339Nano)}
 }
 
 // setClosed marks a lazy camera with no session open: connecting, with
 // no video fields and no error, since null.
 func (st *CameraStatus) setClosed() {
+	st.Talk = false
 	st.State = "connecting"
 	st.Route, st.Codec, st.Width, st.Height, st.FPS, st.Kbps, st.Since = nil, nil, nil, nil, nil, nil, nil
 	st.LastError = nil
@@ -74,8 +79,12 @@ func (st *CameraStatus) setClosed() {
 // the live counters (viewers, measured bitrate).
 func (c *camera) snapshot() CameraStatus {
 	st := c.status
+	st.OnDemand = c.onDemand()
 	st.Viewers = len(c.viewers)
 	if st.State == "live" {
+		if size := c.size.Load(); size != 0 {
+			st.Width, st.Height = ptr(int(size>>32)), ptr(int(uint32(size)))
+		}
 		if b := c.bytesPerSec.Load(); b >= 0 {
 			st.Kbps = ptr(math.Round(float64(b)*8/1000*10) / 10)
 		}

@@ -12,11 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/h264/annexb"
-	"github.com/AlexxIT/go2rtc/pkg/webrtc/kinesis"
 	"github.com/gorilla/websocket"
+	"github.com/pion/rtcp"
 	pion "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/h264/annexb"
+	"github.com/pkkid/cam-ui/streamd/internal/kinesis"
+	"github.com/pkkid/cam-ui/streamd/internal/testpeer"
 )
 
 // Test values are built at runtime so no literal looks like a real
@@ -37,14 +39,14 @@ func kvsSourceJSON(url, client string, ice []map[string]any, expires time.Time) 
 // CAM_UI_FAKE_ORIGIN set, and shortens the session timings.
 func devSignaling(t *testing.T) {
 	t.Helper()
-	prev := []int64{kvsIdleClose.Load(), kvsDialLimit.Load(), kvsOfferWait.Load()}
-	kvsIdleClose.Store(int64(400 * time.Millisecond))
+	prev := []int64{idleClose.Load(), kvsDialLimit.Load(), offerWait.Load()}
+	idleClose.Store(int64(400 * time.Millisecond))
 	kvsDialLimit.Store(int64(5 * time.Second))
-	kvsOfferWait.Store(int64(6 * time.Second))
+	offerWait.Store(int64(6 * time.Second))
 	t.Cleanup(func() {
-		kvsIdleClose.Store(prev[0])
+		idleClose.Store(prev[0])
 		kvsDialLimit.Store(prev[1])
-		kvsOfferWait.Store(prev[2])
+		offerWait.Store(prev[2])
 		kvsDevLoopback.Store(false)
 	})
 }
@@ -52,7 +54,7 @@ func devSignaling(t *testing.T) {
 func startDev(t *testing.T) *harness {
 	t.Helper()
 	devSignaling(t)
-	h := start(t, "--listen", "127.0.0.1:0", "--dev-loopback-signaling")
+	h := start(t, "--dev-loopback-signaling")
 	h.hello()
 	return h
 }
@@ -60,13 +62,15 @@ func startDev(t *testing.T) *harness {
 // fakeKVS is an in-test signaling channel with a Pion peer as the camera
 // behind it, playing a demo clip.
 type fakeKVS struct {
-	t       *testing.T
-	srv     *httptest.Server
-	mode    string // "" plays, "refuse" answers 403, "silent" never answers, "h265" sends no H.264
-	dials   atomic.Int32
-	mu      sync.Mutex
-	clients []string
-	peers   []*pion.PeerConnection
+	outage   atomic.Bool
+	t        *testing.T
+	srv      *httptest.Server
+	mode     string // "" plays, "refuse" answers 403, "silent" never answers, "h265" sends no H.264
+	dials    atomic.Int32
+	requests atomic.Int32
+	mu       sync.Mutex
+	clients  []string
+	peers    []*pion.PeerConnection
 }
 
 func newFakeKVS(t *testing.T, mode string) *fakeKVS {
@@ -95,7 +99,7 @@ func (f *fakeKVS) peer() *pion.PeerConnection {
 	return f.peers[len(f.peers)-1]
 }
 
-func cameraAPI(t *testing.T, mime string) *pion.API {
+func cameraAPI(t *testing.T, mime string, outage *atomic.Bool) *pion.API {
 	m := &pion.MediaEngine{}
 	pt := pion.PayloadType(102)
 	fmtp := "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
@@ -106,6 +110,13 @@ func cameraAPI(t *testing.T, mime string) *pion.API {
 		t.Fatal(err)
 	}
 	se := pion.SettingEngine{}
+	if outage != nil {
+		link, err := testpeer.Install(&se, outage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = link.Close() })
+	}
 	se.SetIncludeLoopbackCandidate(true)
 	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
 	se.SetNetworkTypes([]pion.NetworkType{pion.NetworkTypeUDP4})
@@ -135,7 +146,11 @@ func (f *fakeKVS) serve(w http.ResponseWriter, r *http.Request) {
 	if f.mode == "h265" {
 		mime = pion.MimeTypeH265
 	}
-	pc, err := cameraAPI(f.t, mime).NewPeerConnection(pion.Configuration{})
+	var outage *atomic.Bool
+	if f.mode == "loss" {
+		outage = &f.outage
+	}
+	pc, err := cameraAPI(f.t, mime, outage).NewPeerConnection(pion.Configuration{})
 	if err != nil {
 		return
 	}
@@ -143,9 +158,23 @@ func (f *fakeKVS) serve(w http.ResponseWriter, r *http.Request) {
 	f.peers = append(f.peers, pc)
 	f.mu.Unlock()
 	track, _ := pion.NewTrackLocalStaticSample(pion.RTPCodecCapability{MimeType: mime, ClockRate: 90000}, "video", "camera")
-	if _, err := pc.AddTrack(track); err != nil {
+	sender, err := pc.AddTrack(track)
+	if err != nil {
 		return
 	}
+	go func() {
+		for {
+			packets, _, err := sender.ReadRTCP()
+			if err != nil {
+				return
+			}
+			for _, packet := range packets {
+				if pli, ok := packet.(*rtcp.PictureLossIndication); ok && pli.MediaSSRC == uint32(sender.GetParameters().Encodings[0].SSRC) {
+					f.requests.Add(1)
+				}
+			}
+		}
+	}()
 	// The camera plays until its peer connection ends, not when
 	// signaling closes: streamd closes signaling once connected.
 	stop := make(chan struct{})
@@ -169,7 +198,7 @@ func (f *fakeKVS) serve(w http.ResponseWriter, r *http.Request) {
 		_ = ws.WriteJSON(kinesis.Response{Type: typ, Payload: b})
 	}
 	pc.OnICECandidate(func(c *pion.ICECandidate) {
-		if c != nil {
+		if c != nil && f.mode != "complete" {
 			send("ICE_CANDIDATE", c.ToJSON())
 		}
 	})
@@ -189,6 +218,17 @@ func (f *fakeKVS) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			answer, err := pc.CreateAnswer(nil)
 			if err != nil {
+				return
+			}
+			if f.mode == "complete" {
+				// Send all remote candidates in the answer and close signaling
+				// immediately. Connectivity checks can still be in flight.
+				done := pion.GatheringCompletePromise(pc)
+				if pc.SetLocalDescription(answer) != nil {
+					return
+				}
+				<-done
+				send("SDP_ANSWER", pc.LocalDescription())
 				return
 			}
 			send("SDP_ANSWER", answer)
@@ -260,6 +300,13 @@ func TestKVSLazyLiveAndIdle(t *testing.T) {
 		t.Fatalf("live: %+v", c)
 	}
 	v.frames(10, 5*time.Second)
+	// KVS has one quality. Even a direct quality change must not force
+	// another signaling handshake on a healthy peer.
+	if res, body := h.post("/cameras/k/quality", "application/json", `{"quality":"sd"}`); res.StatusCode != 204 {
+		t.Fatal(body)
+	}
+	beforeQuality := v.count()
+	h.eventually(func() bool { return v.count() > beforeQuality+3 })
 	if f.dials.Load() != 1 {
 		t.Errorf("dials: %d", f.dials.Load())
 	}
@@ -310,6 +357,68 @@ func TestKVSLazyLiveAndIdle(t *testing.T) {
 	if found := secretsInLogs(h.stderr.String(), host); len(found) > 0 {
 		t.Errorf("logs contain %q:\n%s", found, h.stderr)
 	}
+}
+
+func TestKVSCompleteAnswer(t *testing.T) {
+	h := startDev(t)
+	f := newFakeKVS(t, "complete")
+	kvsCameras(h, f.source(time.Now().Add(time.Hour)))
+	h.waitFor("k", 3*time.Second, func(c CameraStatus) bool { return c.State == "connecting" })
+	v := newViewer(t, h, "k")
+	v.frames(5, 5*time.Second)
+	if f.dials.Load() != 1 {
+		t.Fatal("a complete answer caused another signaling request")
+	}
+}
+
+func TestKVSTemporaryOutage(t *testing.T) {
+	h := startDev(t)
+	f := newFakeKVS(t, "loss")
+	kvsCameras(h, f.source(time.Now().Add(time.Hour)))
+	h.waitFor("k", 3*time.Second, func(c CameraStatus) bool { return c.State == "connecting" })
+	v := newViewer(t, h, "k")
+	v.frames(8, 5*time.Second)
+	f.outage.Store(true)
+	time.Sleep(300 * time.Millisecond)
+	before := v.count()
+	time.Sleep(6 * time.Second)
+	if v.count() != before {
+		t.Fatal("packet interruption was ineffective")
+	}
+	f.outage.Store(false)
+	resumed := time.Now()
+	if c := h.camera("k"); c.State != "live" {
+		t.Fatalf("session torn down during short outage: %s", c.State)
+	}
+	h.eventually(func() bool { return v.count() >= before+3 })
+	if f.dials.Load() != 1 || h.camera("k").Viewers != 1 {
+		t.Fatal("the connection was replaced")
+	}
+	t.Logf("3 new viewer frames in %s after a 6.3s packet gap, on the original session", time.Since(resumed))
+}
+
+func TestKVSRequestsKeyframes(t *testing.T) {
+	h := startDev(t)
+	f := newFakeKVS(t, "")
+	kvsCameras(h, f.source(time.Now().Add(time.Hour)))
+	h.waitFor("k", 3*time.Second, func(c CameraStatus) bool { return c.State == "connecting" })
+	v := newViewer(t, h, "k")
+	h.eventually(func() bool { return f.requests.Load() > 0 })
+	v.frames(5, 5*time.Second)
+	time.Sleep(600 * time.Millisecond)
+	before := f.requests.Load()
+	tr := v.pc.GetReceivers()[0].Track()
+	for i := 0; i < 8; i++ {
+		if err := v.pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(tr.SSRC())}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.eventually(func() bool { return f.requests.Load() > before })
+	time.Sleep(100 * time.Millisecond)
+	if f.requests.Load() != before+1 || f.dials.Load() != 1 {
+		t.Fatalf("requests before %d, after %d, dials %d", before, f.requests.Load(), f.dials.Load())
+	}
+	t.Logf("8 viewer PLIs resulted in 1 upstream request on the same peer")
 }
 
 // Done when: an expired source fails with expired and never dials; a

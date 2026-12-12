@@ -1,10 +1,10 @@
 /**
  * What a tile shows when it has no live picture (docs/ux/overview.md#camera-states):
  *
- * - Connecting and Reconnecting: one word on a video chip over the dimmed
+ * - Connecting and Reconnecting: three stages on a video chip over the dimmed
  *   last frame, faded in after 150ms (never a spinner).
  * - Offline, Camera off, Waiting for the cloud, Not supported: Mesh UI's off
- *   watermark (a `text-foreground/7` glyph and `text-foreground/13` words)
+ *   watermark (a `text-muted-foreground` glyph and `text-foreground` words)
  *   centred in the tile, a muted line under it, for Offline the reason in
  *   smaller words (`text-2xs`, kept on small tiles too), and the state's one
  *   button: Retry (offline) or Turn on (off, a `write`).
@@ -40,6 +40,7 @@ function useLate(ms = 150): boolean {
 
 type Props = {
   look: TileLook;
+  stage?: 1 | 2 | 3;
   /** Tile width in px: small tiles drop the line under the watermark and shrink it. */
   width: number;
   onRetry?: () => void;
@@ -49,12 +50,15 @@ type Props = {
   turnOnTitle?: string;
 };
 
-export function TileState({ look, width, onRetry, retrying = false, onTurnOn, turnOnTitle }: Props) {
+export function TileState({ look, stage = 1, width, onRetry, retrying = false, onTurnOn, turnOnTitle }: Props) {
   const late = useLate();
   if (look.overlay) {
     return (
       <div className={cn("pointer-events-none absolute inset-0 grid place-items-center transition-opacity duration-300", late ? "opacity-100" : "opacity-0")}>
-        <VideoChip className="h-7 px-3 text-[13px]">{look.overlay}</VideoChip>
+        <VideoChip className="h-7 max-w-full px-3 text-[13px]">
+          <span className="font-medium tabular-nums">{stage}/3</span>
+          <span>{stage === 1 ? look.overlay : stage === 2 ? "Opening stream…" : "Waiting for video…"}</span>
+        </VideoChip>
       </div>
     );
   }
@@ -64,10 +68,10 @@ export function TileState({ look, width, onRetry, retrying = false, onTurnOn, tu
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-4 text-center">
       <div className="flex items-center gap-3">
-        <Icon aria-hidden className={cn("shrink-0 text-foreground/7", small ? "size-8" : "size-12")} strokeWidth={1.6} />
-        <span className={cn("whitespace-nowrap font-semibold text-foreground/13", small ? "text-base" : "text-xl")}>{look.watermark.title}</span>
+        <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", small ? "size-8" : "size-12")} strokeWidth={1.6} />
+        <span className={cn("whitespace-nowrap font-semibold text-foreground", small ? "text-base" : "text-xl")}>{look.watermark.title}</span>
       </div>
-      {look.watermark.detail && !small && <div className="max-w-full truncate text-muted-foreground text-xs">{look.watermark.detail}</div>}
+      {look.watermark.detail && (!small || look.action === "retry") && <div className="max-w-full truncate text-muted-foreground text-xs">{look.watermark.detail}</div>}
       {look.watermark.reason && (
         <div data-slot="offline-reason" className="line-clamp-2 max-w-72 text-balance text-2xs text-muted-foreground">
           {look.watermark.reason}

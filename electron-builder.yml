@@ -41,6 +41,8 @@ extraResources:
       - "events/*.mp4"
 
 mac:
+  extendInfo:
+    NSMicrophoneUsageDescription: "Cam UI uses the microphone while you hold Talk to speak through a camera."
   extraResources:
     - from: resources/bin/mac-universal
       to: bin

@@ -110,7 +110,7 @@ export interface Backend {
   verify?(code: string): Promise<void>;
   logout(): Promise<void>;
   status(): Promise<M.BrandStatus>;
-  cameras(): Promise<M.Camera[]>;
+  cameras(opts?: { connectionsOnly?: boolean }): Promise<M.Camera[]>;
   /**
    * Secret: for the stream server client only. `fresh`: cameras whose
    * stream server reported `auth`; the brand reads their connection details

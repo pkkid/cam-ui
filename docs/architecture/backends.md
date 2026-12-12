@@ -81,7 +81,7 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
   cameras; a command reaches the backend that listed a camera with
   `ctx.backendFor(id)`. Demo cameras carry the brand they imitate, so the
   engine never routes by `camera.brand`.
-- `StreamSource` (a go2rtc source URL with its credentials) is the one
+- `StreamSource` (a private camera source with its credentials) is the one
   secret type. Only `session.ts` and the stream server client touch it; no
   command returns it, and a test fails if a command's result schema
   includes any of its fields.

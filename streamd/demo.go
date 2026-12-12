@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/AlexxIT/go2rtc/pkg/h264"
-	"github.com/AlexxIT/go2rtc/pkg/h264/annexb"
 	"github.com/pion/rtp"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/core"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/h264"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/h264/annexb"
 )
 
 // The demo source, "demo:<clip>", loops a bundled clip from

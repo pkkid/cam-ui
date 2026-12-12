@@ -24,6 +24,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -35,12 +36,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/webrtc/kinesis"
 	"github.com/gorilla/websocket"
 	pion "github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
+	"github.com/pkkid/cam-ui/streamd/internal/kinesis"
+	"github.com/pkkid/cam-ui/streamd/internal/testpeer"
 )
 
 const fps = 15
@@ -48,6 +51,7 @@ const fps = 15
 var clipName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 type server struct {
+	api    *pion.API
 	mode   string
 	frames [][]byte // Annex B access units
 	log    io.Writer
@@ -82,7 +86,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s := &server{mode: *mode, frames: frames, log: stderr}
+	var outage atomic.Bool
+	se := pion.SettingEngine{}
+	link, err := testpeer.Install(&se, &outage)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	defer link.Close()
+	api, err := cameraAPI(se)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s := &server{mode: *mode, frames: frames, log: stderr, api: api}
 	ready, _ := json.Marshal(map[string]string{"event": "ready", "origin": "ws://" + ln.Addr().String()})
 	fmt.Fprintf(stdout, "%s\n", ready)
 
@@ -91,7 +108,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	go func() { served <- srv.Serve(ln) }()
 	gone := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(io.Discard, stdin)
+		scanner := bufio.NewScanner(stdin)
+		for scanner.Scan() {
+			switch scanner.Text() {
+			case "pause":
+				outage.Store(true)
+			case "resume":
+				outage.Store(false)
+			}
+		}
 		close(gone)
 	}()
 	select {
@@ -161,7 +186,7 @@ func (s *server) logf(event string) {
 }
 
 // cameraAPI is the camera's WebRTC stack: H.264 only, loopback UDP only.
-func cameraAPI() (*pion.API, error) {
+func cameraAPI(se pion.SettingEngine) (*pion.API, error) {
 	m := &pion.MediaEngine{}
 	err := m.RegisterCodec(pion.RTPCodecParameters{
 		RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"},
@@ -170,7 +195,6 @@ func cameraAPI() (*pion.API, error) {
 	if err != nil {
 		return nil, err
 	}
-	se := pion.SettingEngine{}
 	se.SetIncludeLoopbackCandidate(true)
 	se.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
 	se.SetNetworkTypes([]pion.NetworkType{pion.NetworkTypeUDP4})
@@ -197,11 +221,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	api, err := cameraAPI()
-	if err != nil {
-		return
-	}
-	pc, err := api.NewPeerConnection(pion.Configuration{})
+	pc, err := s.api.NewPeerConnection(pion.Configuration{})
 	if err != nil {
 		return
 	}

@@ -1,5 +1,5 @@
 /**
- * The real `StreamServer`: the stream server's HTTP API on 127.0.0.1, with
+ * The real `StreamServer`: the worker's private control pipe, with
  * the bearer token on every request, over a `StreamdProcess` that it starts
  * on first use. Failures become `stream_error` with `detail.path` (the
  * camera's stream path) and `detail.status`; a 501 becomes `not_supported`.
@@ -89,12 +89,11 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
     }
     let res: Response;
     try {
-      res = await fetch(`http://127.0.0.1:${ep.port}${call.path}`, {
-        method: call.method,
-        headers: { Authorization: `Bearer ${ep.token}`, ...(call.type ? { "Content-Type": call.type } : {}) },
+      res = await ep.request({
+        method: call.method, path: call.path,
+        ...(call.type ? { contentType: call.type } : {}),
         ...(call.body !== undefined ? { body: call.body } : {}),
-        signal: AbortSignal.timeout(opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
-      });
+      }, opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
     } catch {
       throw fail("The stream server did not answer.", call.camera);
     }
@@ -152,6 +151,16 @@ export function createStreamClient(opts: StreamdOptions & { requestTimeoutMs?: n
       const answer = await res.text().catch(() => "");
       if (!answer.trim()) throw fail("The stream server sent no answer.", camera);
       return answer;
+    },
+
+    talk: async (camera, viewer, action) => {
+      const res = await request({ method: "POST", path: `${cam(camera)}/talk/${encodeURIComponent(viewer)}/${action}`, camera });
+      if (action === "stop") return null;
+      const f = await res.json().catch(() => null) as { codec?: unknown; rate?: unknown } | null;
+      if ((f?.codec !== "pcm" && f?.codec !== "aac") || typeof f.rate !== "number" || !Number.isInteger(f.rate) || f.rate < 8000 || f.rate > 48000) {
+        throw fail("The stream server sent an invalid audio format.", camera);
+      }
+      return { codec: f.codec, rate: f.rate };
     },
 
     restart: async (camera) => {

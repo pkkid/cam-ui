@@ -32,7 +32,7 @@ Lessons carried over from Mesh UI's roadmap:
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
-| M7 | Polish and release: full screen wall, settings complete, installers, website, first public beta | |
+| M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | Streaming changes implemented locally. Release gates open |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
 surfaces, keychain, themes, palette) still fit a brand-neutral camera model
@@ -1021,7 +1021,9 @@ Carried from M6 (to M7 unless a later plan says otherwise):
 - Wyze reads shared in flight (#180) are not cleared on sign-out, like the settings cache; `get_object_list` is not shared yet, which would give the Camera view e2e more budget headroom.
 - If a TUTK remote route is ever built, "LAN, relay" in Details may need new words.
 
-## M7: Polish and release
+## M7: Wyze streaming reliability, polish and release
+
+Begin with the [Wyze streaming workstream](wyze-streaming.md). Its release gates precede packaging and beta rollout. The earlier manual review remains a gate for the beta.
 
 Goal: full screen wall, settings complete, installers, website, first
 public beta.

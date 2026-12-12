@@ -56,7 +56,7 @@ import { type CliHost, cliMain, type HostEngine, nodeHost } from "../cli";
 import { IPC } from "../shared/types";
 import { cliExitDelay, guardCliHost } from "./cli-host";
 import { createDemoSwitch } from "./demo-switch";
-import { allowPermission, caughtKey, registerIpc } from "./ipc";
+import { microphoneGate, allowPermission, caughtKey, registerIpc } from "./ipc";
 import { clearMediaCaches } from "../core/media";
 import { MEDIA_SCHEME_PRIVILEGES, MEDIA_URL_FILTER, mediaRequestAllowed, mediaResponse } from "./media";
 import { configPaths, resolveConfigDir } from "./paths";
@@ -197,7 +197,7 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): HostEngin
   } else {
     const secrets = createSecretStore({ file: configPaths(dir).session, safeStorage, platform: process.platform });
     backends = createBrandBackends((brand) => ({ secrets: secrets.forBrand(brand), settings, ...(fakeOrigin ? { fakeOrigin } : {}) }));
-    const live = streamd.liveStreams(backends, { settings: () => settings.get(), fakeSources: fakeOrigin !== null });
+    const live = streamd.liveStreams(backends, { settings: () => settings.get(), autoRetry: surface === "ui", onDemand: surface === "ui", fakeSources: fakeOrigin !== null });
     streams = live;
     afterExecute = live.afterExecute;
   }
@@ -309,7 +309,11 @@ function createWindow(): BrowserWindow {
       win.show();
     });
   }
+  win.on("blur", microphone.cancel);
+  win.webContents.on("did-start-navigation", microphone.cancel);
+  win.webContents.on("render-process-gone", microphone.cancel);
   win.on("closed", () => {
+    microphone.cancel();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -351,14 +355,15 @@ app.on("web-contents-created", (_e, contents) => {
   });
 });
 
-/** Talk (a later milestone) holds the microphone only while pressed. Never in M1. */
-const talking = (): boolean => false;
+const microphone = microphoneGate();
 
 function lockDownSession(): void {
-  // Every permission is denied; the microphone path for Talk is stubbed in allowPermission.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
     const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
-    callback(allowPermission({ permission, requestingUrl: details.requestingUrl, mediaTypes }, { isAppUrl, talking }));
+    const granted = _wc === mainWindow?.webContents && details.isMainFrame &&
+      allowPermission({ permission, requestingUrl: details.requestingUrl, mediaTypes }, { isAppUrl, talking: microphone.allowed });
+    if (granted) microphone.cancel();
+    callback(granted);
   });
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
@@ -378,7 +383,7 @@ function serveMedia(engine: HostEngine["engine"]): void {
   });
   // Signed in or out: the media read under the old session goes.
   engine.onEvent((event) => {
-    if (event.type === "session.changed") clearMediaCaches(engine.backends);
+    if (event.type === "session.changed") { microphone.cancel(); clearMediaCaches(engine.backends); }
   });
 }
 
@@ -401,7 +406,7 @@ if (isCli) {
     const { engine } = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
     serveMedia(engine);
     registerIpc(ipcMain, {
-      engine,
+      engine, microphone,
       isAppUrl,
       broadcast: (channel, event) => {
         for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, event);

@@ -19,13 +19,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { PageProps } from "~/app/routes";
 import { useHoldPage } from "~/app/pageLoad";
-import { useQuery } from "~/app/useCommand";
+import { execute, useQuery } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { Empty } from "~/components/ui/card";
 import { useTopBarPollEvery, useTopBarUpdated } from "~/features/shell/TopBar";
-import { EVENTS_POLL_SEC, filterEvents, lastSeen, markSeen, useEvents } from "~/lib/events";
+import { EVENT_LIST_PARAMS, EVENTS_POLL_SEC, filterEvents, lastSeen, markSeen, useEvents } from "~/lib/events";
 import type { CameraView, EventId, EventView } from "../../../../core/model";
 import { cameraOptions, DEFAULT_RANGE, type EventFiltersState, EventFilters, NO_FILTERS, rangeFor, toFilter, typeOptions } from "./EventFilters";
+import { toast } from "~/components/ui/toast";
 import { EventList, stepSelection } from "./EventList";
 import { EventPlayer } from "./EventPlayer";
 import { EventsHero } from "./EventsHero";
@@ -75,7 +76,26 @@ export function EventsView({ params }: PageProps) {
   const [filters, setFilters] = useState<EventFiltersState>(() => initialFilters(params));
   const [chosen, setChosen] = useState<EventId | null>(params.event ?? null);
 
-  const all = got.data ?? [];
+  const [history, setHistory] = useState<EventView[]>([]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [end, setEnd] = useState(false);
+  const all = useMemo(() => {
+    const byId = new Map((got.data ?? []).map(e => [e.id, e]));
+    for (const e of history) if (!byId.has(e.id)) byId.set(e.id, e);
+    return [...byId.values()];
+  }, [got.data, history]);
+  const oldest = all.at(-1)?.at;
+  const partial = !end && (got.data?.length ?? 0) >= EVENT_LIST_PARAMS.limit;
+  const canLoad = partial && oldest && Date.parse(oldest) >= (toFilter(filters, now).since ?? 0);
+  const loadOlder = async () => {
+    if (!canLoad || loadingOlder) return;
+    setLoadingOlder(true);
+    const res = await execute<EventView[]>("event.list", { ...EVENT_LIST_PARAMS, before: oldest });
+    setLoadingOlder(false);
+    if (!res.ok) return toast.error("Couldn’t load older events", { detail: res.error.message });
+    setHistory([...all, ...res.result]);
+    setEnd(res.result.length < EVENT_LIST_PARAMS.limit);
+  };
   // A `?event=` link to an event older than the range widens it, once, when the event arrives
   // (a cached list may not have it yet; a later load may).
   const widened = useRef(false);
@@ -96,6 +116,11 @@ export function EventsView({ params }: PageProps) {
   const selected = shown.find((e) => e.id === selectedId) ?? null;
   const camera = selected ? cameras.find((c) => c.id === selected.camera) : undefined;
 
+  // Keep watching the selected clip when a new event arrives at the top.
+  useEffect(() => {
+    if (!chosen && selectedId) setChosen(selectedId);
+  }, [chosen, selectedId]);
+
   const latest = useRef({ shown, selectedId });
   latest.current = { shown, selectedId };
   useEffect(() => {
@@ -111,24 +136,29 @@ export function EventsView({ params }: PageProps) {
 
   return (
     <>
-      <EventsHero events={all} now={now} loading={got.data === undefined} />
+      <EventsHero events={all} now={now} partial={partial} loading={got.data === undefined && !got.error} />
       <EventFilters value={filters} onChange={setFilters} cameras={cameraOpts} types={typeOpts} />
       {got.error && got.data === undefined ? (
         <div className="rounded-xl border bg-card">
-          <Empty>Couldn't load events. {got.error.message}</Empty>
+          <Empty><div className="flex flex-col items-center gap-3">Couldn't load events. {got.error.message}
+            <Button variant="outline" size="sm" onClick={() => void got.refetch({ fresh: true })}>Retry</Button>
+          </div></Empty>
         </div>
       ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)_440px] items-start gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(320px,44%)] items-start gap-6">
           <div className="flex min-w-0 flex-col gap-3">
             {shown.length > 0 ? (
               <EventList events={shown} selected={selectedId} onSelect={setChosen} seen={seen} now={now} />
             ) : (
-              <EmptyList anyEvents={all.length > 0} loading={got.data === undefined} onClear={() => setFilters({ ...NO_FILTERS })} />
+              <EmptyList partial={!!canLoad} anyEvents={all.length > 0} loading={got.data === undefined} onClear={() => setFilters({ ...NO_FILTERS })} />
             )}
+            {canLoad && <Button variant="outline" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
+              {loadingOlder ? "Loading…" : "Load older events"}
+            </Button>}
             <p className="px-1 text-muted-foreground text-xs">{FOOTNOTE}</p>
           </div>
           <div className="sticky top-6">
-            {selected && <EventPlayer event={selected} model={camera?.modelName ?? null} clips={camera ? camera.capabilities.includes("event_clips") : selected.hasClip} now={now} />}
+            {selected && <EventPlayer key={selected.id} event={selected} model={camera?.modelName ?? null} clips={camera ? camera.capabilities.includes("event_clips") : selected.hasClip} now={now} />}
           </div>
         </div>
       )}
@@ -136,7 +166,7 @@ export function EventsView({ params }: PageProps) {
   );
 }
 
-export function EmptyList({ anyEvents, loading, onClear }: { anyEvents: boolean; loading: boolean; onClear: () => void }) {
+export function EmptyList({ anyEvents, loading, partial, onClear }: { partial?: boolean; anyEvents: boolean; loading: boolean; onClear: () => void }) {
   return (
     <div className="rounded-xl border bg-card">
       <Empty>
@@ -144,7 +174,7 @@ export function EmptyList({ anyEvents, loading, onClear }: { anyEvents: boolean;
           "Loading events"
         ) : anyEvents ? (
           <div className="flex flex-col items-center gap-3">
-            No events match these filters.
+            {partial ? "No matches in the events loaded so far." : "No events match these filters."}
             <Button variant="outline" size="sm" onClick={onClear}>
               Clear filters
             </Button>

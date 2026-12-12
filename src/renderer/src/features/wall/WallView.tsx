@@ -4,7 +4,7 @@
  * every 60s), `stream.status` (every 2s, for states and the stream badge)
  * and `app.settings.get` (the groups). The group and the layout per group
  * are view state in localStorage; the order, hiding and groups are
- * `app.cameras.set`, the same command Settings uses.
+ * `app.cameras.order` and `app.cameras.set`, as in Settings.
  *
  * With no camera account signed in (`auth.status`), the wall is the
  * no-account state instead (shell/NoBrandYet.tsx): no grid, no tools.
@@ -141,14 +141,10 @@ function Wall() {
   // Drag a tile onto another to swap them: every camera gets its new position (hidden ones keep theirs).
   const swap = async (fromId: string, toId: string) => {
     const writes = swapWrites(all, fromId, toId);
-    for (const w of writes) {
-      const res = await execute("app.cameras.set", w);
-      if (!res.ok) {
-        toast.error("Could not change the wall order", { detail: res.error.message });
-        break;
-      }
-    }
-    invalidate(affectedBy("app.cameras.set"));
+    if (!writes.length) return;
+    const res = await execute("app.cameras.order", { positions: writes });
+    if (!res.ok) toast.error("Could not change the wall order", { detail: res.error.message });
+    invalidate(["app.settings.get", "camera."]);
   };
 
   const turnOn = (c: CameraView) => void write("camera.on", { camera: c.id }, `Could not turn on ${c.displayName}`);
@@ -193,12 +189,13 @@ function Wall() {
         <WallMessage>{group === null ? "Every camera is hidden from the wall. Show them again in Settings, Cameras." : `No cameras in ${group} yet.`}</WallMessage>
       ) : (
         <WallGrid
+          onSwap={(from, to) => void swap(from, to)}
           layout={layout}
           count={shown.length}
           renderTile={(i, size) => {
             const c = shown[i] as CameraView;
             const stream = streamById.get(c.id);
-            const actions = tileActions(c, has);
+            const actions = tileActions(stream?.state === "live" && !c.online ? { ...c, online: true } : c, has);
             const shownLook = tileLook(c, stream, now);
             const look = retrying.has(c.id) ? retryingLook(shownLook, c.displayName) : shownLook;
             return (
@@ -222,7 +219,6 @@ function Wall() {
                   camera={c}
                   stream={stream}
                   look={look}
-                  index={i}
                   width={size.width}
                   height={size.height}
                   fill={size.fill}
@@ -232,7 +228,6 @@ function Wall() {
                   retrying={retrying.has(c.id)}
                   onTurnOn={actions.turnOn.blocked === null ? () => turnOn(c) : undefined}
                   turnOnTitle={actions.turnOn.blocked ?? `Turn on ${c.displayName}`}
-                  onSwap={(fromId) => void swap(fromId, c.id)}
                   wall={wall}
                   savedQuality={settings.data?.cameras[c.id]?.quality}
                   muted={unmuted !== c.id}

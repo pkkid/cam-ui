@@ -22,6 +22,7 @@ import { cn } from "~/lib/utils";
 import { CameraVideo } from "~/features/wall/CameraVideo";
 import type { TileLook } from "~/features/wall/cameraState";
 import { TileState } from "~/features/wall/TileState";
+import { useCameraAudio } from "~/features/wall/useCameraAudio";
 import { dialsOnViewer, playerWanted, playingQuality, useHiddenTooLong, useWebRtc, withConnection } from "~/features/wall/useWebRtc";
 import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
 import { ControlBar } from "./ControlBar";
@@ -37,7 +38,7 @@ export const viewQuality = (saved: Quality | undefined): Quality => saved ?? "hd
  * camera can, nothing is saved, and it plays at SD (the wall's small-tile choice).
  */
 export function needsHdSwitch(camera: Pick<CameraView, "capabilities">, stream: StreamStatus | undefined, saved: Quality | undefined): boolean {
-  if (saved || !camera.capabilities.includes("quality") || stream?.state !== "live") return false;
+  if (stream?.path === "webrtc" || saved || !camera.capabilities.includes("quality") || stream?.state !== "live") return false;
   return playingQuality(stream.height) === "sd";
 }
 
@@ -68,20 +69,16 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
   const box = useRef<HTMLDivElement>(null);
   const keepFrame = useRef<(() => void) | null>(null);
   const hidden = useHiddenTooLong(false);
-  const rtc = useWebRtc(camera.id, playerWanted(props.look.picture, stream) && !hidden, 0, keepFrame, dialsOnViewer(stream));
+  const [playerRetry, setPlayerRetry] = useState(0);
+  const rtc = useWebRtc(camera.id, playerWanted(props.look.picture, stream) && !hidden, playerRetry, keepFrame, dialsOnViewer(stream), camera.capabilities.includes("talk"));
   const look = withConnection(props.look, rtc.state, camera.displayName);
   const [muted, setMuted] = useState(true);
   const [volume, setVolume] = useState(1);
+  useCameraAudio(rtc.listen, rtc.state === "live" && !muted && volume > 0, volume);
   const fullscreen = useFullscreen(box);
   const playing = look.picture === "live";
 
   useEffect(() => onLook?.(look), [look.look, onLook]);
-
-  // The wall's player owns the <video>; the volume is set on it here.
-  useEffect(() => {
-    const v = box.current?.querySelector<HTMLVideoElement>("video[data-camera-video]");
-    if (v) v.volume = volume;
-  }, [volume, rtc.stream]);
 
   const switchHd = needsHdSwitch(camera, stream, savedQuality);
   useEffect(() => {
@@ -130,10 +127,11 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
         // Letterboxed on the theme's muted surface, as the wall's 1 x 1 (literal black is not allowed: video-chip.test.ts).
         className={cn("relative aspect-video w-full overflow-hidden rounded-xl border border-border/60 bg-muted", fullscreen && "rounded-none border-0 bg-background")}
       >
-        {look.picture !== "none" && <CameraVideo camera={camera} stream={rtc.stream} rtc={rtc.state} muted={muted} fit="contain" dim={look.picture === "dim"} index={0} keepFrame={keepFrame} />}
-        <TileState look={look} width={box.current?.clientWidth ?? 800} onRetry={onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
+        {(look.picture !== "none" || look.state === "offline") && <CameraVideo key={camera.id} offline={look.state === "offline"} camera={camera} stream={rtc.stream} onFrame={rtc.frame} muted={muted} fit="contain" dim={look.picture === "dim"} keepFrame={keepFrame} />}
+        <TileState stage={rtc.state === "waiting" ? 3 : props.look.state === "live" ? 2 : 1} look={look} width={box.current?.clientWidth ?? 800} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
       </div>
       <ControlBar
+        talk={stream?.talk && camera.capabilities.includes("talk") && rtc.state === "live" && rtc.channel ? { camera: camera.id, channel: rtc.channel } : null}
         look={look}
         playing={playing}
         muted={muted}

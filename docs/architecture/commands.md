@@ -229,20 +229,30 @@ brand's account; in the demo one that is off also does, except to
 
 ### stream (`commands/stream.ts`, the local stream server)
 
+In the window, `stream.status`, `stream.connect`, Pan and Talk can use the last
+completed camera list to resolve known IDs while an account refresh is
+pending or unavailable. Status and video still come from the local
+stream server. Explicit fresh queries, unknown IDs, names, cloud controls,
+CLI and MCP use normal resolution. Session changes, camera imports and power changes
+clear this lookup. Restarts and camera setting writes refresh metadata
+while keeping known playback IDs. An older pending read cannot restore
+the previous list after sign-out. The window clears session data immediately
+and ignores replies from the previous session.
+
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`) and `reason` (`model`, `override` for a pin, `fallback` after five TUTK failures, [stream-server.md](stream-server.md#wyze-paths-per-camera)), route (`lan`, `direct`, `relay`), codec, resolution, fps, kbps, viewers, uptime, last error. kbps is measured from what the source plays, not what viewers pull: a live stream reports a number after its first measured second whether or not anyone watches (a one-shot `cam-ui run` usually lands in that first second); like resolution and fps it is `null` while not live. `viewers` is the stream server's count of attached players; `null` when no stream server counts them (simulated demo status). Local only, poll 2s | v1 |
+| `stream.status` | query | `camera?` | Per camera: state, path (brand-defined; Wyze `tutk`, `webrtc`) and `reason` (`model`, `override` for a pin, `fallback` after two TUTK failures, [stream-server.md](stream-server.md#wyze-paths-per-camera)), route (`lan`, `direct`, `relay`), codec, resolution, fps, kbps, viewers, uptime, last error. kbps is measured from what the source plays, not what viewers pull: a live stream reports a number after its first measured second whether or not anyone watches (a one-shot `cam-ui run` usually lands in that first second); like resolution and fps it is `null` while not live. `viewers` is the stream server's count of attached players; `null` when no stream server counts them (simulated demo status). `onDemand: true` means a viewer offer opens a closed source. The window exposes automatic recovery as `recovery.failures` and `recovery.next`, null when paused. Poll 2s | v1 |
 | `stream.connect` | query | `camera`, `offer` (SDP, at most 64 KB, passed on unchanged: never trimmed, since an SDP ends in CRLF) | WebRTC signaling for the window's player: `{ answer }`, the stream server's SDP. `surfaces: ["ui"]`; not in the palette | v1 |
 | `stream.restart` | write | `camera` | Retry: reads the camera's address and keys afresh from its brand (Wyze: the camera list, then `get_iotc_info` and `get_device_Info` for that camera, inside the client's limiter), then always redials it, even at an unchanged address and after the stream server gave up; a brand that cannot be read redials with what it has. A camera that fell back to WebRTC gets a fresh WebRTC source and stays on WebRTC. The camera keeps running; `camera_offline` when it is off or offline | v1 |
 | `stream.quality.set` | write | `camera`, `quality: hd\|sd`, `save?` (default true) | Tells the stream server, then keeps it in settings (`cameras[id].quality`; unset is HD). `save: false` only switches the running stream, and does nothing for a camera with a saved quality: the wall's tile-size choice. Needs `quality` | v1 |
 | `stream.path.set` | write | `camera`, `path` (`auto` or one in the camera's `path.offered`) | Overrides the automatic choice, kept in settings (`cameras[id].path`, null for `auto`); any other path is `bad_params` naming the choices. Needs `stream_path` | v1 |
-| `stream.talk.start` / `.stop` | write | `camera` | Two-way audio; the window sends the microphone track over the same WebRTC session. `surfaces: ["ui"]`. Needs `talk` | later |
+| `stream.talk.start` / `.stop` | write | `camera`, `viewer` | Hold to talk. Start opens the speaker for this viewer UUID and returns the mono codec and sample rate. Stop releases it. Window only. Needs `talk` and a compatible live session | v1 |
 
 ### event (`commands/event.ts`)
 
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
-| `event.list` | query | `cameras?`, `types?`, `since?`, `limit?` | Motion, sound, person and other events the brand stored, newest first, from every camera with `events` (or the `cameras` given: `not_supported` for one without). Each is a `CameraEvent` plus `name`, the camera's display name. `limit` 1 to 1000, default 200. Poll 30s on Events, 60s elsewhere (`lib/events.ts`). Needs `events` | v1 |
+| `event.list` | query | `cameras?`, `types?`, `since?`, `before?`, `limit?` | Motion, sound, person and other events the brand stored, newest first, from every camera with `events` (or the `cameras` given: `not_supported` for one without). Each is a `CameraEvent` plus `name`, the camera's display name. The ISO time `before` is exclusive. `limit` 1 to 1000, default 200. The window loads 60 at a time. Poll 30s on Events, 60s elsewhere (`lib/events.ts`). Needs `events` | v1 |
 | `event.get` | query | `event` | One event plus `thumbnail` and `clip` (null without one) as opaque `cam-media://event/<id>/thumbnail\|clip` refs the host serves to the window from core; the renderer never gets a brand's URL. On the CLI and MCP, also the thumbnail itself (`data`, base64, and `mimeType`) while Allow camera images is on. Never cached. Needs `events` | v1 |
 | `event.clip.save` | write | `event`, `path?` (`out` on the CLI) | Saves the clip as MP4 into the snapshot folder, or `path`: a folder (made when missing) or a new `.mp4` name. Never over an existing file (`Name 2026-12-05 14.03.22 motion (2).mp4`), mode 600. Answers the event plus `path`, `bytes` and `mimeType`, never the video. An offline camera's clips still save (they are the brand's cloud recordings). `sensitive: "image"` on the CLI and MCP. Needs `event_clips` | v1 |
 | `event.media` | query | `event`, `kind` | The window's read behind `cam-media://event/<id>/thumbnail\|clip`: the bytes and their type, from a small in-memory LRU when read lately. `surfaces: ["ui"]`, `sensitive: "image"`, scope app; lives in `src/core/media.ts`. Only the host's `cam-media://` handler runs it ([security.md](security.md#event-media)) | v1 |
@@ -254,6 +264,7 @@ brand's account; in the demo one that is off also does, except to
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
 | `app.info` | query | | Version, Electron version, OS and architecture, and demo or not, for Settings, About. Never a path or secret | v1 |
+| `app.cameras.order` | write | `positions` | Saves an array of unique camera and order pairs in one local settings change. Validates the entire list first. Invalidates `cameras` and `settings` | v1 |
 | `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params`. Invalidates `cameras`, `settings` and `events` (a local name shows in `event.list`) | v1 |
 | `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |
 | `app.snapshots.dir.set` | write | `path` | Where snapshots and saved clips go | v1 |

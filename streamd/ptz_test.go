@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/core"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/core"
 )
 
 func TestParsePTZ(t *testing.T) {

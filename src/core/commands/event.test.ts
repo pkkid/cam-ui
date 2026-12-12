@@ -85,6 +85,16 @@ describe("event.list", () => {
     expect(Object.keys(events[0] ?? {}).sort()).toEqual(["at", "camera", "durationSec", "hasClip", "id", "name", "type"]);
   });
 
+  it("pages exclusively before a timestamp and rejects invalid cursors", async () => {
+    const e = engine();
+    const first = await ok<EventView[]>(e, "event.list", { limit: 5 });
+    const before = first[4]!.at;
+    const more = await ok<EventView[]>(e, "event.list", { limit: 5, before });
+    expect(more).toHaveLength(5);
+    expect(more.every(ev => ev.at < before)).toBe(true);
+    expect(await code(e, "event.list", { before: "no" })).toBe("bad_params");
+  });
+
   it("filters by cameras (ids or names), types, since and limit", async () => {
     const e = engine();
     const drive = await ok<EventView[]>(e, "event.list", { cameras: ["driveway", DEMO_IDS.driveway] });

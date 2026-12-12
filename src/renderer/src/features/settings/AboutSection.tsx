@@ -66,7 +66,7 @@ export function AboutSection({ id }: { id?: string }) {
       />
       <Row
         title="Third-party notices"
-        description="Streams use go2rtc (MIT, Alexey Khit)"
+        description="Includes code from go2rtc (MIT, Alexey Khit)"
         control={
           <Button size="sm" variant="outline" onClick={() => setNotices(true)}>
             <ScrollText />

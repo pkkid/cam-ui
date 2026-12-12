@@ -2,9 +2,9 @@
  * Runs `cam-ui-streamd` as a child process, per the process contract in
  * docs/architecture/stream-server.md:
  *
- * - spawns it with `--listen 127.0.0.1:0 --parent-pid <pid>` and nothing
+ * - spawns it with `--parent-pid <pid>` and nothing
  *   secret in argv or env;
- * - reads the `{"ready":true,"port":N}` line from stdout;
+ * - reads the `{"ready":true,"protocol":2}` line from stdout;
  * - writes `hello` (a fresh random token per start) and the camera list on
  *   stdin, and resends the list when it changes;
  * - restarts it with backoff when it dies, at most 3 times a minute, then
@@ -28,6 +28,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 
+import { ControlPipe, type Endpoint } from "./pipe";
 import { BackendError } from "../errors";
 import { encodeMessage, parseAppliedLine, parseReadyLine, type StdinMessage, type StreamCamera } from "./protocol";
 
@@ -56,7 +57,7 @@ export type StreamdOptions = {
   now?: () => number;
 };
 
-export type Endpoint = { port: number; token: string };
+export type { Endpoint } from "./pipe";
 
 type State = "idle" | "starting" | "running" | "restarting" | "failed" | "closed";
 
@@ -110,7 +111,7 @@ export class StreamdProcess {
     return this.state === "failed" ? this.gaveUpAt : null;
   }
 
-  /** The port and token of a running server, starting it if needed. */
+  /** The private pipe of a running worker, starting it if needed. */
   ready(): Promise<Endpoint> {
     switch (this.state) {
       case "running":
@@ -193,6 +194,7 @@ export class StreamdProcess {
     this.flushWaiters(new BackendError("stream_error", "The stream server is stopped."));
     for (const w of [...this.appliedWaiters]) w.done();
     const child = this.child;
+    if (this.endpoint instanceof ControlPipe) this.endpoint.close();
     this.child = null;
     this.endpoint = null;
     // A child that never spawned (pid undefined) emits no exit.
@@ -248,11 +250,11 @@ export class StreamdProcess {
   }
 
   private launch(token: string): Promise<Endpoint> {
-    const args = [...(this.opts.args ?? []), "--listen", "127.0.0.1:0", "--parent-pid", String(this.opts.parentPid ?? process.pid)];
+    const args = [...(this.opts.args ?? []), "--parent-pid", String(this.opts.parentPid ?? process.pid)];
     // No secret is in the environment: the token and source URLs go on stdin only.
     const child = spawn(this.opts.command, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;
-    child.stdin.on("error", () => {});
+    const pipe = new ControlPipe(child, token);
 
     createInterface({ input: child.stderr }).on("line", (line) => this.keep(line));
 
@@ -270,20 +272,25 @@ export class StreamdProcess {
       const stdout = createInterface({ input: child.stdout });
       let gotReady = false;
       stdout.on("line", (line) => {
-        if (settled || gotReady) return;
+        if (gotReady) return pipe.receive(line);
+        if (settled) return;
         const ready = parseReadyLine(line);
         if (!ready) return fail("stream server printed something other than its ready line");
         gotReady = true;
         this.send({ type: "hello", token }, child);
         this.sendCameras(child);
         // The ready line comes before hello, so wait until the server takes the token.
-        void this.untilAuthorized(ready.port, token, () => settled).then(() => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          this.note("info", "stream server ready", { port: ready.port });
-          resolve({ port: ready.port, token });
-        });
+        void pipe.request({ method: "GET", path: "/status" }, this.opts.readyTimeoutMs ?? READY_TIMEOUT_MS).then(
+          res => {
+            if (settled) return;
+            if (!res.ok) return fail("stream worker refused startup");
+            settled = true;
+            clearTimeout(timer);
+            this.note("info", "stream server ready", { protocol: ready.protocol });
+            resolve(pipe);
+          },
+          () => fail("stream worker did not answer startup"),
+        );
       });
       child.once("error", () => {
         if (this.child === child) this.child = null;
@@ -299,20 +306,6 @@ export class StreamdProcess {
         }
       });
     });
-  }
-
-  /** Resolves once `GET /status` answers 200 with this token, or when `stop()` turns true. */
-  private async untilAuthorized(port: number, token: string, stop: () => boolean): Promise<void> {
-    while (!stop()) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/status`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(1_000) });
-        await res.body?.cancel().catch(() => {});
-        if (res.ok) return;
-      } catch {
-        // not listening yet, or it died: the exit handler or the ready timeout ends this
-      }
-      await new Promise((r) => setTimeout(r, 25));
-    }
   }
 
   /** Replaces every token and source URL ever sent (raw or JSON-escaped) with `[redacted]`. */

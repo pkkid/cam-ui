@@ -18,7 +18,7 @@ import { EVENT_TYPE_COLOR, EVENT_TYPE_LABEL } from "~/lib/chartColors";
 import { filterEvents, useEvents } from "~/lib/events";
 import { cn } from "~/lib/utils";
 import type { CameraView, EventView } from "../../../../core/model";
-import { clockTime, mediaRef } from "~/features/events/EventList";
+import { clockTime, EventImage } from "~/features/events/EventList";
 import { startOfDay } from "~/features/events/EventFilters";
 
 /** A thumbnail's width on the track, px (16:9, 45px tall). */
@@ -117,7 +117,7 @@ export function TodayTrack({ events, now, width }: { events: readonly EventView[
             className="absolute top-0 h-[45px] w-20 overflow-hidden rounded-md bg-muted shadow-[0_0_0_1px_var(--color-border)] outline-none hover:shadow-[0_0_0_1px_var(--color-foreground)] focus-visible:ring-2 focus-visible:ring-ring"
             style={{ left }}
           >
-            <img src={mediaRef(event.id, "thumbnail")} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+            <EventImage id={event.id} />
           </Link>
         ))}
         {events.map((event) => (

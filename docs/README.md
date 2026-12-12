@@ -12,6 +12,10 @@ Open questions from every doc are gathered in [open-questions.md](open-questions
 The plan is in [roadmap.md](roadmap.md); the M0 runbook is
 [m0-proof-of-concept.md](m0-proof-of-concept.md).
 
+The [M7 streaming plan](wyze-streaming.md) covers Wyze playback, fault tests and the replacement of the go2rtc module.
+
+The [camera reliability investigation](reviews/reliability.md) covers connection timing, recovery, sound and remaining hardware checks.
+
 ## Reading order
 
 1. [architecture/overview.md](architecture/overview.md): the layers, where video flows.
@@ -25,10 +29,10 @@ The plan is in [roadmap.md](roadmap.md); the M0 runbook is
 | --- | --- |
 | [overview.md](architecture/overview.md) | Layers, processes and hosts, `src/` layout, config files, licensing, scope |
 | [commands.md](architecture/commands.md) | Command spec, effects for cameras, confirmation, error codes, every command |
-| [stream-server.md](architecture/stream-server.md) | The Go sidecar built on go2rtc: paths per camera, process contract, HTTP API, building |
+| [stream-server.md](architecture/stream-server.md) | Go worker, private pipe protocol, camera paths, local viewer and builds |
 | [tutk-paths.md](architecture/tutk-paths.md) | The M6.3 spike: LAN search, master-assisted P2P and relay for TUTK cameras off the LAN, with the recommendation |
 | [wyze-client.md](architecture/wyze-client.md) | The Wyze HTTP client: sign-in, tokens, camera keys, controls, events, rate limits |
-| [brands.md](architecture/brands.md) | Wyze first, other brands by contribution: rules, baseline, refused sources, how to add one |
+| [brands.md](architecture/brands.md) | Archived proposal for other brands |
 | [backends.md](architecture/backends.md) | The `Backend` interface, `wyze` and `demo`, demo cameras, the fake Wyze server |
 | [data-model.md](architecture/data-model.md) | Cam UI's own types |
 | [security.md](architecture/security.md) | Assets, threat model, secret storage, process boundaries, access levels, images |

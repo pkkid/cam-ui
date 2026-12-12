@@ -4,14 +4,16 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/AlexxIT/go2rtc/pkg/core"
-	"github.com/AlexxIT/go2rtc/pkg/webrtc"
+	"github.com/pion/interceptor"
+	"github.com/pion/rtp"
 	pion "github.com/pion/webrtc/v4"
+	"github.com/pkkid/cam-ui/streamd/internal/camera/core"
 )
 
 const (
@@ -28,13 +30,52 @@ var (
 	rtcErr  error
 )
 
+// Negotiate only the formats understood by the two camera paths.
+// Keep the payload assignments used by existing Wyze offers.
+func registerVideo(m *pion.MediaEngine, cloud bool) error {
+	for i, profile := range []string{"42001f", "42e01f", "640032"} {
+		codec := pion.RTPCodecParameters{
+			RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + profile, RTCPFeedback: videoFeedback},
+			PayloadType:        pion.PayloadType(96 + i),
+		}
+		if err := m.RegisterCodec(codec, pion.RTPCodecTypeVideo); err != nil {
+			return err
+		}
+	}
+	if cloud {
+		// Keep H.265 in the offer to distinguish unsupported firmware from timeout.
+		if err := m.RegisterCodec(pion.RTPCodecParameters{RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH265, ClockRate: 90000, RTCPFeedback: videoFeedback}, PayloadType: 100}, pion.RTPCodecTypeVideo); err != nil {
+			return err
+		}
+	}
+	// Accept sendrecv offers containing audio without consuming inbound tracks.
+	for _, c := range []pion.RTPCodecParameters{
+		{RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}, PayloadType: 101},
+		{RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypePCMU, ClockRate: 8000}, PayloadType: 0},
+		{RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypePCMA, ClockRate: 8000}, PayloadType: 8},
+	} {
+		if err := m.RegisterCodec(c, pion.RTPCodecTypeAudio); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func webrtcAPI() (*pion.API, error) {
 	rtcOnce.Do(func() {
-		rtcAPI, rtcErr = webrtc.NewServerAPI("", "", &webrtc.Filters{
-			Loopback: true,
-			IPs:      []string{"127.0.0.1"},
-			Networks: []string{"udp4"},
-		})
+		m := &pion.MediaEngine{}
+		if rtcErr = registerVideo(m, false); rtcErr != nil {
+			return
+		}
+		i := &interceptor.Registry{}
+		if rtcErr = pion.RegisterDefaultInterceptors(m, i); rtcErr != nil {
+			return
+		}
+		se := pion.SettingEngine{LoggerFactory: quietLogs}
+		se.SetIncludeLoopbackCandidate(true)
+		se.SetIPFilter(func(ip net.IP) bool { return ip.Equal(net.IPv4(127, 0, 0, 1)) })
+		se.SetNetworkTypes([]pion.NetworkType{pion.NetworkTypeUDP4})
+		rtcAPI = pion.NewAPI(pion.WithMediaEngine(m), pion.WithInterceptorRegistry(i), pion.WithSettingEngine(se))
 	})
 	return rtcAPI, rtcErr
 }
@@ -54,23 +95,25 @@ func (s *Server) handleWebRTC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.RLock()
+	s.mu.Lock()
 	cam := s.lookup(w, r)
-	var recv *core.Receiver
-	live := false
-	if cam != nil {
-		recv, live = cam.recv, cam.status.State == "live"
-	}
-	s.mu.RUnlock()
 	if cam == nil {
+		s.mu.Unlock()
 		return
 	}
-	if cam.kvs != nil && !live { // lazy: the first viewer opens the session
-		s.waitKVS(r.Context(), cam)
-		s.mu.RLock()
-		recv, live = cam.recv, cam.status.State == "live"
-		s.mu.RUnlock()
+	var ready *latch
+	if cam.onDemand() {
+		ready = s.reserve(cam)
+		defer s.releaseOffer(cam)
 	}
+	s.mu.Unlock()
+	waitSource(r.Context(), ready)
+	if r.Context().Err() != nil {
+		return
+	}
+	s.mu.RLock()
+	recv, live := cam.recv, s.cameras[cam.cfg.ID] == cam && cam.status.State == "live"
+	s.mu.RUnlock()
 	if !live || recv == nil {
 		writeError(w, http.StatusServiceUnavailable, "stream_error", "camera is not live")
 		return
@@ -84,7 +127,7 @@ func (s *Server) handleWebRTC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	if s.cameras[cam.cfg.ID] != cam { // the camera left the list meanwhile
+	if s.cameras[cam.cfg.ID] != cam || r.Context().Err() != nil { // the camera or its caller left meanwhile
 		s.mu.Unlock()
 		cam.detach(conn)
 		writeError(w, http.StatusNotFound, "not_found", "unknown camera")
@@ -109,10 +152,9 @@ func ended(st pion.PeerConnectionState) bool {
 	return st == pion.PeerConnectionStateDisconnected || st == pion.PeerConnectionStateFailed || st == pion.PeerConnectionStateClosed
 }
 
-// answer builds a viewer for an offer: a go2rtc WebRTC consumer whose
-// video track reads the camera's receiver. When the connection disconnects,
-// fails or closes, the viewer is dropped.
-func (s *Server) answer(offer string, cam *camera, recv *core.Receiver) (*webrtc.Conn, *pion.PeerConnection, string, error) {
+// One local peer per visible player. Media is bounded independently of
+// signaling and a stalled viewer can never block another viewer.
+func (s *Server) answer(offer string, cam *camera, recv *videoFeed) (*localViewer, *pion.PeerConnection, string, error) {
 	api, err := webrtcAPI()
 	if err != nil {
 		return nil, nil, "", errors.New("webrtc is not available")
@@ -121,77 +163,92 @@ func (s *Server) answer(offer string, cam *camera, recv *core.Receiver) (*webrtc
 	if err != nil {
 		return nil, nil, "", errors.New("webrtc is not available")
 	}
-	conn := webrtc.NewConn(pc)
-	conn.Mode = core.ModePassiveConsumer
-	// A viewer only receives. go2rtc would read any media the peer sends
-	// into shared receivers; ignore it instead.
-	pc.OnTrack(func(*pion.TrackRemote, *pion.RTPReceiver) {})
-	conn.Listen(func(msg any) {
-		if st, ok := msg.(pion.PeerConnectionState); ok && ended(st) {
-			s.dropViewer(cam, conn)
-		}
-	})
-	fail := func(msg string) (*webrtc.Conn, *pion.PeerConnection, string, error) {
+	conn := &localViewer{pc: pc, frames: make(chan *rtp.Packet, queueFrames)}
+	fail := func(msg string) (*localViewer, *pion.PeerConnection, string, error) {
 		cam.detach(conn)
 		return nil, nil, "", errors.New(msg)
 	}
-	if err := conn.SetOffer(offer); err != nil {
+	pc.OnDataChannel(func(dc *pion.DataChannel) {
+		if dc.Label() == "listen" {
+			cam.audio.channel(dc)
+			return
+		}
+		cam.session.channel(dc)
+	})
+	pc.OnConnectionStateChange(func(st pion.PeerConnectionState) {
+		if st == pion.PeerConnectionStateConnected {
+			recv.RequestKeyframe()
+		} else if ended(st) {
+			s.dropViewer(cam, conn)
+		}
+	})
+	if pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: offer}) != nil {
 		return fail("offer is not valid SDP")
 	}
-	if !attachVideo(pc, conn, cam, recv) {
+	track, sender := attachVideo(pc)
+	if track == nil {
 		return fail("offer has no H.264 packetization-mode 1 video to receive")
 	}
-
-	gathered := pion.GatheringCompletePromise(pc)
-	if _, err := conn.GetAnswer(); err != nil {
+	answer, err := pc.CreateAnswer(nil)
+	if err != nil {
 		return fail("could not answer the offer")
 	}
+	gathered := pion.GatheringCompletePromise(pc)
+	if pc.SetLocalDescription(answer) != nil {
+		return fail("could not apply the answer")
+	}
 	select {
-	case <-gathered: // the local description now holds every candidate
+	case <-gathered:
+		cam.feed.Lock()
+		recv.subscribers[conn] = struct{}{}
+		cam.feed.Unlock()
+		go conn.send(track, recv.codec)
+		go feedback(sender, recv)
 		return conn, pc, pc.LocalDescription().SDP, nil
 	case <-time.After(answerTimeout):
 		return fail("timed out gathering candidates")
 	}
 }
 
-// attachVideo sends the camera to the offer's first video section that
-// offers H.264 with packetization-mode 1 (what go2rtc's packetizer sends),
-// Baseline first. The transceiver is pinned to that one codec, so the
-// answer carries exactly the payload type the sender writes.
-func attachVideo(pc *pion.PeerConnection, conn *webrtc.Conn, cam *camera, recv *core.Receiver) bool {
-	for _, media := range conn.GetMedias() {
-		if media.Kind != core.KindVideo || media.Direction != core.DirectionSendonly {
+// Pin the payload type offered by this viewer. A video-only connection
+// cannot accidentally subscribe to an incoming microphone track.
+func attachVideo(pc *pion.PeerConnection) (*pion.TrackLocalStaticRTP, *pion.RTPSender) {
+	sd, err := pc.RemoteDescription().Unmarshal()
+	if err != nil {
+		return nil, nil
+	}
+	for _, md := range sd.MediaDescriptions {
+		if md.MediaName.Media != "video" || md.MediaName.Port.Value == 0 {
 			continue
 		}
-		var tr *pion.RTPTransceiver
-		for _, t := range pc.GetTransceivers() {
-			if t.Mid() == media.ID {
-				tr = t
-			}
-		}
-		if tr == nil {
+		media := core.UnmarshalMedia(md)
+		if media.Direction != core.DirectionRecvonly && media.Direction != core.DirectionSendRecv {
 			continue
 		}
-		for _, codec := range h264Candidates(media) {
-			pref := pion.RTPCodecParameters{
-				RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: codec.FmtpLine, RTCPFeedback: videoFeedback},
-				PayloadType:        pion.PayloadType(codec.PayloadType),
+		for _, tr := range pc.GetTransceivers() {
+			if tr.Mid() != media.ID {
+				continue
 			}
-			if tr.SetCodecPreferences([]pion.RTPCodecParameters{pref}) != nil {
-				continue // not a codec Pion can negotiate
-			}
-			cam.feed.Lock()
-			err := conn.AddTrack(media, codec, recv)
-			cam.feed.Unlock()
-			if err == nil {
-				return true
+			for _, c := range h264Candidates(media) {
+				pref := pion.RTPCodecParameters{RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: c.FmtpLine, RTCPFeedback: videoFeedback}, PayloadType: pion.PayloadType(c.PayloadType)}
+				if tr.SetCodecPreferences([]pion.RTPCodecParameters{pref}) != nil {
+					continue
+				}
+				track, err := pion.NewTrackLocalStaticRTP(pref.RTPCodecCapability, "video", "camera")
+				if err != nil {
+					continue
+				}
+				sender, err := pc.AddTrack(track)
+				if err == nil {
+					return track, sender
+				}
 			}
 		}
 	}
-	return false
+	return nil, nil
 }
 
-// videoFeedback is the RTCP feedback go2rtc registers for H.264. A pinned
+// videoFeedback is the H.264 feedback set. A pinned
 // codec must carry it, or Pion answers with none (no NACK or PLI).
 var videoFeedback = []pion.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 
@@ -214,12 +271,12 @@ func h264Candidates(media *core.Media) []*core.Codec {
 }
 
 // dropViewer forgets a viewer and closes its connection.
-func (s *Server) dropViewer(cam *camera, conn *webrtc.Conn) {
+func (s *Server) dropViewer(cam *camera, conn *localViewer) {
 	s.mu.Lock()
 	_, had := cam.viewers[conn]
 	delete(cam.viewers, conn)
 	n := len(cam.viewers)
-	if had && n == 0 && cam.kvs != nil && s.cameras[cam.cfg.ID] == cam {
+	if had && n == 0 && cam.onDemand() && s.cameras[cam.cfg.ID] == cam {
 		s.armIdle(cam) // close the session 30 s after the last viewer
 	}
 	s.mu.Unlock()
@@ -229,13 +286,12 @@ func (s *Server) dropViewer(cam *camera, conn *webrtc.Conn) {
 	}
 }
 
-// detach unhooks a viewer's senders from the camera's receiver under the
-// feed lock, then closes its connection outside it.
-func (cam *camera) detach(conn *webrtc.Conn) {
+func (cam *camera) detach(conn *localViewer) {
 	cam.feed.Lock()
-	for _, sender := range conn.Senders {
-		sender.Close()
+	if _, ok := cam.recv.subscribers[conn]; ok {
+		delete(cam.recv.subscribers, conn)
+		close(conn.frames)
 	}
 	cam.feed.Unlock()
-	_ = conn.Close()
+	_ = conn.pc.Close()
 }

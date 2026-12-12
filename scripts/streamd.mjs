@@ -133,7 +133,7 @@ function buildAll() {
 /** Runs a streamd binary and resolves its ready line, then stops it. */
 export function readyLine(bin, timeoutMs = 15_000) {
   return new Promise((done, reject) => {
-    const child = spawn(bin, ["--listen", "127.0.0.1:0", "--parent-pid", String(process.pid)], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, ["--parent-pid", String(process.pid)], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     let ready = null;
@@ -159,7 +159,7 @@ export function readyLine(bin, timeoutMs = 15_000) {
     child.on("exit", (code) => {
       clearTimeout(timer);
       if (!ready) reject(new Error(`exited ${code} before its ready line\n${stderr}`));
-      else if (ready.ready === true && ready.port > 0) done({ ...ready, exit: code });
+      else if (ready.ready === true && ready.protocol === 2) done({ ...ready, exit: code });
       else reject(new Error(`bad ready line: ${JSON.stringify(ready)}`));
     });
     child.on("error", (err) => {
@@ -175,6 +175,11 @@ if (isMain) {
   if (mode === "test") {
     go(["vet", "./..."]);
     go(["test", "./..."]);
+  } else if (mode === "cold") {
+    go(["test", "-v", "-count=1", "-run", "^TestColdStarts$", "."], { CAM_UI_COLD_STARTS: "1" });
+  } else if (mode === "reliability") {
+    go(["test", "-count=1", "./internal/camera/..."]);
+    go(["test", "-count=1", "-v", "-run", "^Test(LAN|Viewer|ControlPipe|WallDemand|WyzeReadDeadline|LiveQuality|SlowResolution|KVS|Talk|Listen)", "."]);
   } else if (mode === "build") {
     mkdirSync(binRoot, { recursive: true });
     const out = join(binRoot, binName(process.platform === "win32" ? "windows" : process.platform));
@@ -189,14 +194,14 @@ if (isMain) {
       const arches = fatArches(readFileSync(bin));
       if (process.platform === "darwin" && !(arches.includes("arm64") && arches.includes("x86_64"))) throw new Error(`not universal (${arches.join(", ") || "thin"})`);
       const ready = await readyLine(bin);
-      console.log(`streamd: ${bin}${arches.length ? ` (${arches.join(", ")})` : ""} ready on port ${ready.port}, exit ${ready.exit}`);
+      console.log(`streamd: ${bin}${arches.length ? ` (${arches.join(", ")})` : ""} ready on stdio v${ready.protocol}, exit ${ready.exit}`);
       if (ready.exit !== 0) process.exitCode = 1;
     } catch (err) {
       console.error(`streamd: smoke failed for ${bin}: ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 1;
     }
   } else {
-    console.error(`streamd: unknown mode "${mode}" (use build, all, test or smoke)`);
+    console.error(`streamd: unknown mode "${mode}" (use build, all, test, cold, reliability or smoke)`);
     process.exit(2);
   }
 }

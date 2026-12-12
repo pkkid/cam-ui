@@ -24,8 +24,9 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - 12px gutter around the grid, 8px between tiles. Tiles have the card
   radius (12px) and a 1px `border-border/60` edge; the video fills them
   edge to edge (`object-fit: cover`, letterboxed in "1 x 1").
-- Order comes from Settings, Cameras (`app.cameras.set {order}`). Drag a
-  tile onto another to swap them (runs the same command).
+- Order comes from Settings, Cameras (`app.cameras.order`). Drag the
+  picture onto another tile to swap them in one save. Escape cancels.
+  Controls on the picture do not initiate drags.
 - Hidden cameras (`hidden: true`) never appear on the wall but stay in the
   palette and on Camera.
 
@@ -51,16 +52,15 @@ it gets the whole window: no hero, no sections, no 1000px column.
   [camera.md, Paths and routes](camera.md#paths-and-routes).
 - **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
   the SDP goes through `stream.connect`, so the window never sees the stream
-  server's port or token. Until the first frame the tile is blank; a camera
-  with no stream to play (no stream server, as in a dev checkout without Go)
-  keeps M1's illustrated placeholder.
-- A camera on the WebRTC path that reports Connecting dials only when its
-  first viewer's offer arrives (the stream server's lazy connect,
-  [stream-server.md](../../architecture/stream-server.md#kvs-source)), so a
-  visible tile starts its player while Connecting. Offers refused while it
-  is still dialing (the stream server's 503 after 10 s) are offered again
-  after 1s and never count towards the placeholder. A TUTK camera keeps its
-  own connection and its tile still waits for Live.
+  worker's pipe or token. Until the first frame the tile is blank.
+  Only a real frame from this camera can appear behind a reconnecting chip.
+  Failed players show No video and Retry. No illustrated fallback is used.
+- Visible tiles offer while Connecting for on-demand LAN and WebRTC
+  cameras. They share one camera connection across viewers. Returning
+  within 30 seconds reuses a warm source. Once all viewers are gone for
+  30 seconds the worker releases it. Pending offers wait up to 10 seconds
+  at a time, then retry after 1 second for the first 25 seconds before
+  counting failed offers. See [stream worker](../../architecture/stream-server.md).
 - Audio is muted on every tile by default. Unmuting one tile mutes the rest
   (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
@@ -74,7 +74,11 @@ it gets the whole window: no hero, no sections, no 1000px column.
   `camera.list`'s. The mapping is `features/wall/cameraState.ts`; the demo
   scenario `states` puts one camera in each. Over a live camera, the tile's
   own connection adds Connecting (first connection coming up) and
-  Reconnecting (it dropped; retried after 1s, 2s, 4s ... 15s).
+  Reconnecting. Player retries wait 1s and 2s. After three failures
+  without a decoded frame the player pauses. Retry rebuilds the local
+  peer. A failed camera connection has its own recovery budget of five
+  attempts per route, with automatic cloud fallback after two LAN
+  failures where offered. A manual path selection prevents fallback.
 - Reconnect runs `stream.restart` and starts the tile's connection afresh.
   The Offline tile's **Retry** does the same (the engine looks the camera up
   again first) and shows Connecting at once; the tile says why it is
@@ -122,12 +126,18 @@ freed height. A wall left running this way is the "kiosk" use.
 
 ## Performance
 
+- With more than four sources from a backend, the window initially
+  requests SD on unsaved LAN cameras to reduce simultaneous HD starts.
+  A saved quality always wins. Cloud has one stream and skips automatic
+  quality switching.
 - Tiles under about 480px wide ask for SD by default (Settings, Quality for
   small tiles), larger ones HD. A camera with a saved quality
   (`stream.quality.set`) keeps it; otherwise the tile switches the stream
   with `stream.quality.set` and `save: false`, once a resize has settled, so
   its choice never counts as saved. The stream server has one quality per
-  camera, so the tile that asked last wins.
+  camera, so the tile that asked last wins. Supported live LAN sessions
+  change resolution in place when moving between the wall and Camera.
+  The stream badge follows the received resolution.
 - A tile scrolled out of view, or in a hidden window for 30s (unless
   Settings keeps streams running in the background), closes its connection
   and keeps its last frame (copied to a canvas just before it closes).

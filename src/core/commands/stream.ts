@@ -43,10 +43,11 @@ export const commands: AnyCommand[] = [
     poll: POLL.streams,
     run: async (ctx): Promise<StreamStatus[]> => {
       // The engine resolved `camera` (an id or a name) into ctx.camera.
-      if (ctx.camera) return ctx.streams.status(ctx.camera.id);
+      if (ctx.camera) return ctx.streams.status(ctx.camera.id, [ctx.camera]);
       // Only cameras the brands still list: the stream server may know a camera an account dropped.
-      const known = new Set((await ctx.cameras()).map((c) => c.id));
-      return (await ctx.streams.status()).filter((s) => known.has(s.camera));
+      const cameras = await ctx.cameras();
+      const known = new Set(cameras.map((c) => c.id));
+      return (await ctx.streams.status(undefined, cameras)).filter((s) => known.has(s.camera));
     },
   }),
 
@@ -69,6 +70,21 @@ export const commands: AnyCommand[] = [
       return { answer: await ctx.streams.connect(camera.id, p.offer) };
     },
   }),
+
+  ...(["start", "stop"] as const).map(action => defineCommand({
+    id: `stream.talk.${action}`,
+    label: action === "start" ? "Start talking" : "Stop talking",
+    description: "Hold to talk through the live viewer on a camera with a speaker.",
+    icon: "mic",
+    params: z.object({ camera: cameraParam, viewer: z.uuid() }),
+    effect: "write",
+    needs: "talk",
+    surfaces: ["ui"],
+    run: async (ctx, p) => {
+      if (!ctx.streams.talk) throw new CommandError("not_supported", "Talk is unavailable on this stream.");
+      return ctx.streams.talk((ctx.camera ?? await ctx.resolve(p.camera)).id, p.viewer, action);
+    },
+  })),
 
   defineCommand({
     id: "stream.restart",

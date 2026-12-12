@@ -24,9 +24,8 @@ page only lists what differs. Code: `src/renderer/src/features/palette/`
   below the commands matched by their own label. The video-only Shed is
   offered only what it supports.
 - **Cameras**: each camera with its status dot and model. Enter opens it
-  on Camera; the preview panel shows its picture (the demo scene until
-  snapshots arrive, built once and kept in memory, never a new request per
-  keystroke), its state, Open and Events, and the `camera.get` call.
+  on Camera; the preview panel shows its state, Open and Events, and the
+  `camera.get` call. It never substitutes a demo picture.
 - **Places**: the views (Cameras, Events, Settings) and every Settings
   section and row, built from the source as in Mesh UI (`scripts/places.ts`,
   `virtual:places`, scanning `features/settings/`). A section or row shown

@@ -65,7 +65,7 @@ export function hourlySeries(events: ReadonlyArray<EventView>, now: number): { s
 const sum = (values: ReadonlyArray<number>) => values.reduce((a, b) => a + b, 0);
 const count = (v: number) => String(Math.round(v));
 
-export function EventsHero({ events, now, loading }: { events: ReadonlyArray<EventView>; now: number; loading: boolean }) {
+export function EventsHero({ events, now, loading, partial }: { events: ReadonlyArray<EventView>; now: number; loading: boolean; partial?: boolean }) {
   const summary = heroSummary(events, now);
   const chart = hourlySeries(events, now);
   return (
@@ -73,11 +73,11 @@ export function EventsHero({ events, now, loading }: { events: ReadonlyArray<Eve
       flat
       className="mb-0"
       title="Events"
-      status={<span className="tabular-nums">{loading && events.length === 0 ? "Loading events" : summary.status}</span>}
+      status={<span className="tabular-nums">{loading && events.length === 0 ? "Loading events" : partial ? `Showing the latest ${events.length} events` : summary.status}</span>}
       facts={
         <>
           <Metric label="Today" value={summary.today} />
-          <Metric label="Last 14 days" value={summary.fortnight} />
+          <Metric label={partial ? "Loaded" : "Last 14 days"} value={partial ? events.length : summary.fortnight} />
           <Metric label="Busiest camera" value={summary.busiest} />
         </>
       }

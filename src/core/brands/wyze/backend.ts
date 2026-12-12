@@ -51,14 +51,13 @@ export const WYZE_CAPABILITIES: readonly M.Capability[] = [
   "quality",
   "stream_path",
   "snapshot",
+  "talk",
   "power",
   "restart",
   "notifications",
   "motion_detection",
   "siren",
   "floodlight",
-  // HL_CAM4 only, from the 2026-12-06 capture (properties.ts).
-  "spotlight",
   // Cam Pan v3 only (models.ts); the stream server pans it, not the Wyze API.
   "ptz",
   // Models the capture (2026-12-06) shows events for (models.ts `events`): get_event_list and its media.
@@ -189,7 +188,7 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     accountInfo: () => wyzeAccountInfo(ctx),
     // get_object_list mapped to Camera, cameras only; stores their connection details.
     // Settings from each camera's get_device_Info property_list (cached).
-    cameras: async () => controls.withSettings(await listCameras(ctx)),
+    cameras: async (opts) => opts?.connectionsOnly ? listCameras(ctx) : controls.withSettings(await listCameras(ctx)),
     // wyze:// URLs for supported cameras, from the stored connection details.
     sources: (opts) => listSources(ctx, opts?.fresh),
     // One fresh source per camera and path: get-streams mapped to kvs: for WebRTC (kvs.ts), single-flight per camera.
@@ -201,7 +200,7 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     runAction: (id, action) => controls.runAction(id, action),
     // get_event_list on app-core, signed; media URLs read again per fetch, never kept (events.ts).
     events: (query) => listEvents(ctx, query),
-    // One event by id: one camera, a narrow window around its time (events.ts `lookup`).
+    // Event by id, sharing concurrent lookups (events.ts `lookup`).
     event: (id) => wyzeEvent(ctx, id),
     eventMedia: (id, kind) => wyzeEventMedia(ctx, id, kind),
   };

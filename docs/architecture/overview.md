@@ -35,8 +35,8 @@ host       src/main (Electron: window, IPC, SecretStore, paths, stream server pr
               │
 engine     src/core: registry, execute, session, cache, poller, rate limiter
               │ Backend interface            │ StreamServer client
-backends   brands/wyze · brands/<other> · demo    streamd (Go, 127.0.0.1)
-                                                  │ go2rtc sources (Wyze: TUTK LAN P2P)
+backends   brands/wyze · demo                    streamd (Go, private pipes)
+                                                  │ Wyze LAN or cloud-signaled WebRTC
                                                cameras
 ```
 
@@ -48,9 +48,9 @@ in the Electron main process, the CLI and the test runner.
 
 ```text
 Wyze cloud ◄── sign-in, camera list, keys, controls, events ── Electron main (engine)
-                                                                   │ config on stdin, commands over HTTP
+                                                                   │ configuration and commands over private pipes
                                                                    ▼
-cameras ◄──── TUTK (LAN) or WebRTC (Wyze signaling) ────────── streamd (127.0.0.1, random port)
+cameras ◄──── TUTK (LAN) or WebRTC (Wyze signaling) ────────── streamd (isolated worker)
                                                                    │ WebRTC media (localhost)
                                                                    ▼
                                                      renderer: <video> per tile
@@ -69,7 +69,7 @@ cameras ◄──── TUTK (LAN) or WebRTC (Wyze signaling) ──────
   sends its SDP offer through `window.cam.execute("stream.connect", ...)`.
   Main relays it to the stream server and returns the answer. Media then
   flows from the stream server to the renderer on localhost. The renderer
-  never learns the stream server's port or token and never sees a Wyze
+  never learns the worker's pipe or token and never sees a Wyze
   token or camera key.
 
 ## Directory layout (target)
@@ -88,7 +88,7 @@ src/
     brands/             index.ts registers each brand
       wyze/             the only Wyze HTTP client and the wyze backend
     demo/               demo backend and fixtures
-    streams/            client for the stream server (spawn contract, HTTP API, health)
+    streams/            client for the stream server (spawn contract, control pipe, health)
   main/                 Electron host: window, IPC bridge, SecretStore, streamd process, CLI entry
   preload/              exposes window.cam (execute, commands, events)
   renderer/             React UI, view state only
@@ -163,8 +163,8 @@ real Wyze host.
 
 ## Licensing
 
-Cam UI is MIT. The stream server is built from go2rtc's Wyze, TUTK and
-WebRTC packages (MIT) and ships its notice in About and
+Cam UI is MIT. The worker includes adapted MIT Wyze, TUTK and H.264
+code from go2rtc and ships its notice in About and
 `THIRD_PARTY_NOTICES.md`. **No code from AGPL projects**, including
 `docker-wyze-bridge`: it may be read to learn how Wyze behaves (which
 models use which path, which endpoints exist), and the behaviour is then
@@ -172,9 +172,8 @@ written fresh here. See [stream-server.md](stream-server.md#licensing).
 
 ## Scope
 
-- Wyze cameras, fully supported. Other brands only as contributed brand
-  backends that go2rtc can stream, each with an owner who has the hardware
-  ([brands.md](brands.md)).
+- Wyze cameras are the only hardware target. Demo provides invented
+  devices for tests. See the [streaming plan](../wyze-streaming.md).
 - Cameras only: no locks, plugs, bulbs, sensors, vacuums or scales.
 - No setup or onboarding of new cameras (the Wyze app does that).
 - No Cam Plus or Cam Unlimited features beyond reading what the API returns

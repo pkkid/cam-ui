@@ -50,7 +50,7 @@ index it.
 - Wall view settings are renderer view state in localStorage
   (`cam-ui:wall-settings:v1`, read with `useWallPrefs()`), not commands.
 - Cameras: a drag (or Move up and Move down in the row menu) writes
-  `app.cameras.set {order}` for each camera whose place changed. **Edit
+  `app.cameras.order` once for all changed positions. **Edit
   groups…** saves with `app.groups.set`, then moves a renamed group's
   cameras to its new name with `app.cameras.set {group}`. Rename… sets a
   local name; empty goes back to the account's name.

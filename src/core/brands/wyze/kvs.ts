@@ -15,7 +15,7 @@
  *
  * Mapping (decided in M6.5, docs/wyze-api/endpoints.md#streaming):
  * - `clientId` is the URL's own `X-Amz-ClientId`, the viewer id Wyze
- *   signed into the URL; go2rtc's Kinesis client sends it as the viewer's
+ *   signed into the URL; the worker's signaling client sends it as the viewer's
  *   `recipientClientId`. A URL without one is refused.
  * - `expires`: the answer has no expiry field, so it is the URL's
  *   `X-Amz-Date` plus `X-Amz-Expires` (1800 s in the capture), less

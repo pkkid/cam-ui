@@ -37,6 +37,8 @@ export default defineConfig({
     resolve: { alias: shared },
   },
   renderer: {
+    // Talk uses AAC-LC only. Keep the optional HE-AAC encoder out of the bundle.
+    worker: { format: "es", rollupOptions: { external: ["@audio/encode-aac-fdk"] } },
     resolve: {
       alias: { ...shared, "~": resolve(__dirname, "src/renderer/src") },
     },

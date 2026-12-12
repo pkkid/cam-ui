@@ -599,9 +599,103 @@ describe("fallback and signaling refresh", () => {
     return { b, s, live, fail, sent, settings, lines, tick: (ms: number) => void (clock += ms), now: () => clock };
   }
 
-  it("four failures do not move a camera, the fifth sends it on webrtc and stream.status says fallback", async () => {
+  it("starts dense walls in SD without overriding a saved quality", async () => {
+    const s = fakeServer();
+    const { backend } = fakeBackend(Array.from({ length: 6 }, (_, i) => src("wyze:" + i, "192.0.2." + (i + 1))));
+    const settings = memorySettings({ cameras: { "wyze:0": { quality: "hd" } } });
+    const live = createLiveStreams({ backends: [backend], server: s.server, autoRetry: true, onDemand: true, settings: () => settings.get() });
+    await live.status();
+    expect(s.lists[0]?.every(c => c.onDemand)).toBe(true);
+    expect(s.lists[0]?.map(c => c.quality)).toEqual(["hd", "sd", "sd", "sd", "sd", "sd"]);
+  });
+
+  it("keeps powered-off cameras out of automatic recovery", async () => {
+    const s = fakeServer();
+    let time = 0;
+    const { backend } = pathBackend([src("wyze:A", "192.0.2.10")], { clock: () => time });
+    const live = createLiveStreams({ backends: [backend], server: s.server, autoRetry: true, clock: () => time });
+    s.errors.set("wyze:A", { code: "timeout", at: new Date(time).toISOString() });
+    for (time of [0, 3000, 60_000]) {
+      const [status] = await live.status(undefined, [{ id: "wyze:A", on: false }]);
+      await live.idle();
+      expect(status).toMatchObject({ state: "off", lastError: null });
+    }
+    expect(s.calls).toEqual([]);
+  });
+
+  it("redials unchanged failures with backoff and resets after live on a LAN-only camera", async () => {
+    let time = 0;
+    const s = fakeServer();
+    const { backend } = pathBackend([src("wyze:A", "192.0.2.10")], { clock: () => time, offered: ["tutk"] });
+    const live = createLiveStreams({ backends: [backend], server: s.server, autoRetry: true, clock: () => time });
+    const poll = async (at: number) => {
+      time = at;
+      await live.status();
+      await live.idle();
+    };
+    const fail = () => s.errors.set("wyze:A", { code: "timeout", at: new Date(time).toISOString() });
+    fail();
+    await poll(0);
+    await poll(1999);
+    expect(s.calls).toEqual([]);
+    await poll(2000);
+    await poll(2000);
+    expect(s.calls).toEqual(["restart wyze:A"]);
+    fail();
+    await poll(2100);
+    await poll(6000);
+    expect(s.calls).toHaveLength(1);
+    await poll(6100);
+    expect(s.calls).toHaveLength(2);
+    s.errors.clear();
+    await poll(6200);
+    fail();
+    await poll(6300);
+    await poll(8300);
+    expect(s.calls).toHaveLength(3);
+  });
+
+  it("bounds distinct cloud failures and gives manual Retry a fresh budget", async () => {
+    const s = fakeServer();
+    let time = 0;
+    const { backend } = pathBackend([kvs("wyze:A", 1, 1000000)], { clock: () => time });
+    const live = createLiveStreams({ backends: [backend], server: s.server, autoRetry: true, clock: () => time });
+    for (let i = 1; i <= 5; i++) {
+      s.errors.set("wyze:A", { code: "timeout", at: new Date(time).toISOString() });
+      const [st] = await live.status();
+      expect(st?.recovery?.failures).toBe(i);
+      expect(st?.recovery?.next === null).toBe(i === 5);
+      time += 5000;
+      await live.status();
+      await live.idle();
+    }
+    time += 300000;
+    await live.status();
+    await live.idle();
+    expect(s.calls).toHaveLength(4);
+    await live.restart("wyze:A");
+    expect((await live.status())[0]?.recovery?.failures).toBe(1);
+  });
+
+  it("pauses even when a restart acknowledges but never changes the failure", async () => {
+    let time = 0;
+    const s = fakeServer();
+    const { backend } = pathBackend([src("wyze:A", "192.0.2.10")], { clock: () => time });
+    const live = createLiveStreams({ backends: [backend], server: s.server, autoRetry: true, clock: () => time });
+    s.errors.set("wyze:A", { code: "timeout", at: new Date(time).toISOString() });
+    for (time = 0; time <= 60_000; time += 5000) {
+      await live.status();
+      await live.idle();
+    }
+    expect(s.calls).toHaveLength(4);
+    expect((await live.status())[0]?.recovery?.next).toBeNull();
+    await live.restart("wyze:A");
+    expect((await live.status())[0]?.recovery?.next).toBeTruthy();
+  });
+
+  it("one failure stays on LAN, the second sends it on webrtc and stream.status says fallback", async () => {
     const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 4; i++) await fail(i % 2 ? "auth" : "timeout");
+    await fail("auth");
     expect(sent()?.path).toBe("tutk");
     expect(b.asked).toEqual([]);
     await fail("timeout");
@@ -614,19 +708,25 @@ describe("fallback and signaling refresh", () => {
     expect(JSON.stringify(st)).not.toMatch(/kvs:|wss:|viewer-/);
   });
 
+  it("also falls back on repeated generic stream failures", async () => {
+    const { fail, sent } = setup();
+    for (let i = 0; i < 2; i++) await fail("stream_error");
+    expect(sent()?.path).toBe("webrtc");
+  });
+
   it("does not count codes that are not about reaching the camera", async () => {
     const { b, fail, sent } = setup();
-    for (let i = 0; i < 6; i++) await fail(i % 2 ? "unsupported" : "stream_error");
+    for (let i = 0; i < 6; i++) await fail("unsupported");
     expect(sent()?.path).toBe("tutk");
     expect(b.asked).toEqual([]);
   });
 
   it("a live between failures resets the count", async () => {
     const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 4; i++) await fail();
+    await fail();
     s.errors.clear();
     expect((await live.status("wyze:A"))[0]).toMatchObject({ state: "live", reason: "model" });
-    for (let i = 0; i < 4; i++) await fail();
+    await fail();
     expect(sent()?.path).toBe("tutk");
     expect(b.asked).toEqual([]);
     await fail();
@@ -642,7 +742,7 @@ describe("fallback and signaling refresh", () => {
     expect((await pinned.live.status("wyze:A"))[0]?.reason).toBe("override");
 
     const { b, s, live, fail, sent, settings } = setup();
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     expect(sent()?.path).toBe("webrtc");
     // Pinning tutk ends the fallback.
     await settings.update({ cameras: { "wyze:A": { path: "tutk" } } });
@@ -650,12 +750,31 @@ describe("fallback and signaling refresh", () => {
     await live.resync();
     expect(sent()?.path).toBe("tutk");
     expect((await live.status("wyze:A"))[0]?.reason).toBe("override");
-    // Back to auto: the count starts from zero, so four more failures do not move it.
+    // Back to auto: the count starts from zero, so one more failure does not move it.
     await settings.update({ cameras: { "wyze:A": { path: null } } });
     await live.resync();
-    for (let i = 0; i < 4; i++) await fail();
+    await fail();
     expect(sent()?.path).toBe("tutk");
     expect(b.asked).toHaveLength(1);
+  });
+
+  it("does not block a healthy viewer on another camera's signaling or move a recovered camera", async () => {
+    const { b, s, live, fail, sent } = setup({ sources: [src("wyze:A", "192.0.2.10"), src("wyze:B", "192.0.2.11")] });
+    await fail();
+    let release!: () => void;
+    b.hold(new Promise<void>(resolve => { release = resolve; }));
+    s.errors.set("wyze:A", { code: "stream_error", at: "next" });
+    await live.status();
+    try {
+      await vi.waitFor(() => expect(b.asked).toHaveLength(1));
+      await expect(live.connect("wyze:B", "v=0")).resolves.toBe("v=0");
+      s.errors.clear();
+      await live.status();
+    } finally {
+      release();
+    }
+    await live.idle();
+    expect(sent()?.path).toBe("tutk");
   });
 
   it("a camera without webrtc stays on tutk and keeps the DHCP hint", async () => {
@@ -670,14 +789,14 @@ describe("fallback and signaling refresh", () => {
   it("a brand with no webrtc source for the camera leaves it on tutk", async () => {
     const { b, fail, sent, lines } = setup();
     (b.backend as { streamSource: unknown }).streamSource = async () => null;
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     expect(sent()?.path).toBe("tutk");
     expect(lines.join("\n")).not.toMatch(/wyze:\/\/|kvs:/);
   });
 
   it("Retry on a fallen-back camera asks for a fresh webrtc source, stays on webrtc and keeps counting nothing", async () => {
     const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     const first = sent()?.source;
     await live.restart("wyze:A");
     expect(b.asked).toHaveLength(2);
@@ -690,7 +809,7 @@ describe("fallback and signaling refresh", () => {
 
   it("a failed Retry refresh keeps the fallback and its source", async () => {
     const { b, live, fail, sent } = setup();
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     const first = sent()?.source;
     (b.backend as { streamSource: unknown }).streamSource = async () => Promise.reject(new Error("network"));
     await live.restart("wyze:A");
@@ -700,7 +819,7 @@ describe("fallback and signaling refresh", () => {
 
   it("Retry after a pin to tutk ended the fallback asks for no webrtc source, and a source for another path is ignored", async () => {
     const { b, live, fail, sent, settings } = setup();
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     await settings.update({ cameras: { "wyze:A": { path: "tutk" } } });
     await live.resync();
     await live.restart("wyze:A");
@@ -709,13 +828,13 @@ describe("fallback and signaling refresh", () => {
 
     const other = setup();
     (other.b.backend as { streamSource: unknown }).streamSource = async () => src("wyze:A", "192.0.2.99");
-    for (let i = 0; i < 5; i++) await other.fail();
+    for (let i = 0; i < 2; i++) await other.fail();
     expect(other.sent()).toMatchObject({ path: "tutk", source: src("wyze:A", "192.0.2.10").url });
   });
 
   it("an unrelated rebuild keeps an aging fallback source, so a healthy session is not redialed", async () => {
     const { b, live, fail, sent, tick } = setup({ ttl: 60_000 });
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     const first = sent()?.source;
     tick(10 * 60_000);
     await live.resync();
@@ -739,11 +858,11 @@ describe("fallback and signaling refresh", () => {
     expect(b.asked).toEqual([]);
   });
 
-  it("does not move a camera that went live while the brand was read for the fifth failure", async () => {
+  it("does not move a camera that went live while the brand was read for the second failure", async () => {
     const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 4; i++) await fail();
+    await fail();
     const cameras = b.backend.cameras.bind(b.backend);
-    // The fifth timeout reads the cameras twice: the stale-IP refresh, then the fallback's check of the offered paths.
+    // The second timeout reads the cameras twice: the stale-IP refresh, then the fallback's check of the offered paths.
     let calls = 0;
     b.backend.cameras = async () => {
       const out = await cameras();
@@ -760,7 +879,7 @@ describe("fallback and signaling refresh", () => {
 
   it("an expired kvs: source gets exactly one fresh source, however often status is read", async () => {
     const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 5; i++) await fail();
+    for (let i = 0; i < 2; i++) await fail();
     const old = sent()?.source;
     await fail("expired");
     for (let i = 0; i < 3; i++) await live.status();

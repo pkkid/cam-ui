@@ -16,7 +16,7 @@ import { createEngine } from "../core/engine";
 import type { HostEvent, StreamSource } from "../core/model";
 import { defineCommand } from "../core/spec";
 import { IPC } from "../shared/types";
-import { allowPermission, caughtKey, createCamBridge, type IpcMainLike, type IpcRendererLike, type KeyInput, registerIpc, secretField } from "./ipc";
+import { microphoneGate, allowPermission, caughtKey, createCamBridge, type IpcMainLike, type IpcRendererLike, type KeyInput, registerIpc, secretField } from "./ipc";
 import { createSecretStore, type SafeStorageLike } from "./secret-store";
 
 const ACCESS = "at-0123456789abcdef-SECRET";
@@ -303,17 +303,29 @@ describe("caughtKey", () => {
 });
 
 describe("allowPermission", () => {
+  it("drops a late speaker response on release and times out an unused grant", () => {
+    let now = 1;
+    const gate = microphoneGate(() => now);
+    const late = gate.begin();
+    gate.cancel();
+    late();
+    expect(gate.allowed()).toBe(false);
+    gate.begin()();
+    expect(gate.allowed()).toBe(true);
+    now += 5000;
+    expect(gate.allowed()).toBe(false);
+  });
   const isAppUrl = (u: string) => u.startsWith("file:///app/renderer/");
   const mic = { permission: "media", requestingUrl: APP_URL, mediaTypes: ["audio"] };
 
-  it("denies everything in M1, the microphone included", () => {
+  it("denies everything outside a Talk hold, the microphone included", () => {
     const ctx = { isAppUrl, talking: () => false };
     for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "display-capture", "openExternal"]) {
       expect(allowPermission({ ...mic, permission }, ctx)).toBe(false);
     }
   });
 
-  it("the stubbed Talk path grants only audio, only to the app, only while talking", () => {
+  it("Talk grants only audio, only to the app, only while talking", () => {
     const ctx = { isAppUrl, talking: () => true };
     expect(allowPermission(mic, ctx)).toBe(true);
     expect(allowPermission({ ...mic, mediaTypes: ["video"] }, ctx)).toBe(false);

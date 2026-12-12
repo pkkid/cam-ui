@@ -122,7 +122,14 @@ export type Camera = {
   thumbnailAt: Iso | null;
 };
 
+export type VoiceFormat = { codec: "pcm" | "aac"; rate: number };
+
 export type StreamStatus = {
+  /** A viewer offer starts a closed camera session. */
+  onDemand?: boolean;
+  /** Window recovery only. A null next time means automatic attempts stopped. */
+  recovery?: { failures: number; next: Iso | null };
+  talk?: boolean;
   camera: CameraId;
   state: CameraState;
   path: StreamPath | null;
@@ -145,8 +152,8 @@ export type StreamStatus = {
   lastError: { code: string; message: string; at: Iso; cause?: StreamErrorCause } | null;
 };
 
-/** What narrows an engine-made `stream_error` (`StreamStatus.lastError.cause`). */
-export type StreamErrorCause = "stale_ip" | "gave_up";
+/** What narrows a stream failure (`StreamStatus.lastError.cause`). */
+export type StreamErrorCause = "stale_ip" | "gave_up" | "media_probe" | "video_stopped";
 
 export const EVENT_TYPES = ["motion", "sound", "person", "vehicle", "pet", "package", "other"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -184,7 +191,7 @@ export type SavedClip = EventView & { path: string; bytes: number; mimeType: str
  */
 export type StreamSource = {
   camera: CameraId;
-  /** A go2rtc source URL: "wyze://...", "rtsp://...". */
+  /** Private camera source, such as "wyze://..." or "kvs:{...}". */
   url: string;
   path: StreamPath | null;
 };
@@ -254,6 +261,7 @@ export type EventQuery = {
   cameras?: CameraId[];
   types?: EventType[];
   since?: Iso;
+  before?: Iso;
   limit?: number;
 };
 

@@ -93,16 +93,8 @@ const FLOODLIGHT: ControlSpec = {
   source: "wyzeapy (floodlight cameras on its legacy path)",
 };
 
-/** P1063 captured 2026-12-06 on HL_CAM4, maintainer toggled spotlight only (#138): 1 off, 2 on. */
-const SPOTLIGHT: ControlSpec = {
-  via: "property",
-  pids: ["P1063"],
-  on: "2",
-  off: "1",
-  read: { pid: "P1063", on: "2", off: "1" },
-  source: "P1063 captured 2026-12-06 on HL_CAM4, maintainer toggled spotlight only (#138)",
-};
-
+// P1063 can echo a change while the v4 lamp stays dark. Do not advertise
+// spotlight until a physical light command has been established.
 const CAMERA: ModelControls = { power: POWER, notifications: NOTIFICATIONS, motion_detection: MOTION };
 /** wyze-sdk's camera models also restart. */
 const SDK_CAMERA: ModelControls = { ...CAMERA, restart: RESTART };
@@ -114,7 +106,7 @@ export const WYZE_PROPERTY_MAP: Readonly<Record<string, ModelControls>> = {
   "WYZEC1-JZ": SDK_CAMERA,
   WYZE_CAKP2JFUS: { ...SDK_CAMERA, siren: SIREN },
   HL_CAM3P: CAMERA,
-  HL_CAM4: { ...SDK_CAMERA, siren: SIREN, spotlight: SPOTLIGHT },
+  HL_CAM4: { ...SDK_CAMERA, siren: SIREN },
   WYZECP1_JEF: SDK_CAMERA,
   HL_PAN2: CAMERA,
   HL_PAN3: CAMERA,

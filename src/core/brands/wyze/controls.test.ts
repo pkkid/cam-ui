@@ -165,7 +165,7 @@ describe("Wyze controls", () => {
     const cams = await b.cameras();
     const before = writes();
     const v2 = idOf("02AA00000004"); // WYZEC1-JZ: no siren, no floodlight
-    const v4 = idOf("02AA00000003"); // HL_CAM4: spotlight only of the four lights and picture settings
+    const v4 = idOf("02AA00000003"); // HL_CAM4
     const kitchen = idOf("02AA00000002"); // WYZE_CAKP2JFUS: none of them
     const doorbell = idOf("02AA00000001"); // WYZEDB3: no power
     const gate = idOf("02AA0000000C"); // GW_BE1: not played, no controls
@@ -190,12 +190,12 @@ describe("Wyze controls", () => {
     expect(writes()).toBe(before);
     // The capability lists match: none of those is granted.
     expect(cams.find((c) => c.id === v2)?.capabilities).not.toContain("siren");
-    // Of night vision, status light, flip and spotlight, only HL_CAM4's spotlight is captured (#138).
+    // A property changing after a mobile action does not establish a write command.
     for (const cap of ["night_vision", "status_light", "flip"] as const) {
       expect(cams.find((c) => c.id === v4)?.capabilities).not.toContain(cap);
       expect(cams.find((c) => c.id === kitchen)?.capabilities).not.toContain(cap);
     }
-    expect(cams.find((c) => c.id === v4)?.capabilities).toContain("spotlight");
+    expect(cams.find((c) => c.id === v4)?.capabilities).not.toContain("spotlight");
     expect(cams.find((c) => c.id === kitchen)?.capabilities).not.toContain("spotlight");
     expect(cams.find((c) => c.id === doorbell)?.capabilities).not.toContain("power");
     expect(cams.find((c) => c.id === gate)?.capabilities).toEqual(["snapshot"]);
@@ -221,33 +221,25 @@ describe("Wyze controls", () => {
     }
   });
 
-  it("sets and reads back HL_CAM4's spotlight (P1063, 2 on, 1 off) through engine.execute", async () => {
+  it("does not send a v4 spotlight write even when the cloud reports P1063", async () => {
     const { backend } = await signedIn();
     const b = backend();
     const engine = createEngine({ backends: [{ ...b, status: async () => ({ ...(await b.status()), signedIn: true }) }], clock });
-    const mac = "02AA00000003"; // Hallway, HL_CAM4
-    const camera = idOf(mac);
-    // The fake starts where the capture's first run did: P1063 2, spotlight on.
-    expect(wyze.propertiesOf(mac).P1063).toBe("2");
-    const get = async () => {
-      const r = await engine.execute<M.CameraView>("camera.get", { camera });
-      expect(r.ok).toBe(true);
-      return r.ok ? r.result : null;
-    };
-    expect((await get())?.settings.spotlight).toBe(true);
-    for (const on of [false, true]) {
-      const sent = wyze.requests.length;
-      const r = await engine.execute<M.CameraChange>("camera.spotlight.set", { camera, on });
-      expect(r.ok && r.result).toMatchObject({ camera, setting: "spotlight", value: on });
-      expect(wyze.requests.slice(sent).map((q) => [q.path, q.body.pid, q.body.pvalue])).toEqual([[PATHS.setProperty, "P1063", on ? "2" : "1"]]);
-      expect(wyze.propertiesOf(mac).P1063).toBe(on ? "2" : "1");
-      expect((await get())?.settings.spotlight).toBe(on);
+    const camera = idOf("02AA00000003");
+    expect(wyze.propertiesOf("02AA00000003").P1063).toBe("2");
+    for (const on of [true, false]) {
+      const r = await engine.execute("camera.spotlight.set", { camera, on });
+      expect(r.ok ? null : r.error.code).toBe("not_supported");
     }
-    // Kitchen (WYZE_CAKP2JFUS): no spotlight in the capture, so not_supported and nothing sent.
-    const before = writes();
-    const r = await engine.execute("camera.spotlight.set", { camera: idOf("02AA00000002"), on: true });
-    expect(r.ok ? null : r.error.code).toBe("not_supported");
-    expect(writes()).toBe(before);
+    expect(writes()).toBe(0);
+  });
+
+  it("reads connection details without polling settings on every camera", async () => {
+    const { backend } = await signedIn();
+    const b = backend();
+    const before = wyze.count(PATHS.deviceInfo);
+    expect((await b.cameras({ connectionsOnly: true })).length).toBeGreaterThan(0);
+    expect(wyze.count(PATHS.deviceInfo)).toBe(before);
   });
 
   it("refuses a value that is not on or off without sending anything", async () => {
