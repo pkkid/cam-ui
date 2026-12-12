@@ -43,6 +43,9 @@ export const TTL: Record<Topic, number> = {
  */
 export const WRITE_SETTLE_SEC = 2;
 
+/** Maximum age for a device read reused on settings entry. No polling. */
+export const SETTINGS_FRESH_SEC = 50;
+
 /** Polls are jittered by up to this fraction. */
 export const POLL_JITTER = 0.1;
 

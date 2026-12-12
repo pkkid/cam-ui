@@ -16,6 +16,7 @@ import type { AppSettings, BrandId, Camera, CameraAction, CameraChange, CameraId
 import { POLL } from "../poll";
 import { type AnyCommand, type CommandContext, cameraParam, defineCommand } from "../spec";
 import type { CameraSetting } from "../streams";
+import { saveSwitch } from "./camera-settings";
 
 /**
  * A camera's state when the stream server does not report it: from the brand's view of the camera.
@@ -160,7 +161,12 @@ type Toggle = {
 
 /** A setting that is on or off: a write through `setProperty`. */
 function toggle(t: Toggle): AnyCommand {
-  const params: z.ZodObject = z.object({ camera: cameraParam, [t.param]: z.boolean().describe(t.paramHelp) });
+  const verified = t.prop === "notifications" || t.prop === "motion_detection";
+  const params: z.ZodObject = z.object({
+    camera: cameraParam,
+    [t.param]: z.boolean().describe(t.paramHelp),
+    ...(verified ? { expected: z.boolean().optional().describe("Last confirmed value. Reject the edit if it has changed.") } : {}),
+  });
   type P = Record<string, unknown>;
   const camOf = (ctx: CommandContext, p: P) => target(ctx, String(p.camera));
   const valueOf = (p: P) => p[t.param] === true;
@@ -173,12 +179,15 @@ function toggle(t: Toggle): AnyCommand {
     params,
     effect: "write",
     needs: t.needs,
+    ...(verified ? { cameraSettings: true as const } : {}),
     invalidates: ["cameras"],
     ...(offWarning ? { confirmWhen: async (ctx: CommandContext, p: P) => (valueOf(p) ? null : offWarning(await nameOf(ctx, await camOf(ctx, p)))) } : {}),
     run: async (ctx, p: P): Promise<CameraChange> => {
       const camera = await camOf(ctx, p);
       const value = valueOf(p);
-      if (t.session && t.prop) await writeSetting(ctx, camera, t.prop, { name: t.session, value });
+      if (t.prop === "notifications" || t.prop === "motion_detection") {
+        await saveSwitch(ctx, camera, t.prop, value, p.expected as boolean | undefined);
+      } else if (t.session && t.prop) await writeSetting(ctx, camera, t.prop, { name: t.session, value });
       else if (t.session) await sendSetting(ctx, camera, { name: t.session, value });
       else if (t.prop) await setProperty(ctx, camera, t.prop, value);
       const name = await nameOf(ctx, camera);

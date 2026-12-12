@@ -82,6 +82,8 @@ export interface CommandContext {
   readonly host: HostInfo;
   /** The camera the `camera` param resolved to, for camera-scoped commands that take one; else null. */
   readonly camera: Camera | null;
+  /** A settings operation must still belong to the same account and camera revision. */
+  assertCurrent(): void;
   /** Every camera from every signed-in backend (cached under the `cameras` topic). */
   cameras(): Promise<Camera[]>;
   /** The backend that lists this camera. Unknown: bad_params. */
@@ -118,6 +120,8 @@ export interface CommandSpec<P extends z.ZodObject = z.ZodObject, R = unknown> {
   scope?: Scope;
   /** Default all three. */
   surfaces?: Surface[];
+  /** Resolve via the connection list only. Recheck the target inside the camera write queue. */
+  cameraSettings?: true;
   /** Query: cache topic it reads. Queries without a topic are not cached. */
   topic?: Topic;
   /** Write: topics to mark stale after success. */

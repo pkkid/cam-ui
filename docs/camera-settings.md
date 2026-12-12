@@ -65,7 +65,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `docs/wyze-api/settings-session.md`.
   - **Acceptance** Record per-model routes, return data, grid geometry and limits where known. Flag physical checks separately. Include an explicit decision on the existing floodlight and disabled spotlight. No speculative frames.
 
-- [ ] **M8.4 Settings reads and writes** ([#186](https://github.com/pkkid/cam-ui/issues/186))
+- [x] **M8.4 Settings reads and writes** ([#186](https://github.com/pkkid/cam-ui/issues/186)) ✅ ([#210](https://github.com/pkkid/cam-ui/pull/210))
   - **After** M8.1
   - **Scope** Own `engine.ts`, `poll.ts`, Wyze cache lifecycle and the shared group query. Use Notifications as the reference implementation.
   - **Files** `src/core/{engine,poll}.ts`, `src/core/commands/camera-settings.ts`, `src/core/brands/wyze/{backend,controls,settings}.ts`, query/cache tests, `docs/architecture/wyze-client.md`.

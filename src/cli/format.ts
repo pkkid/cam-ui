@@ -5,6 +5,7 @@
  * in the app. See docs/architecture/cli-and-mcp.md.
  */
 
+import { settingsSnapshot } from "../core/settings-groups";
 import type { ExecuteError } from "../core/errors";
 import { formatBytes, formatDuration, formatFps, formatKbps, formatRelative, MISSING } from "../core/format";
 
@@ -143,6 +144,14 @@ export function renderTable(result: unknown, style: Style, now: number): string 
   // A camera control prints its one line ("Night vision on for Driveway."); --format json has the fields.
   if (isCameraChange(result)) return `${result.message}\n`;
   if (result && typeof result === "object") {
+    if ("fields" in result) {
+      const parsed = settingsSnapshot.safeParse(result);
+      if (parsed.success) {
+        const { fields, ...metadata } = parsed.data;
+        return keyValues(Object.entries(metadata), style, now) + Object.entries(fields)
+          .map(([key, field]) => `\n${bold(header(key), style)}\n${keyValues(Object.entries(field), style, now)}`).join("");
+      }
+    }
     const entries = Object.entries(result as Record<string, unknown>);
     if (!entries.some(([, v]) => isRows(v))) return keyValues(entries, style, now);
     const sections: string[] = [];

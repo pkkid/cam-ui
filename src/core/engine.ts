@@ -102,10 +102,10 @@ function createCache(now: () => number) {
   /** Topic to the future times at which data fetched before them becomes stale. */
   const staleAt = new Map<Topic, number[]>();
   return {
-    /** The cached answer while it is fresh, else `load()`. `fresh` always loads and replaces the entry. */
-    get<T>(key: string, topic: Topic, ttlSec: number, load: () => Promise<T>, fresh = false): Promise<T> {
+    /** A fresh lookup skips completed entries. Concurrent connection lookups may share pending work. */
+    get<T>(key: string, topic: Topic, ttlSec: number, load: () => Promise<T>, fresh = false, sharePending = false): Promise<T> {
       const hit = entries.get(key);
-      if (hit && !fresh && now() < hit.expires) return hit.promise as Promise<T>;
+      if (hit && (!fresh || (sharePending && hit.expires === Infinity)) && now() < hit.expires) return hit.promise as Promise<T>;
       const fetchedAt = now();
       const entry: CacheEntry = { promise: load(), topic, expires: Number.POSITIVE_INFINITY };
       entries.set(key, entry);
@@ -186,6 +186,9 @@ export function createEngine(opts: EngineOptions): Engine {
   // Only a finished list from the current session may resolve local IDs.
   let playbackIndex: CameraIndex | undefined;
   let indexGeneration = 0;
+  let session = 0;
+  const revisions = new Map<CameraId, number>();
+  const changed = (id: CameraId) => revisions.set(id, (revisions.get(id) ?? 0) + 1);
   const forgetPlayback = () => {
     playbackIndex = undefined;
     indexGeneration++;
@@ -193,6 +196,8 @@ export function createEngine(opts: EngineOptions): Engine {
 
   const emit = (event: HostEvent) => {
     if (event.type === "session.changed") {
+      session++;
+      revisions.clear();
       forgetPlayback();
       cache.clear();
     }
@@ -206,18 +211,18 @@ export function createEngine(opts: EngineOptions): Engine {
   };
 
   /** Every camera from every signed-in backend, with the backend that listed it. */
-  const cameraIndex = (fresh = false): Promise<CameraIndex> =>
+  const cameraIndex = (fresh = false, connectionsOnly = false, sharePending = false): Promise<CameraIndex> =>
     cache.get(
-      "cameras|index",
+      connectionsOnly ? "cameras|connections" : "cameras|index",
       "cameras",
       TTL.cameras,
       async () => {
-        const generation = ++indexGeneration;
+        const generation = connectionsOnly ? undefined : ++indexGeneration;
         const owner = new Map<CameraId, Backend>();
         const cameras: Camera[] = [];
         for (const backend of backends) {
           if (!(await backend.status()).signedIn) continue;
-          for (const camera of await backend.cameras()) {
+          for (const camera of await backend.cameras(connectionsOnly ? { connectionsOnly: true } : undefined)) {
             if (owner.has(camera.id)) continue;
             owner.set(camera.id, backend);
             cameras.push(camera);
@@ -228,10 +233,11 @@ export function createEngine(opts: EngineOptions): Engine {
         return index;
       },
       fresh,
+      sharePending,
     );
 
   /** For one execute: the first camera read is fresh when the caller asked for fresh data. */
-  type Reader = { fresh: boolean; local?: CameraIndex };
+  type Reader = { fresh: boolean; local?: CameraIndex; assertCurrent?: () => void };
   const readIndex = (reader: Reader): Promise<CameraIndex> => {
     if (reader.local) return Promise.resolve(reader.local);
     const fresh = reader.fresh;
@@ -262,6 +268,7 @@ export function createEngine(opts: EngineOptions): Engine {
     surface,
     host,
     camera,
+    assertCurrent: () => reader.assertCurrent?.(),
     cameras: async () => (await readIndex(reader)).cameras,
     backendFor: async (id) => {
       const owner = (await readIndex(reader)).owner.get(id);
@@ -287,6 +294,17 @@ export function createEngine(opts: EngineOptions): Engine {
 
     // A fresh query reads the camera list again too.
     const reader: Reader = { fresh: fresh && spec.effect === "query" };
+    const started = session;
+    const assertSession = () => {
+      if (started !== session) throw new CommandError("not_signed_in", "The account changed. Reload camera settings.");
+    };
+    if (spec.cameraSettings) {
+      // A settings query has no engine result cache. Its backend owns the
+      // underlying device read and can share it with other groups.
+      if (fresh && spec.effect === "query") rest.fresh = true;
+      reader.local = await cameraIndex(rest.fresh === true, true, true);
+      assertSession();
+    }
     // Local playback and controls already bound to the camera session
     // must keep working while account reads wait for a cloud budget slot.
     // Names, unknown IDs, explicit refreshes and cloud writes resolve normally.
@@ -304,6 +322,7 @@ export function createEngine(opts: EngineOptions): Engine {
       if (spec.needs) requireCapability(camera, spec.needs);
     }
     const ctx = makeContext(camera, reader);
+    if (spec.cameraSettings) assertSession();
 
     if (needsConfirm(spec.effect) && confirm !== true) {
       const fallback =
@@ -319,6 +338,19 @@ export function createEngine(opts: EngineOptions): Engine {
     }
 
     if (spec.effect === "query") {
+      if (spec.cameraSettings && camera) {
+        const id = camera.id;
+        const revision = revisions.get(id);
+        reader.assertCurrent = () => {
+          assertSession();
+          if (revisions.get(id) !== revision) throw new CommandError("brand_error", "Settings changed. Refresh to see the current values.");
+        };
+        const answer = await spec.run(ctx, rest);
+        ctx.assertCurrent();
+        // A deliberate refresh also supersedes the wall's summary.
+        if (rest.fresh) cache.invalidate(["cameras"], now());
+        return answer;
+      }
       const ttl = spec.topic ? TTL[spec.topic] : 0;
       if (!spec.topic || spec.sensitive || ttl <= 0) return spec.run(ctx, rest);
       const key = `${spec.topic}|${spec.id}|${stableJson(rest)}`;
@@ -327,14 +359,31 @@ export function createEngine(opts: EngineOptions): Engine {
 
     const queueKey = camera?.id ?? "_";
     const previous = writeQueues.get(queueKey) ?? Promise.resolve();
-    const result = previous.then(() => spec.run(ctx, rest));
+    const result = previous.then(async () => {
+      if (!spec.cameraSettings || !camera) return spec.run(ctx, rest);
+      assertSession();
+      reader.assertCurrent = assertSession;
+      const owner = reader.local?.owner.get(camera.id);
+      reader.local = await cameraIndex(true, true);
+      assertSession();
+      const current = reader.local.cameras.find((c) => c.id === camera.id);
+      if (!current || reader.local.owner.get(camera.id) !== owner || current.model !== camera.model) {
+        throw new CommandError("bad_params", "The camera changed. Reload camera settings.");
+      }
+      if (spec.needs) requireCapability(current, spec.needs);
+      changed(current.id);
+      return spec.run(makeContext(current, reader), rest);
+    });
     writeQueues.set(
       queueKey,
       result.catch(() => undefined),
     );
     try {
-      return await result;
+      const answer = await result;
+      if (spec.cameraSettings) assertSession();
+      return answer;
     } finally {
+      if (spec.cameraSettings && camera && started === session) changed(camera.id);
       // Also after a failure: a write that timed out may still have landed.
       if (spec.invalidates?.length) {
         const at = now();
@@ -353,6 +402,7 @@ export function createEngine(opts: EngineOptions): Engine {
   };
 
   async function executeOnce<R>(id: string, params: unknown, fresh: boolean): Promise<ExecuteResult<R>> {
+    const started = session;
     const cmd = registry.get(id);
     if (!cmd || !cmd.surfaces.includes(surface)) return { ok: false, error: { code: "unknown_command", message: `Unknown command "${id}".` } };
 
@@ -373,12 +423,15 @@ export function createEngine(opts: EngineOptions): Engine {
       return { ok: false, error: { code: "bad_params", message, detail: { issues } } };
     }
 
+    if (cmd.spec.cameraSettings && started !== session) {
+      return { ok: false, error: { code: "not_signed_in", message: "The account changed. Reload camera settings." } };
+    }
     try {
       const result = (await runCommand(cmd, parsed.data as Record<string, unknown>, fresh)) as R;
       return { ok: true, result };
     } catch (err) {
       const error: ExecuteError = toExecuteError(err);
-      if (error.code === "not_signed_in" && !(err instanceof CommandError)) {
+      if (started === session && error.code === "not_signed_in" && !(err instanceof CommandError)) {
         // A backend found its session dead: drop every cached answer.
         forgetPlayback();
         cache.clear();
