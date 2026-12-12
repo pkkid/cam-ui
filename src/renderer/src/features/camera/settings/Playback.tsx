@@ -22,6 +22,7 @@ export function Playback({ camera }: { camera: CameraView }) {
   const pin = useSettingsWrite<{ camera: string; path: string }>("stream.path.set", "Couldn’t change the stream path");
   const setQuality = useSettingsWrite<{ camera: string; quality: Quality }>("stream.quality.set", "Couldn’t change video quality");
   const pending = pin.running || setQuality.running;
+  const onlinePath = paths?.find(p => p.path && p.note);
   if (!paths && !quality) return null;
 
   return (
@@ -29,7 +30,7 @@ export function Playback({ camera }: { camera: CameraView }) {
       <Card className="divide-y divide-border/50">
         {paths && (
           <SettingRow title="Stream path" description={pin.running ? "Saving…" :
-            paths.some(p => p.path === "webrtc") ? "Wyze cloud uses the internet." : "Auto uses the usual path for this model."}>
+            onlinePath ? `${onlinePath.label} uses the internet.` : "Auto uses the usual path for this model."}>
             <ChoiceSelect aria-label="Stream path" className="w-32" disabled={pending}
               options={paths.map(p => ({ value: p.path ?? "auto", label: p.label }))}
               value={camera.path.override ?? "auto"}

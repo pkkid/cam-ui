@@ -48,19 +48,21 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
   add("image", "Image", Moon, ["nightVision", "statusLight", "flipped", "logo"],
     [rows.some(r => r.key === "flipped") && "rotate 180 upside down", rows.some(r => r.key === "logo") && "watermark"].filter(Boolean).join(" "));
   const { paths, quality } = playbackOptions(camera);
-  const playback = [paths && "Stream path", quality && "Video quality", ...guidanceRows(camera, "advanced").map(([title]) => title)].filter(Boolean);
+  const services = guidanceRows(camera, "advanced");
+  const playback = [paths && "Stream path", quality && "Video quality", ...services.map(([title]) => title)].filter(Boolean);
   if (playback.length) categories.push({
     id: "advanced", title: "Advanced", icon: SlidersHorizontal, Page: Advanced,
     description: playback.join(", "),
-    keywords: ["playback", ...paths?.map(p => p.label) ?? [], ...quality?.map(q => q.label) ?? []].join(" "),
+    keywords: ["playback", ...(paths ?? []).map(p => p.label), ...(quality ?? []).map(q => q.label),
+      services.length ? camera.guidance?.app : ""].join(" "),
   });
   const actions = actionRows(camera);
   const guidance = guidanceRows(camera, "device");
   categories.push({
     id: "device", title: "Device & access", icon: Cctv, Page: Device,
-    description: ["Camera name", "details", guidance.length && "app guidance", actions.length && "actions"].filter(Boolean).join(", "),
+    description: ["Camera name", "details", camera.guidance?.topics.includes("sharing") && "sharing", actions.length && "actions"].filter(Boolean).join(", "),
     keywords: ["local rename wifi network", ...detailRows(camera, undefined).map(row => row.label),
-      ...guidance.map(([title]) => title), camera.guidance?.app, ...actions.map(row => row.label),
+      ...guidance.map(([title]) => title), guidance.length ? camera.guidance?.app : "", ...actions.map(row => row.label),
       actions.some(a => a.key === "off") ? "power" : ""].join(" "),
   });
   return categories;

@@ -376,6 +376,10 @@ export const SHOTS: Record<string, Shot[]> = {
       assert(find('[aria-label="Quality"]').textContent === "SD", "quality did not reach control bar");
       await choose("Quality", "HD");
       assert(find('[aria-label="Video quality"]').textContent === "HD", "quality did not reach Advanced");
+      await choose("Stream path", "LAN");
+      assert(find('[aria-label="Stream path"]').textContent === "LAN", "path pin did not save");
+      await choose("Stream path", "Auto");
+      assert(find('[aria-label="Stream path"]').textContent === "Auto", "path pin did not clear");
     `;
     return (["wide", "narrow"] as const).flatMap((width): Shot[] => {
       const narrow = width === "narrow";
