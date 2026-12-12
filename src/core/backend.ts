@@ -10,6 +10,7 @@
 
 import type { RuleValues } from "./settings-groups/camera-rules";
 import type * as M from "./model";
+import type { Baseline, Recording } from "./settings-groups/camera-storage";
 
 export { BackendError } from "./errors";
 
@@ -142,6 +143,7 @@ export interface Backend {
   canRecheckSettings?(): Promise<boolean>;
   setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
   setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
+  setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
@@ -171,7 +173,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetectionZone" | "setRules" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -204,6 +206,7 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   ptz_presets: "runAction",
   ptz_tracking: "setProperty",
   sd_card: "runAction",
+  sd_recording: "setSdRecording",
   events: "events",
   event_rules: "setRules",
   event_clips: "eventMedia",

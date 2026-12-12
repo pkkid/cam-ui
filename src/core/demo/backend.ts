@@ -22,6 +22,7 @@ import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, typ
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
 import { demoSettings } from "./settings";
 import { demoZones, registerZones } from "./camera-zone";
+import { demoStorage } from "./camera-storage";
 import { DEMO_CLIPS } from "./streams";
 import { demoThumbnail } from "./thumbnail";
 
@@ -179,6 +180,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     registerZones(fx.cameras);
     const effect = applyScenario(fx, name, now());
     addDemoRules(fx);
+    for (const { camera } of fx.cameras) if (camera.capabilities.includes("sd_card")) camera.capabilities.push("sd_recording");
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     signedIn = effect.signedIn;
@@ -366,6 +368,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
   };
 
   const zones = demoZones(world, requireSignedIn);
+  const storage = demoStorage(world, requireSignedIn, opts.readOnlyCamera);
   const backend: DemoBackend = {
     kind: "demo",
     brand: DEMO_BRAND,
@@ -424,7 +427,12 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       await gate();
       requireSignedIn();
       catchUp();
-      return clone(fx.cameras.map((dc) => withOfferedPaths(withRealPath(dc))));
+      return clone(fx.cameras.map((dc) => {
+        const camera = withOfferedPaths(withRealPath(dc));
+        // A shared profile may read storage without enabling any internal card actions.
+        if (camera.id === opts.readOnlyCamera && dc.extras.sd) camera.capabilities = [...camera.capabilities, "sd_card"];
+        return camera;
+      }));
     },
     sources: async () => {
       requireSignedIn();
@@ -440,9 +448,10 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       return { camera, url: `demo://${dc.scene}`, path };
     },
 
-    settings: { ...demoSettings(world, requireSignedIn, opts.readOnlyCamera), zone: zones.read },
+    settings: { ...demoSettings(world, requireSignedIn, opts.readOnlyCamera), zone: zones.read, storage: storage.storage },
     setDetectionZone: zones.write,
     setRules: demoRuleWriter(world, requireSignedIn),
+    setSdRecording: storage.setSdRecording,
     setProperty,
     runAction,
 

@@ -87,6 +87,14 @@ so the player and Today retain their space even in short windows.
   Reset Services if offered. Advanced points to RTSP on applicable models.
   The app checks firmware and service availability. Cam UI never requests
   sharing records, access history or RTSP credentials for these pages.
+- **microSD card** (demo only) shows card status, capacity, used and free
+  space. A full card is read-only. Missing and unreadable cards show
+  guidance. Refresh checks for a replacement. Record to microSD card
+  and Recording mode change local recording independently of cloud events
+  and alerts. Stopping or switching to Events only asks first. The controls
+  keep their confirmed values while saving. A conflict or failed verification
+  keeps the requested change visible with an option to discard and reload.
+  Record sound links to Image only when the shared setting is available.
 
 **Detection zone** (demo) overlays the existing live picture. Letterbox
 bars stay outside the grid. Choose Add or Erase and drag, or Tab into the

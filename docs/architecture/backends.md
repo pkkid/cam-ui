@@ -133,6 +133,16 @@ permissions and baseline at dispatch and patch only offered choices,
 preserving unknown flags. Real Wyze offers neither this group nor its
 setter. See [cloud evidence](../wyze-api/settings-cloud.md#record-and-notify).
 
+### microSD storage
+
+The demo storage reader (`settings.storage`) uses the fixture card's
+capacity and free space. Its `cardRevision` changes on card replacement
+or scenario reset, even at identical capacity. The revision is local
+to demo and contains no device identifier. `setSdRecording` checks
+`sd_recording`, the same ready card, prior configuration and allowed
+modes at dispatch. No real backend offers either operation pending
+[session evidence](../wyze-api/settings-session.md#microsd-m813-m814).
+
 ## `wyze`
 
 The live Wyze backend, in `src/core/brands/wyze/`, over the Wyze client

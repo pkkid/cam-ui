@@ -14,6 +14,7 @@ export { commands as auth } from "./auth";
 export { commands as camera } from "./camera";
 export { commands as cameraRules } from "./camera-rules";
 export { commands as cameraSettings } from "./camera-settings";
+export { commands as cameraStorage } from "./camera-storage";
 export { commands as cameraZone } from "./camera-zone";
 export { commands as demo } from "./demo";
 export { commands as event } from "./event";

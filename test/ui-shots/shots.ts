@@ -242,6 +242,92 @@ export const SHOTS: Record<string, Shot[]> = {
       await new Promise((r) => setTimeout(r, 300));
       [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes("Restart camera")).click();` },
   ],
+  /** M8.13: card edits keep live playback and audio running. */
+  "camera-storage": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const before = `
+      const find = sel => document.querySelector(sel);
+      const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const assert = (ok, message) => { if (!ok) throw new Error(message); };
+      const video = find('video[data-camera-video]');
+      const player = video.srcObject, frames = video.getVideoPlaybackQuality().totalVideoFrames;
+      assert(player && frames, "expected playing demo video");
+      find('[aria-label="Unmute"]').click();
+      const overview = () => {
+        for (const name of ["motionDetection", "notifications"]) {
+          const control = find('[aria-labelledby="control-' + name + '"]');
+          assert(control?.ariaChecked === "true" && !control.disabled, "missing quick control " + name);
+        }
+      };
+      const open = async id => {
+        const link = find('[data-category="' + id + '"]');
+        link.focus();
+        link.click();
+        await pause(250);
+        return link;
+      };
+      const back = async link => {
+        find('header [aria-label="Go back"]').click();
+        await pause(250);
+        assert(document.activeElement === link, "back lost category focus");
+        overview();
+      };
+      overview();
+      const storage = await open("storage");
+      const toggle = find('[aria-label="Record to microSD card"]');
+      const mode = find('[aria-label="Recording mode"]');
+      assert(toggle && mode && find('[role="meter"]').ariaValueNow === "86700", "expected a ready card");
+      const press = async label => {
+        const button = [...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent === label);
+        assert(button, "expected confirmation for " + label);
+        button.click();
+        await pause(400);
+      };
+      toggle.focus();
+      toggle.click();
+      await pause(250);
+      await press("Cancel");
+      assert(toggle.ariaChecked === "true" && document.activeElement === toggle, "cancel must restore focus and keep recording");
+      toggle.click();
+      await pause(250);
+      await press("Stop recording");
+      assert(toggle.ariaChecked === "false" && mode.disabled, "disabled recording");
+      toggle.click();
+      await pause(400);
+      assert(toggle.ariaChecked === "true" && !mode.disabled, "recording restored");
+      const select = async label => {
+        mode.focus();
+        mode.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+        await pause(250);
+        const option = [...document.querySelectorAll('[role="option"]')].find(el => el.textContent === label);
+        assert(option, "expected option " + label);
+        option.click();
+        await pause(350);
+      };
+      await select("Events only");
+      await press("Record events only");
+      assert(mode.textContent === "Events only", "mode did not change after confirmation");
+      await select("Continuous");
+      assert(mode.textContent === "Continuous", "continuous recording not restored");
+      await back(storage);
+      const rules = await open("rules");
+      assert(find('[data-slot="event-rules"]') && find('[aria-label="Notify about Person"]')?.ariaChecked === "true",
+        "missing notification rules after storage edits");
+      await back(rules);
+      const zone = await open("zone");
+      const grid = () => find('[data-video-overlay] [role="group"]');
+      assert(grid()?.children.length === 144 && !find("[data-storage]"), "expected Driveway zone");
+      await back(zone);
+      await open("storage");
+      assert(!grid() && find('[aria-label="Recording mode"]')?.textContent === "Continuous", "storage re-entry");
+      assert(video === find('video[data-camera-video]') && player === video.srcObject &&
+        video.getVideoPlaybackQuality().totalVideoFrames > frames && find('[aria-label="Mute"]'), "playback or audio interrupted");
+    `;
+    const shot = { route: "#/camera/wyze%3A02DE00000002", theme, wait: 2500, before, crop: "[data-storage]", cropPad: 12 };
+    return [
+      { ...shot, size: "1280x800", out: `storage-wide-${theme}.png` },
+      { ...shot, size: "800x680", out: `storage-narrow-${theme}.png` },
+    ];
+  }),
   /** M8.5: keyboard events and focus/scroll checks in the offscreen demo window. */
   "camera-settings": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const route = "#/camera/wyze%3A02DE00000002";

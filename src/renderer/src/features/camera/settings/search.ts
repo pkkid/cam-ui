@@ -1,4 +1,4 @@
-import { Bell, Cctv, Grid3X3, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Bell, Cctv, Grid3X3, HardDrive, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
@@ -8,6 +8,7 @@ import { detailRows } from "../DetailsSection";
 import { Advanced } from "./Advanced";
 import { Device, guidanceRows } from "./Device";
 import { playbackOptions } from "./Playback";
+import { StoragePage } from "./storage";
 import { ZonePage } from "./zone/ZonePage";
 import { rulesCategory } from "./rules";
 
@@ -50,6 +51,10 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
   });
   categories.push(...rulesCategory(camera));
   add("alerts", "Notifications", Bell, ["notifications"], "notify");
+  if (camera.capabilities.includes("sd_card")) categories.push({
+    id: "storage", title: "microSD card", icon: HardDrive, Page: StoragePage,
+    description: "Storage and local recording", keywords: "sd card space capacity free status recording mode continuous events only",
+  });
   add("lights", "Lighting", Lightbulb, ["spotlight", "floodlight"], "lamp");
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
   add("image", "Image", Moon, ["nightVision", "statusLight", "flipped", "logo"],
