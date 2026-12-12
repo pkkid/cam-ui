@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera settings · Cam UI design study</title>
+<style>
+/* Standalone mockup. Scoped Gruvbox Hard roles from assets/mockup.css. */
+:root{--curve:var(--radius,8px);--small:12px;--space:16px}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 var(--font-sans,Inter,system-ui,sans-serif);font-variant-numeric:tabular-nums}
+#study{max-width:1200px;margin:auto;color-scheme:dark;--bg:#1d2021;--fg:#ebdbb2;--soft:#d5c4a1;--m:#b5a993;--line:#393b39;--edge:#514f46;--surface:#242728;--raised:#303231;--hi:#458588;--on:#fbf1c7;--good:#b8bb26;--caution:#fabd2f;--zone:#85dec9;--risk:#fb4934;color:var(--fg)}
+#study.light{color-scheme:light;--bg:#f9f5d7;--fg:#3c3836;--soft:#504945;--m:#6e6559;--line:#ded6b8;--edge:#c6bda2;--surface:#f5eecf;--raised:#eee4bf;--hi:#076678;--on:#f9f5d7;--good:#79740e;--caution:#966700;--risk:#9d0006}
+button,input,select{font:inherit;color:inherit;accent-color:var(--hi)}button,select{cursor:pointer}button{background:none;border:none;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;line-height:1.3}button:disabled,select:disabled,input:disabled{opacity:.46;cursor:default}
+button:not(:disabled):hover,.navrow:hover,.navrow:focus-visible{background:var(--raised)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.ico{width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0;vertical-align:middle}
+#guide{display:flex;gap:3px;align-items:center;flex-wrap:wrap;margin:0 0 10px;color:var(--foreground,#918773)}
+#guide button{font-size:12px;padding:6px 9px;border-radius:var(--curve)}#guide button:is([aria-pressed=true],:hover){background:var(--secondary,#e2e2e22b);color:var(--secondary-foreground,inherit)}
+#guide .reset{margin-left:auto;color:var(--muted-foreground,inherit)}
+.frame{background:var(--bg);padding:0 var(--space) var(--space);border-radius:var(--radius,12px);position:relative;overflow:hidden}
+.top,.row,.line,.bar,.heading,.caption,.title,.cluster,.actions,.tools,.choice,.cellLabel{display:flex;align-items:center;gap:9px}
+.top{height:54px;margin-bottom:5px;position:relative;z-index:4}.top .appicon{flex:none}.top .brand{font-size:15px;letter-spacing:-.55px;font-weight:650}.top .brand span{font-weight:400;color:var(--m)}
+.crumb{padding-left:13px;margin-left:4px;border-left:1px solid var(--line);color:var(--m);font-size:13px}.picker{font-weight:600;font-size:14px;padding:6px 4px;border-radius:6px}
+.ml{margin-left:auto}.icon{width:30px;height:30px;border-radius:7px;color:var(--m);flex-shrink:0}.icon .ico{width:17px;height:17px}
+.top .model{font-size:11px;color:var(--m)}.headtools{display:flex;align-items:center;margin-left:auto;gap:5px}
+.btn,select,.entry,.seg{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:0 10px;min-height:30px;font-size:12px;white-space:nowrap}
+select{max-width:50%;padding:4px 7px;text-overflow:ellipsis}button.primary,button.primary:hover:not(:disabled){background:var(--hi);border-color:transparent;color:var(--on)}button.primary:hover:not(:disabled){filter:brightness(1.1)}
+.btn .ico{width:14px;height:14px}.split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
+.col{min-width:0}.heading{margin:0 0 10px;min-height:28px}.heading:not(:first-child){margin-top:20px}
+h2,h3,p{margin:0}h2{font-size:16px;letter-spacing:-.35px;font-weight:620}h3{font-size:14px;font-weight:580}
+.muted,.sub,.foot,.caption{color:var(--m);font-size:12px;line-height:1.5;font-weight:400}.sub{margin-top:3px;text-wrap:pretty}.sub:empty{display:none}
+.panel{border:1px solid var(--line);background:var(--surface);border-radius:12px;overflow:hidden}
+.row,.navrow{min-height:48px;padding:12px 14px;gap:12px}.panel>:is(.row,.navrow,.rule,.group,.note)+:is(.row,.navrow,.rule,.group,.note){border-top:1px solid var(--line)}
+.label{font-weight:510;text-align:left;flex:1;min-width:0}.navrow{display:flex;width:100%;text-align:left;justify-content:flex-start;min-height:56px}.navrow>.ico{width:18px;height:18px;color:var(--m)}.navrow>.ico:last-child{width:15px}.navrow .sub{font-size:11px;margin-top:2px;line-height:1.3}
+.switch{display:block;flex:none;width:36px;height:20px;background:var(--raised);border:1px solid var(--edge);border-radius:99px;position:relative;transition:background .15s}
+.switch:before{content:"";background:var(--soft);position:absolute;left:2px;top:2px;height:14px;width:14px;border-radius:50%;transition:transform .14s}
+.switch[aria-checked=true],.switch[aria-checked=true]:hover:not(:disabled){background:var(--hi);border-color:var(--hi)}
+.switch[aria-checked=true]:before{transform:translateX(16px);background:var(--on)}
+.switch:hover:not(:disabled){filter:brightness(1.18)}
+.preview{position:relative;aspect-ratio:16/9;background:var(--raised);overflow:hidden;border-radius:12px;isolation:isolate}.art,.art>svg{width:100%;height:100%;display:block}.art.flip{transform:rotate(180deg)}.art.night{filter:grayscale(1) brightness(.75)}
+.chip{display:flex;align-items:center;gap:6px;position:absolute;top:10px;left:10px;padding:4px 8px;font-size:11px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 40%,transparent);background:color-mix(in srgb,var(--bg) 79%,transparent);backdrop-filter:blur(9px)}
+.chip.time{top:auto;left:auto;right:9px;bottom:9px;font:10px var(--font-mono,monospace)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--good);display:inline-block}
+.caption{margin:9px 0 0;gap:6px;flex-wrap:wrap;font-size:11px}.caption .ico{width:14px;height:14px}.caption .ml{display:flex;align-items:center;gap:5px}
+.find{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--edge);border-radius:8px;height:34px;padding:0 10px;color:var(--m);margin:0 0 11px}.find input{background:transparent;border:0;font:inherit;color:var(--fg);font-size:13px;width:100%;min-width:0;outline:none}.find:focus-within{border-color:var(--hi)}.find input::placeholder{color:var(--m)}
+.slider{display:grid;grid-template-columns:1fr auto;gap:7px}.slider input{grid-column:1/-1;width:100%;margin:0;cursor:pointer;height:18px}.value{font-size:12px;color:var(--soft);font-weight:550}
+#zone{display:grid;grid-template-columns:repeat(16,1fr);grid-template-rows:repeat(9,1fr);position:absolute;inset:0;user-select:none;touch-action:none;cursor:crosshair;background:#19242621}
+#zone button{border:solid #f9f5d75e;border-width:0 1px 1px 0;cursor:crosshair;min-height:0;min-width:0;border-radius:0}
+#zone button[aria-pressed=true]{background:color-mix(in srgb,var(--zone) 46%,transparent);box-shadow:inset 0 0 0 .7px var(--zone)}
+#zone button:hover:not(:disabled),#zone button:focus-visible{outline:2px solid var(--on);outline-offset:-2px;background:#f9f5d730}
+.tools{gap:5px;flex-wrap:wrap;margin-top:11px}.tools .btn{padding:0 9px;gap:4px}
+.seg{display:flex;padding:2px;gap:2px}.seg button{font-size:12px;padding:5px 8px;gap:5px;border-radius:5px;color:var(--m)}.seg button[aria-pressed=true]{background:var(--raised);color:var(--fg)}
+.key{width:11px;height:11px;border:1px solid var(--hi);border-radius:2px;background:color-mix(in srgb,var(--zone) 48%,transparent)}
+.note{display:flex;align-items:flex-start;font-size:12px;gap:8px;color:var(--m);line-height:1.5;padding:13px 14px}.note .ico{margin-top:1px}
+.actions{justify-content:flex-end;margin-top:14px;gap:7px}.group{padding:12px 14px}.group .line+.line{margin-top:11px}
+.check{appearance:none;margin:0;width:17px;height:17px;border-radius:5px;border:1px solid var(--edge);display:grid;place-items:center;cursor:pointer;background:var(--bg)}
+.check:checked{background:var(--hi);border-color:var(--hi)}.check:checked:before{content:"";width:4px;height:8px;transform:rotate(45deg) translate(-1px,-1px);border:solid var(--on);border-width:0 2px 2px 0}
+.check:disabled{cursor:default}.rule{display:grid;grid-template-columns:minmax(0,1fr) 82px 82px;align-items:center;padding:10px 14px;min-height:43px}.rule input{justify-self:center}.rule .cellLabel{font-size:13px;gap:10px}.cellLabel .ico{color:var(--m)}
+.rule.legend{color:var(--m);background:color-mix(in srgb,var(--raised) 55%,transparent);font-size:11px;min-height:36px;text-align:center;font-weight:550}.legend span:first-child{text-align:left}
+.foot{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:11px;color:var(--muted-foreground,#898479)}.foot .ico{height:14px;width:14px}
+.pop{position:absolute;top:48px;left:96px;min-width:228px;max-width:96%;padding:5px;border:1px solid var(--edge);background:var(--surface);border-radius:12px;box-shadow:0 12px 30px #13161942}
+.pop .navrow{border:0;min-height:44px;border-radius:7px;padding:8px 11px}.bar{font-size:12px;color:var(--m)}
+.toast{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);border:1px solid var(--edge);background:var(--raised);font-size:12px;padding:9px 14px;max-width:95%;width:max-content;border-radius:9px;box-shadow:0 4px 24px #17181845;z-index:9}
+.mask{position:absolute;inset:0;z-index:10;background:color-mix(in srgb,var(--bg) 65%,transparent);padding:20px;display:flex;justify-content:center;align-items:center}
+.modal{max-width:430px;width:100%;border-radius:18px;padding:20px;background:var(--surface);border:1px solid var(--edge);box-shadow:0 12px 34px #17181841}
+.modal p{color:var(--soft);margin:10px 0 16px;font-size:13px}.warn{color:var(--caution)}.risk{color:var(--risk)}
+.btn.warn,.btn.risk{color:var(--bg);background:var(--caution);border-color:transparent}.btn.risk{background:var(--risk)}
+.modal .entry{width:100%;height:34px}.entry{width:132px;max-width:100%;min-width:0}
+.meter{height:6px;border-radius:4px;overflow:hidden;background:var(--line);margin:10px 0}.meter i{height:100%;background:var(--soft);display:block}
+.tags{color:var(--m);font-size:11px}.small{font-size:12px}.link{color:var(--soft);font-size:12px;padding:5px 6px;border-radius:6px}.link .ico{width:14px;height:14px}
+#body{min-height:531px}.caption+.heading,.quick{margin-top:20px}
+#study{font-family:Inter,system-ui,var(--font-sans,sans-serif)}
+#guide{color:var(--foreground,#887b6a)}
+#guide button[aria-pressed=true]{box-shadow:inset 0 -2px var(--hi)}
+input[type=range]{appearance:none;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:99px;background:var(--edge)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;background:var(--fg);border:1px solid var(--edge);border-radius:50%;margin-top:-4.5px}
+.inputLine{grid-column:1/-1;position:relative;display:grid;align-items:center}
+.inputLine:after{content:"";pointer-events:none;position:absolute;left:0;width:var(--level);height:5px;top:7px;border-radius:99px;background:var(--hi)}
+.inputLine input::-webkit-slider-thumb{position:relative;z-index:1}.bar,.tools input{min-width:0}
+.preview .art>svg{object-fit:cover}.picker{overflow:hidden;min-width:0;text-overflow:ellipsis;max-width:220px;white-space:nowrap}
+.picker span{overflow:hidden;text-overflow:ellipsis}
+.row .label{overflow-wrap:anywhere}
+.modal h2{overflow-wrap:anywhere}
+.navrow .ico{color:var(--soft)}.top .ico{color:var(--m)}
+input[type=range]::-moz-range-track{height:5px;background:var(--edge)}
+input[type=range]::-moz-range-thumb{background:var(--fg);border:0}
+@media(min-width:920px){.frame{--space:18px}.split:not(.overview) .preview{max-width:800px}.heading:not(:first-child){margin-top:24px}.row{min-height:52px}}
+@media(min-width:631px) and (max-width:705px){.navrow{padding:9px}.tools .seg button{font-size:11px;padding:4px}.tools .btn{font-size:11px;padding:0 6px}.tools{gap:3px}}.empty{padding:18px;color:var(--m);font-size:13px}
+@media(max-width:850px){.split{grid-template-columns:minmax(0,1fr) minmax(282px,42%);gap:16px}.frame{--space:13px}.row,.navrow,.group,.note{padding:10px 12px}.navrow{min-height:54px}.row{min-height:47px}.rule{grid-template-columns:minmax(0,1fr) 61px 61px;padding:10px}.row,.navrow{gap:9px}.navrow .label,.row .label{font-size:13px}.sub{font-size:11px}.brand{display:none}.crumb{margin:0;padding:0;border:0}.heading:not(:first-child){margin-top:16px}.tools .btn{padding:0 7px}.top{gap:7px}.chip.time{font-size:9px}}
+@media(max-width:630px){.split{grid-template-columns:minmax(0,1fr);gap:17px}.frame{--space:12px}.top{height:47px;gap:4px}.model,.crumb,.sep,.reset span{display:none}.pop{left:0}.heading:not(:first-child){margin-top:14px}.column2{order:-1}.overview .quick{display:none}.overview .preview{width:100%;max-height:none}.overview .art>svg{object-fit:cover}.seg{min-height:29px}.noMobile{display:none}#guide{gap:2px}#guide button{font-size:11px;padding:6px}.top .btn{font-size:11px;padding:0 7px}.rule{grid-template-columns:minmax(0,1fr) 65px 65px}.tools{gap:4px}.seg button{font-size:11px;padding:5px}.foot{font-size:10px}.mask{align-items:flex-start;padding-top:80px}}
+@media(max-width:370px){.top .appicon,.reset .ico+.txt{display:none}.tools .btn{font-size:11px}.top .btn .ico{display:none}.icon{width:25px}.picker{font-size:13px}}
+</style>
+</head>
+<body>
+<!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg style="display:none" aria-hidden="true"><symbol id="ic-video" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+<symbol id="ic-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+<symbol id="ic-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ic-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="ic-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="ic-scan-line" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+<symbol id="ic-grid-3x3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+<symbol id="ic-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+<symbol id="ic-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></symbol>
+<symbol id="ic-lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+<symbol id="ic-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+<symbol id="ic-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+<symbol id="ic-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+<symbol id="ic-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="ic-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="ic-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+<symbol id="ic-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="ic-eraser" viewBox="0 0 24 24"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></symbol>
+<symbol id="ic-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="ic-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="ic-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="ic-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+<symbol id="ic-cctv" viewBox="0 0 24 24"><path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"/><path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"/><path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"/><path d="M2 21v-4"/><path d="M7 9h.01"/></symbol>
+<symbol id="ic-scan-eye" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/></symbol>
+<symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ic-move" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="m15 19-3 3-3-3"/><path d="m19 9 3 3-3 3"/><path d="M2 12h20"/><path d="m5 9-3 3 3 3"/><path d="m9 5 3-3 3 3"/></symbol>
+<symbol id="ic-door-open" viewBox="0 0 24 24"><path d="M10 21H2"/><path d="M10 3H7a2 2 0 00-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 00-1.675-1.974l-6.163-1.013A1 1 0 0010 3v18a1 1 0 001.124.992z"/><path d="M22 21h-3"/></symbol>
+<symbol id="ic-mic" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
+<symbol id="ic-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+<symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></symbol>
+<symbol id="ic-clock-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6h4"/></symbol>
+<symbol id="ic-calendar-days" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+<symbol id="ic-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+<symbol id="ic-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="ic-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="ic-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+<symbol id="ic-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="ic-audio-lines" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+<symbol id="ic-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+<symbol id="ic-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+<symbol id="ic-user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="ic-dog" viewBox="0 0 24 24"><path d="M11.25 16.25h1.5L12 17z"/><path d="M16 14v.5"/><path d="M4.42 11.247A13.152 13.152 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.702 11.702 0 0 0-.493-3.309"/><path d="M8 14v.5"/><path d="M8.5 8.5c-.384 1.05-1.083 2.028-2.344 2.5-1.931.722-3.576-.297-3.656-1-.113-.994 1.177-6.53 4-7 1.923-.321 3.651.845 3.651 2.235A7.497 7.497 0 0 1 14 5.277c0-1.39 1.844-2.598 3.767-2.277 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5"/></symbol>
+<symbol id="ic-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+<symbol id="ic-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+<symbol id="ic-bird" viewBox="0 0 24 24"><path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/><path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/></symbol>
+<symbol id="ic-person-standing" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><path d="m9 20 3-6 3 6"/><path d="m6 8 6 2 6-2"/><path d="M12 10v4"/></symbol>
+<symbol id="ic-baby" viewBox="0 0 24 24"><path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M15 12h.01"/><path d="M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/><path d="M9 12h.01"/></symbol>
+<symbol id="ic-volume-x" viewBox="0 0 24 24"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/></symbol>
+<symbol id="ic-square-check" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+<symbol id="ic-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+<symbol id="ic-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol></svg>
+<template id="logo"><svg class="appicon" style="width:23px;height:23px" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="1" y="1" width="22" height="22" rx="7" fill="color-mix(in srgb, var(--fg) 10%, var(--bg))"/>
+      <circle cx="12" cy="12" r="6.6" fill="none" stroke="color-mix(in srgb, var(--fg) 80%, var(--bg))" stroke-width="1.9"/>
+      <circle cx="12" cy="12" r="2.9" fill="color-mix(in srgb, var(--fg) 80%, var(--bg))"/>
+      <circle cx="13.2" cy="10.8" r="0.9" fill="color-mix(in srgb, var(--fg) 10%, var(--bg))"/>
+      <circle cx="18.4" cy="5.6" r="1.1" fill="color-mix(in srgb, var(--fg) 80%, var(--bg))"/>
+    </svg></template>
+<template id="drive"><svg viewBox="0 0 800 450" role="img" aria-label="Illustrated driveway and street" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <pattern id="siding" width="4" height="9" patternUnits="userSpaceOnUse"><rect width="4" height="9" fill="#e1d4b5"/><path d="M0 0h4" stroke="#b3a892" stroke-width="2"/></pattern>
+  <pattern id="wood" width="12" height="20" patternUnits="userSpaceOnUse"><rect width="12" height="20" fill="#936b4a"/><path d="M0 0v20" stroke="#785038" stroke-width="3"/></pattern>
+  <g id="pine"><path d="M0 0L-32 72L-17 67L-43 111L-24 106L-56 154L-5 142V187H5V142L52 156L27 107L43 113L19 64L34 71Z"/></g>
+  <g id="tree"><path d="M-5 140L-3 64L-24 29L-3 51L-4 10H3L5 70L28 42L5 80L9 140Z" fill="#574537"/><g fill="#485939"><circle r="41"/><circle cx="-31" cy="22" r="30"/><circle cx="27" cy="28" r="33"/></g><g fill="#71874b"><circle cx="8" cy="-11" r="36"/><circle cx="-26" cy="7" r="25"/><circle cx="33" cy="11" r="27"/></g><g fill="#95a856"><circle cx="-4" cy="-20" r="29"/><circle cx="-24" cy="-11" r="23"/><circle cx="22" cy="-13" r="15"/></g></g>
+  <g id="pane"><rect x="-4" y="-4" width="51" height="52" fill="#ede5cc"/><path fill="#4b5b61" d="M0 0H43V44H0Z"/><path fill="#809294" d="M0 0H43V12L0 36Z"/><path d="M22 0V44M0 20H43" fill="none" stroke="#dcdbca" stroke-width="3"/></g>
+  <g id="home"><path fill="url(#siding)" d="M0 57H285V142H0Z"/><path fill="#aaa08a" d="M0 57H285V85L0 76Z"/>
+    <path d="M-21 64L36 8H231L303 64Z" fill="#43494a"/><path d="M-21 64H303" stroke="#f3edd4" stroke-width="5"/>
+    <use href="#pane" x="22" y="83"/><use href="#pane" x="91" y="83"/>
+    <path d="M154 141V66L219 18L285 66V141" fill="#b6a78a"/><path d="M143 70L219 12L296 70" stroke="#f9f4de" stroke-width="7" fill="none"/><path d="M140 64L219 5L299 64" stroke="#393c3b" stroke-width="8" fill="none"/>
+    <path d="M165 141V78H273V141Z" fill="url(#wood)" stroke="#ddd3b7" stroke-width="5"/><path d="M174 91H264" stroke="#483c32" stroke-width="10" stroke-dasharray="18 6"/>
+    <g fill="#54643e"><circle cx="10" cy="137" r="13"/><circle cx="32" cy="139" r="16"/><circle cx="53" cy="138" r="11"/><circle cx="74" cy="138" r="8"/></g></g>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".63" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+</defs>
+<path fill="#b7cdd2" d="M0 0H800V200H0Z"/>
+<path fill="#799486" d="M0 53L52 38L132 58L193 44L252 73L366 30L409 41L443 36L543 62L730 15L800 77V183H0Z"/>
+<g fill="#375650"><use href="#pine" x="72" y="-20"/><use href="#pine" x="370" y="-17"/><use href="#pine" x="430" y="-44"/><use href="#pine" x="495" y="-6"/><use href="#pine" x="776" y="-5"/></g>
+<path d="M0 115H800V450H0Z" fill="#92a866"/>
+<use href="#home" transform="translate(58 8) scale(.83)"/><use href="#home" transform="translate(497 -18) scale(1.02)"/>
+<path d="M194 128L292 128L348 176H167ZM662 128H772L800 163H664Z" fill="#c1b6a1"/>
+<use href="#tree" transform="translate(34 10) scale(1.02)"/><use href="#tree" transform="translate(347 60) scale(.56)"/><use href="#tree" transform="translate(493 6) scale(.95)"/>
+<path fill="#d6cdb8" d="M0 146H800V157H0Z"/><path fill="#606561" d="M0 165H800V228H0Z"/>
+<path d="M0 164H800M0 226H800" stroke="#beb6a1" stroke-width="4"/>
+<path d="M0 199L202 166H0ZM434 166L638 198L526 166ZM800 190L631 221H800Z" fill="#404d4a" opacity=".5"/>
+<path fill="#d8cfb9" d="M272 229H559L715 450H70Z"/>
+<path fill="#c7bea8" d="M0 248H800V271H0Z"/>
+<path fill="#9a9787" d="M411 230L380 450H384L413 230ZM0 247H800V249H0ZM0 270H800V272H0ZM171 337H635L636 339H169Z"/>
+<path d="M28 450L130 318L236 270H187L0 323V450Z" fill="#687948"/>
+<path fill="#3f5444" opacity=".44" d="M0 301L162 252L324 275L155 316L91 355L53 338L0 375ZM800 274L651 287L527 368L597 371L568 398L744 385L800 390Z"/>
+<path d="M0 380L60 295L39 202L0 186M800 391L749 363L793 296L800 280Z" fill="#485e34"/>
+<use href="#tree" transform="translate(31 86) scale(1.5)"/><use href="#tree" transform="translate(792 97) scale(1.42)"/>
+<g transform="translate(219 227)"><path d="M0 9V68" stroke="#695342" stroke-width="7"/><path d="M-14 2Q-14 -7 -4 -7H22V17H-14Z" fill="#3d4141"/><path d="M-14 2Q-12 -8 -5 -6Q2 -5 2 2V17H-14Z" fill="#626866"/><path d="M14 8V-4H23" fill="none" stroke="#aa5437" stroke-width="4"/></g>
+<g transform="translate(477 355) rotate(-4) skewX(6)">
+  <path d="M-81 68L-76 -29L-40 -64L65 -65L136 -11L134 72Z" fill="#3b413e" opacity=".46"/>
+  <rect x="-77" y="40" width="154" height="36" rx="12" fill="#2b3335"/>
+  <path d="M-78 25L-63 -51Q-60 -69 -39 -69H39Q60 -69 63 -51L78 25V56H-78Z" fill="#b7c6c6"/>
+  <path d="M-64 -31L-71 -16H-86Q-91 -27 -84 -28ZM64 -31L71 -16H86Q91 -27 84 -28Z" fill="#d2ded8"/>
+  <path d="M-62 -19L-56 -49L-45 -62H45L56 -49L62 -19Z" fill="#eceae0"/>
+  <path d="M-60 -15Q0 -22 60 -15L69 12Q0 5 -69 12Z" fill="#2c444b"/>
+  <path d="M-59 -13L42 -16L-31 7H-66Z" fill="#59757c"/>
+  <path d="M-75 17Q0 5 75 17L76 35Q0 40 -76 35Z" fill="#eef0e4"/>
+  <path d="M-77 37L-47 41H47L77 37V51L41 54H-41L-77 51Z" fill="#344248"/>
+  <path d="M-74 39L-44 42L-39 48L-70 47ZM74 39L44 42L39 48L70 47Z" fill="#e7d9ae"/>
+  <path d="M-77 58Q0 65 77 58" fill="none" stroke="#829594" stroke-width="6"/><rect x="-17" y="48" width="34" height="11" rx="2" fill="#d5cfbc"/>
+</g>
+<path fill="#495436" d="M0 390Q53 317 78 372Q147 357 126 431L107 450H0ZM800 370Q768 344 730 383Q696 393 692 450H800Z"/>
+<path fill="#718042" d="M0 369Q32 317 83 357L57 380L23 374L0 413ZM800 361Q759 323 729 381L762 371L800 402Z"/>
+<rect width="800" height="450" filter="url(#grain)" opacity=".12" style="mix-blend-mode:multiply"/>
+</svg>
+</template>
+<template id="porch"><svg viewBox="0 0 1600 900">
+        <rect width="1600" height="900" fill="#8fa5b4"/>
+        <rect y="260" width="1600" height="160" fill="#6c7f63"/>
+        <path d="M0 330 Q400 300 800 320 T1600 310 V420 H0Z" fill="#59704f"/>
+        <rect x="80" y="230" width="260" height="150" fill="#b9aa92"/><path d="M60 235 L210 150 L360 235Z" fill="#6d5a4c"/>
+        <rect x="1180" y="240" width="300" height="140" fill="#a8a294"/><path d="M1160 245 L1330 165 L1500 245Z" fill="#5d5450"/>
+        <rect y="380" width="1600" height="60" fill="#9a9790"/>
+        <path d="M0 440 H1600 V900 H0Z" fill="#6f8a55"/>
+        <path d="M620 440 L980 440 L1240 900 L360 900Z" fill="#b5ab9a"/>
+        <path d="M640 520 H960 M600 600 H1000 M555 690 H1045 M500 790 H1100" stroke="#a39985" stroke-width="6"/>
+        <path d="M0 640 Q120 560 260 620 Q330 700 250 900 H0Z" fill="#4f6b3d"/>
+        <circle cx="1330" cy="700" r="95" fill="#4b6a3a"/><circle cx="1420" cy="640" r="80" fill="#557543"/>
+        <rect x="1360" y="760" width="90" height="120" rx="10" fill="#8a5a3c"/>
+        <rect x="0" y="0" width="140" height="900" fill="#e7ddd0" opacity="0.92"/>
+        <rect x="140" y="0" width="22" height="900" fill="#c9bcab"/>
+        <rect x="1490" y="0" width="110" height="900" fill="#d8cdbd"/>
+        <rect x="190" y="760" width="120" height="70" rx="6" fill="#7b5b44"/><rect x="200" y="742" width="100" height="22" rx="4" fill="#9a7457"/></svg></template>
+<template id="yard"><svg viewBox="0 0 1600 900">
+        <rect width="1600" height="900" fill="#25303a"/>
+        <circle cx="1280" cy="120" r="40" fill="#d8d3b8" opacity="0.5"/>
+        <path d="M0 330 Q300 220 600 300 T1200 260 T1600 290 V520 H0Z" fill="#2f3d33"/>
+        <rect x="0" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="64" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="128" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="192" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="256" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="320" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="384" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="448" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="512" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="576" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="640" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="704" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="768" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="832" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="896" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="960" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1024" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1088" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1152" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1216" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1280" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1344" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1408" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1472" y="300" width="56" height="230" fill="#8a6a4e"/><rect x="1536" y="300" width="56" height="230" fill="#8a6a4e"/><rect y="380" width="1600" height="10" fill="#6f553f"/>
+        <rect y="520" width="1600" height="380" fill="#4b6b3d"/>
+        <path d="M0 900 L0 760 Q400 720 760 760 T1600 740 V900Z" fill="#7d7a73"/>
+        <rect x="200" y="200" width="40" height="360" fill="#4a3a2c"/>
+        <circle cx="220" cy="190" r="140" fill="#355232"/><circle cx="130" cy="260" r="100" fill="#3d5c38"/><circle cx="320" cy="250" r="110" fill="#3a5735"/>
+        <g transform="translate(1040 600)"><rect x="0" y="0" width="160" height="16" rx="4" fill="#cbc4b4"/><rect x="10" y="16" width="10" height="110" fill="#a49d8e"/><rect x="140" y="16" width="10" height="110" fill="#a49d8e"/>
+          <rect x="-110" y="40" width="80" height="12" rx="3" fill="#bdb6a6"/><rect x="-110" y="-30" width="12" height="160" fill="#a49d8e"/><rect x="-42" y="52" width="10" height="70" fill="#a49d8e"/></g>
+        <g transform="translate(640 560)"><rect x="0" y="0" width="150" height="90" rx="40" fill="#2c2c2c"/><rect x="62" y="90" width="12" height="120" fill="#3a3a3a"/><rect x="20" y="205" width="110" height="10" fill="#3a3a3a"/></g></svg></template>
+<main id="study">
+<nav id="guide" aria-label="Mockup views"></nav>
+<div class="frame">
+<header class="top" id="top"></header>
+<div id="body"></div>
+<div id="overlay"></div>
+</div>
+<div class="foot" id="foot"></div>
+</main>
+<script>
+
+// Design prototype only. No IPC, network, media devices or persistent storage.
+const $ = sel => document.querySelector(sel);
+const icon = id => `<svg class="ico" aria-hidden="true"><use href="#ic-${id}"></use></svg>`;
+const profiles = [
+  ['Driveway','Cam v4','drive','cctv'],
+  ['Garden','Cam Pan v3','yard','move'],
+  ['Front door','Video Doorbell v2','porch','door-open'],
+  ['Backyard','Cam Floodlight Pro','yard','lightbulb']
+];
+const types = [['Person','user-round'],['Friendly faces','scan'],['Pet','dog'],['Vehicle','car'],['Package','package'],['Other motion','activity'],['Sound','audio-lines']];
+const initialZone = () => Array.from({length:144},(_,i)=> {
+  let x=i%16,y=Math.floor(i/16);
+  return y>=5 && x>= 5-(y-5) && x<=10+(y-5);
+});
+const initial = name => ({
+  name, motion:true, notifications:true, night:'Auto', nightWhen:'Dark', infrared:true,
+  zone:true, squares:initialZone(), sensitivity:64, soundSense:38, tagging:true, warning:false, warningVoice:"Voice message",
+  recordMotion:true, recordSound:false, mode:'Smart events', record:[1,1,1,1,1,0,1], notify:[1,0,0,0,1,0,0],
+  smoke:true, co:true, local:true, localMode:'Continuous', sound:true, lightMode:'Auto',
+  brightness:'High', trigger:'Custom', triggers:[1,0,0,1,0,0], light:false, ambient:true,
+  logo:false, stamp:true, flip:false, status:true, stream:'Auto', quality:'Auto', decoder:true,
+  track:true, scan:false, speed:55, home:'Patio', chime:'Mechanical', ring:true, power:true
+});
+let camera=0, states=profiles.map(p=>initial(p[0])), s=states[0], page='home', draft=null, past=[], tool=1, menu=false, messageTimer, modalAction=null, modeLight=false, lastFocus=null;
+const label=()=>s.name.replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+const goButton=(id,title,ic,cls='btn',extra='')=>`<button class="${cls}" data-action="${id}" ${extra}>${ic?icon(ic):''}${title}</button>`;
+const toggle=(key,title,desc='',disabled=false)=>`<div class="row"><div class="label">${title}<div class="sub">${desc}</div></div><button class="switch" role="switch" aria-label="${title}" aria-checked="${!!s[key]}" data-toggle="${key}" ${disabled?'disabled':''}></button></div>`;
+const choose=(key,title,options,desc='',disabled=false)=>`<div class="row"><div class="label">${title}<div class="sub">${desc}</div></div><select data-value="${key}" aria-label="${title}" ${disabled?'disabled':''}>${options.map(o=>`<option ${s[key]===o?'selected':''}>${o}</option>`).join('')}</select></div>`;
+const range=(key,title)=>`<div class="row slider"><label class="label" for="${key}">${title}</label><output for="${key}" class="value">${s[key]}</output><div class="inputLine" style="--level:${s[key]}%"><input type="range" id="${key}" min="1" max="100" value="${s[key]}" data-slider="${key}"></div></div>`;
+const check=(arr,i,title,disabled=false,checked=s[arr][i])=>`<input type="checkbox" class="check" data-check="${arr}" data-idx="${i}" aria-label="${title}" ${checked?'checked':''} ${disabled?'disabled':''}>`;
+const heading=(title,action='')=>`<div class="heading"><h2>${title}</h2>${action?`<div class="ml">${action}</div>`:''}</div>`;
+const panel=html=>`<div class="panel">${html}</div>`;
+const note=(text,ic='info')=>`<div class="note">${icon(ic)}<span>${text}</span></div>`;
+const details=(title,value,desc='')=>`<div class="row"><div class="label">${title}<div class="sub">${desc}</div></div><span class="muted">${value}</span></div>`;
+const action=(id,title,desc,act)=>`<div class="row"><div class="label">${title}<div class="sub">${desc}</div></div>${goButton(id,act)}</div>`;
+const ext=(title,desc)=>`<button class="navrow" data-action="wyze" data-topic="${title}"><div class="label">${title}<div class="sub">${desc}</div></div><span class="tags">Wyze app</span>${icon('info')}</button>`;
+const navigation=(id,ic,title,desc)=>`<button class="navrow" data-action="${id}">${icon(ic)}<div class="label">${title}<div class="sub">${desc}</div></div>${icon('chevron-right')}</button>`;
+const split=(left,right,cl='')=>`<div class="split ${cl}"><section class="col">${left}</section><section class="col">${right}</section></div>`;
+const quick=(id,title,ic)=>goButton(id,title,ic,'link');
+const art=()=>`<div class="art ${s.flip?'flip':''} ${s.night==='On'?'night':''}">${$('#'+profiles[camera][2]).innerHTML}</div>`;
+const preview=(edit=false)=>`<div class="preview">${art()}${edit&&s.zone?`<div id="zone" role="group" aria-label="Detection area. Drag to paint squares or use arrow keys and Space.">${draft.map((v,i)=>`<button aria-label="Row ${1+Math.floor(i/16)}, column ${1+i%16}" data-square="${i}" tabindex="${i?-1:0}" aria-pressed="${v}"></button>`).join('')}</div>`:`<span class="chip"><i class="dot"></i> Demo · ${camera===0?'2K':'HD'}</span>${s.stamp?'<span class="chip time">12/11  16:24:08</span>':''}${s.logo?'<span class="chip" style="top:auto;bottom:9px">WYZE</span>':''}`}</div>`;
+const caption=()=>`<div class="caption">${icon('wifi')} LAN · 20 fps <span class="ml">${profiles[camera][1]} · Demo</span></div>`;
+const night=()=>choose('night','Night vision',['Auto','On','Off']);
+const groups=()=>[
+  ['zone','scan-line','Detection',`Zone, sensitivity, tagging${camera===1?'':', warning'}`,'motion sound squares sensitivity warning tone voice message'],
+  ['rules','video','Event recording','Motion, sound, smart events','person friendly faces pet vehicle package customize recording preferences all events schedule automations detection'],
+  ['alerts','bell','Notifications & alarms','Alert types, smoke and CO alarms','manage push alerts alarm sounds'],
+  ['card','hard-drive','microSD card','Recording mode, storage, format','local continuous events only'],
+  ...(camera===0||camera===3?[['lights','lightbulb',camera===3?'Floodlight':'Spotlight','Brightness, mode, triggers','lighting custom smart detection auto manual high low ambient']]:[]),
+  ...(camera===1?[['pan','move','Pan & tilt','Tracking, Pan Scan, waypoints','motor speed rotate reset position motion']]:[]),
+  ...(camera===2?[['door','door-open','Doorbell','Chime, calls, quick responses','ring VOIP door bell']]:[]),
+  ['image','moon','Image & audio','Night vision, overlays, record sound','rotate 180 flip infrared IR logo timestamp conditions status light'],
+  ['advanced','sliders-horizontal','Advanced','Stream path, quality, RTSP, decoder','hardware decoder advanced settings sync time app playback'],
+  ['device','cctv','Device & access','Info, sharing, restart, reset services','name access history power status light firmware camera info siren']
+];
+function homeList(filter=''){
+ const list=groups().filter(g=>filter.toLowerCase().trim().split(/\s+/).every(w=>g.slice(2).join(' ').toLowerCase().includes(w)));
+ return panel(list.length?list.map(a=>navigation(...a)).join(''):'<div class="empty">No matching settings on this camera.</div>');
+}
+function home(){
+ return split(preview()+caption()+`<div class="quick">${heading('Quick controls')}${panel(
+    toggle('motion','Motion detection')+toggle('notifications','Notifications')+night()+
+    navigation('zone','grid-3x3','Detection zone',s.zone?`${s.squares.filter(Boolean).length} of 144 squares active`:'Entire view')
+ )}</div>`,heading('Camera settings')+`<label class="find">${icon('search')}<input type="search" id="filter" placeholder="Find a setting" aria-label="Find a setting"></label><div id="groups">${homeList()}</div>`,'overview');
+}
+
+
+
+function editor(){
+ return split(
+  heading('Detection zone',`<span id="count" class="muted"></span>`)+preview(true)+
+  (s.zone?`<div class="tools"><div class="seg">${goButton('paint','Add','pencil','',`aria-pressed="${!!tool}"`)}${goButton('erase','Erase','eraser','',`aria-pressed="${!tool}"`)}</div>${goButton('undo','','undo-2','icon','title="Undo" aria-label="Undo"')}${goButton('all','Select all',null,'btn ml')}${goButton('clear','Clear')}</div>
+  <div class="caption"><i class="key"></i>Watched area</div><p class="sub">Drag across the grid to mark the areas that should trigger motion events.</p>
+  <div class="actions">${goButton('cancel','Cancel')}${goButton('save','Save zone','check','btn primary')}</div>`:'<p class="sub">Detection covers the entire picture. Your saved zone is kept.</p>'),
+  heading('Motion')+panel(toggle('motion','Motion detection')+toggle('zone','Use detection zone')+range('sensitivity','Motion sensitivity')+toggle('tagging','Motion tagging','Outline movement in video.')+(camera===1?'':toggle('warning','Motion warning','Play a warning at the camera.')+(s.warning?choose('warningVoice','Warning sound',['Voice message','Wyze tone']):'')))+
+  heading('Sound')+panel(range('soundSense','Sound sensitivity')+navigation('rules','video','Event recording','Choose which sounds to record.'))
+ );
+}
+function rules(){
+ const all=s.mode==='All events';
+ const body=types.map(([name,ic],i)=>{
+   const active=i===6?s.recordSound:s.recordMotion;
+   const record=active&&(all||i===6||s.record[i]);
+   return `<div class="rule"><span class="cellLabel">${icon(ic)}${name}</span>${check('record',i,'Record '+name,!active||all||i===6,record)}${check('notify',i,'Notify about '+name,!s.notifications||!record,s.notifications&&record&&s.notify[i])}</div>`;
+ }).join('');
+ return split(heading('Customize events')+panel(`<div class="rule legend"><span>Event type</span><span>Record</span><span>Notify</span></div>${body}`)+
+  note('You can record an event without sending an alert. Available event types depend on the camera and account.'),
+  heading('Event recording')+panel(toggle('recordMotion','Motion')+toggle('recordSound','Sound')+choose('mode','Record',['All events','Smart events'],'Recording preferences')+ext('Schedule','Manage recording automations.'))+
+  heading('Notifications')+panel(toggle('notifications','Notifications')+navigation('alerts','bell','Alarm settings','Smoke and CO alarm sounds.'))+
+  `<div class="actions">${goButton('home','Done','check','btn primary')}</div>`);
+}
+function screens(){
+ const sample=preview()+caption();
+ switch(page){
+ case 'home':return home();
+ case 'zone':return editor();
+ case 'rules':return rules();
+ case 'alerts':return split(heading('Notifications')+panel(toggle('notifications','Notifications','Push alerts for this camera.')+navigation('rules','bell','Manage notifications',s.notifications?'Choose alerts by event type.':'Notifications are off.'))+heading('Alarm sounds')+panel(toggle('smoke','Smoke alarm sound')+toggle('co','CO alarm sound')+note('These listen for an alarm sound. You can use them independently of general sound recording.')),sample+heading('Event alerts')+panel(details('Notify for',s.notifications?'Enabled':'Off',s.notifications?types.filter((_,i)=>s.notify[i]&&(i===6?s.recordSound:s.recordMotion&&(s.record[i]||s.mode==='All events'))).map(t=>t[0]).join(', ')||'No event types selected.':'Turn on notifications to receive alerts.')));
+ case 'card':return split(heading('microSD card')+panel(`<div class="group"><div class="line"><h3>128 GB card</h3><span class="ml small">41 GB free</span></div><div class="meter"><i style="width:68%"></i></div><div class="muted">87 GB used · Demo storage</div></div>`+toggle('local','Record to microSD card')+choose('localMode','Recording mode',['Continuous','Events only'],'',!s.local)+toggle('sound','Record sound','Also applies to event clips.'))+heading('Maintenance')+panel(action('format','Format card','Erases all recordings on the card.','Format…')),heading('Event recording')+panel(navigation('rules','video','Recording preferences',s.mode)+note('The microSD recording mode is separate from which events send alerts.')));
+ case 'lights':return split(sample+heading('Light output')+panel(choose('brightness','Brightness',['Low','High'])+(camera===3?toggle('ambient','Ambient light','Keep a dim light on after dark.'):'')+note('Illustrative controls. Physical light behavior needs verification on each model.')),heading(camera===3?'Floodlight':'Spotlight')+panel(choose('lightMode','Mode',['Auto','Manual'])+(s.lightMode==='Manual'?toggle('light','Light on'):choose('trigger','Turn on for',['All motion','Smart events','Custom'])))+
+  (s.lightMode==='Auto'&&s.trigger==='Custom'?heading('Custom triggers')+panel(types.slice(0,6).map(([t,ic],i)=>`<label class="row">${icon(ic)}<span class="label">${t}</span>${check('triggers',i,t)}</label>`).join('')):''));
+ case 'image':return split(sample+heading('Picture')+panel(toggle('flip','Rotate 180°')+toggle('stamp','Show timestamp')+toggle('logo','Show Wyze logo')),heading('Night vision')+panel(night()+choose('nightWhen','Switch at',['Dusk','Dark'],'Night vision conditions',s.night!=='Auto')+toggle('infrared','Infrared lights','Use IR illumination in night vision.',s.night==='Off'))+heading('Audio')+panel(toggle('sound','Record sound','Include audio with recordings.'))+heading('Camera')+panel(toggle('status','Camera status light')));
+ case 'advanced':return split(heading('Stream & playback')+panel(choose('stream','Stream path',['Auto','LAN','Wyze cloud'],'For this camera in Cam UI.')+choose('quality','Video quality',['Auto','HD','SD'])+toggle('decoder','Hardware decoding','Playback on this computer.'))+heading('Camera clock')+panel(action('sync','Sync time','Use the time on this computer.','Sync now')),heading('Streaming services')+panel(ext('RTSP','Check support for this camera and firmware.')+note('Camera credentials and stream URLs stay out of this view.','shield-check'))+heading('Device')+panel(navigation('device','cctv','Device & access','Firmware, sharing and maintenance.')));
+ case 'device':return split(heading('Device info')+panel(`<label class="row"><span class="label">Camera name</span><input id="nickname" class="entry" maxlength="28" value="${label()}"></label>`+details('Model',profiles[camera][1])+details('Firmware','4.52.9 · Example')+details('Connection','LAN · −64 dBm')+details('IP address','192.0.2.22')+ext('Firmware updates','Check for a new version.'))+heading('Access')+panel(ext('Sharing','Manage who can view this camera.')+ext('Device access history','Review recent connections.')),heading('Camera controls')+panel(toggle('status','Camera status light')+(camera===0||camera===1||camera===3?action('siren','Siren','Audible alarm at the camera.','Sound…'):'')+action('restart','Restart camera','Video will pause briefly.','Restart…')+action('off','Power','Pause video and recording.','Turn off…')+ext('Reset services','Review available services and effects.'))+heading('On this computer')+panel(navigation('advanced','monitor','Stream & playback','Quality, network path and decoder.')));
+ case 'pan':return split(sample+heading('Motor controls')+panel(range('speed','Rotation speed')+action('position','Reset position','Return to the default angle.','Reset…')),heading('Pan & tilt')+panel(toggle('track','Track motion','Follow movement in view.')+toggle('scan','Pan Scan','Cycle through saved positions. Uses the entire view.')+choose('home','Home position',['Patio','Gate','Garden']))+heading('Waypoints')+panel(['Patio','Gate','Garden'].map((w,i)=>details('Position '+(i+1),w)).join('')+ext('Edit waypoints','Set angles and scan order.')));
+ case 'door':return split(sample+heading('Doorbell')+panel(choose('chime','Chime',['Mechanical','Digital','Off'])+toggle('ring','Ring notifications')),heading('Calls & responses')+panel(ext('Doorbell calls','Manage incoming calls on your phone.')+ext('Quick responses','Choose a recorded reply.'))+heading('Detection')+panel(navigation('zone','scan-line','Detection zone','Choose the area near your door.')));
+ }
+}
+function render(){
+ const nav=[['home','Overview'],['zone','Detection zone'],['rules','Event rules'],['advanced','Advanced']];
+ $('#guide').innerHTML=nav.map(([id,name])=>goButton(id,name,null,'',`aria-pressed="${page===id}"`)).join('')+goButton('reset','<span>Reset demo</span>','rotate-ccw','reset','aria-label="Reset demo" title="Reset demo"');
+ $('#top').innerHTML=$('#logo').innerHTML+`<span class="brand">Cam <span>UI</span></span><span class="crumb">Cameras</span><span class="muted sep">/</span>
+ <button class="picker" data-action="pick" aria-expanded="${menu}" title="Switch demo camera"><span>${label()}</span>${icon('chevron-down')}</button><span class="model">${profiles[camera][1]}</span>
+ <div class="headtools">${page!=='home'?goButton('home','All settings','arrow-left'):''}${goButton('theme','',modeLight?'moon':'sun','icon','aria-label="Switch theme" title="Switch theme"')}</div>`+
+ (menu?`<div class="pop">${profiles.map((p,i)=>navigation('camera'+i,p[3],states[i].name.replace(/[&<>"']/g,''),p[1]+(camera===i?' · Selected':''))).join('')}</div>`:'');
+ $('#body').innerHTML=screens();
+ $('#foot').innerHTML=icon('info')+`<span>Mockup only · ${camera===0?'Use the camera name above to try Pan, doorbell and floodlight settings.':'Changes stay in this preview.'}</span>`;
+ if(page==='zone') updateZone();
+}
+
+
+
+function toast(msg){
+ clearTimeout(messageTimer);
+ $('#overlay').innerHTML=`<div class="toast" role="status">${msg}</div>`;
+ messageTimer=setTimeout(()=>$('.toast')?.remove(),2400);
+}
+function dismiss(){ $('#overlay').innerHTML='';modalAction=null;lastFocus?.focus({preventScroll:true});lastFocus=null; }
+function confirmBox(title,body,act,done,kind='warn'){
+ dismiss();
+ lastFocus=document.activeElement;modalAction=done;
+ const typed=kind==='risk';
+ $('#overlay').innerHTML=`<div class="mask"><div role="dialog" aria-modal="true" aria-labelledby="dialogTitle" class="modal">
+ <h2 id="dialogTitle" class="${kind}">${title}</h2><p>${body}</p>
+ ${typed?`<p>Type <b>${label()}</b> to confirm.</p><input aria-label="Confirm camera name" class="entry" id="typed" autocomplete="off">`:''}
+ <div class="actions">${done?goButton('dismiss','Cancel'):''}${goButton('confirm',act,'',`btn ${kind||'primary'}`,typed?'disabled':'')}</div></div></div>`;
+ ($('#typed')||$('.modal button')).focus();
+}
+const pending=()=>page==='zone'&&draft.some((v,i)=>v!==s.squares[i]);
+function goto(id){
+ menu=false; dismiss();
+ if(id.startsWith('camera')){
+   camera=Number(id.slice(6));s=states[camera];id='home';
+ }
+ page=id;draft=[...s.squares];past=[];tool=1;render();
+}
+function leave(id){
+ if(page===id&&!menu)return;
+ if(pending()&&id!=='zone')return confirmBox('Discard zone changes?','The saved detection area will stay as it was.','Discard',()=>goto(id));
+ if(id!==page||menu)goto(id);
+}
+function updateZone(){
+ if(!$('#count'))return;
+ const n=draft.filter(Boolean).length;
+ $('#count').textContent=s.zone?n+' / 144 active':'Off';
+ if(!$('#zone'))return;
+ $('#zone').querySelectorAll('button').forEach((el,i)=>el.setAttribute('aria-pressed',String(draft[i])));
+ $('[data-action=save]').disabled=!n||!pending();
+ $('[data-action=undo]').disabled=!past.length;
+}
+function remember(){past.push([...draft]);if(past.length>80)past.shift()}
+function paint(i){ draft[i]=!!tool; updateZone(); }
+let drag=null;
+document.addEventListener('pointerdown',e=>{
+ const el=e.target.closest('[data-square]');
+ if(!el||e.button!==0)return;
+ e.preventDefault();remember();
+ const z=$('#zone'); z.setPointerCapture(e.pointerId);
+ drag=Number(el.dataset.square);
+ paint(drag);
+});
+document.addEventListener('pointermove',e=>{
+ if(drag===null||!$('#zone'))return;
+ const b=$('#zone').getBoundingClientRect();
+ const x=Math.floor((e.clientX-b.left)/b.width*16),y=Math.floor((e.clientY-b.top)/b.height*9);
+ if(x<0||x>15||y<0||y>8||y*16+x===drag)return;
+ const a=drag%16,c=Math.floor(drag/16);
+ const steps=Math.max(Math.abs(x-a),Math.abs(y-c));
+ for(let j=1;j<=steps;j++)draft[Math.round(c+(y-c)*j/steps)*16+Math.round(a+(x-a)*j/steps)]=!!tool;
+ drag=y*16+x;updateZone();
+});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,()=>drag=null);
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  if($('.modal'))dismiss();else if(menu){menu=false;render()}else if(page!=='home')leave('home');
+ }
+ if($('.modal')&&e.key==='Tab'){
+   const els=[...$('.modal').querySelectorAll('button:enabled,input')];
+   e.preventDefault();els[(els.indexOf(e.target)+(e.shiftKey?-1:1)+els.length)%els.length].focus();
+ }
+ if(e.target.matches('[data-square]')){
+  const i=+e.target.dataset.square;
+  const move={ArrowRight:1,ArrowLeft:-1,ArrowUp:-16,ArrowDown:16}[e.key];
+  if(move){
+   e.preventDefault();const dest=$('[data-square="'+(i+move)+'"]');
+   if(dest){e.target.tabIndex=-1;dest.tabIndex=0;dest.focus()}
+  }
+ }
+ if(page==='zone'&&(e.ctrlKey||e.metaKey)&&e.key==='z'&&past.length){e.preventDefault();draft=past.pop();updateZone()}
+ if(e.target.id==='filter'&&e.key==='Enter')$('#groups button')?.click();
+});
+document.addEventListener('input',e=>{
+ const a=e.target;
+ if(a.id==='filter')$('#groups').innerHTML=homeList(a.value);
+ if(a.id==='typed')$('[data-action=confirm]').disabled=a.value!==s.name;
+ if(a.dataset.slider){s[a.dataset.slider]=+a.value;a.parentElement.previousElementSibling.textContent=a.value;a.parentElement.style.setProperty("--level",a.value+"%")}
+});
+document.addEventListener('change',e=>{
+ const a=e.target;
+ if(a.id==='nickname'){s.name=a.value.trim().slice(0,28)||profiles[camera][0];render()}
+ if(a.dataset.value){s[a.dataset.value]=a.value;render()}
+ if(a.dataset.check){s[a.dataset.check][+a.dataset.idx]=a.checked;render()}
+});
+document.addEventListener('click',e=>{
+ if(e.target.matches('[data-square]')&&e.detail===0){remember();paint(+e.target.dataset.square);return}
+ const b=e.target.closest('button');
+ if(!b){
+   if(menu&&!e.target.closest('.pop')){menu=false;$('.pop')?.remove();$('.picker').setAttribute('aria-expanded','false')}
+   return;
+ }
+ if(b.disabled)return;
+ const id=b.dataset.action,k=b.dataset.toggle;
+ if(k){
+  const apply=()=>{s[k]=!s[k];render();$('[data-toggle="'+k+'"]')?.focus({preventScroll:true})};
+  if(k==='scan'&&!s.scan&&s.zone)return confirmBox('Use the full view for Pan Scan?','Scanning changes the camera angle. The saved detection zone will be switched off.', 'Enable Pan Scan',()=>{s.zone=false;apply()});
+  if(k==='zone'&&!s.zone&&s.scan)return confirmBox('Stop Pan Scan?','A detection zone needs a fixed camera angle.', 'Use zone',()=>{s.scan=false;apply()});
+  if(k==='warning'&&!s[k])return confirmBox('Enable motion warning on '+label()+'?','The camera would play an audible message when it detects motion.','Enable',apply);
+  if(s[k]&&['motion','notifications','recordMotion','recordSound','local','smoke','co'].includes(k)){
+    const name=b.getAttribute('aria-label').toLowerCase();
+    return confirmBox('Turn off '+name+' on '+label()+'?','This would stop '+name+' for this camera. You can turn it back on at any time.','Turn off',apply);
+  }
+  apply();return;
+ }
+ if(!id)return;
+ if(id==='dismiss')return dismiss();
+ if(id==='confirm'){const act=modalAction;dismiss();act?.();return}
+ if(id==='pick'){menu=!menu;render();return}
+ if(id==='theme'){modeLight=!modeLight;$('#study').classList.toggle('light',modeLight);render();return}
+ if(id==='reset'){camera=0;states=profiles.map(p=>initial(p[0]));s=states[0];goto('home');toast('Demo settings reset');return}
+ if(id==='wyze')return confirmBox(b.dataset.topic,'Managed in the Wyze app in this concept. Direct support in Cam UI still needs verification.','Got it',null,'');
+ if(id==='sync')return toast('Time sync preview · No camera contacted');
+ if(id==='paint'||id==='erase'){
+  tool=id==='paint'?1:0;$('.seg button:first-child').setAttribute('aria-pressed',String(!!tool));$('.seg button:last-child').setAttribute('aria-pressed',String(!tool));return;
+ }
+ if(id==='clear'||id==='all'){remember();draft.fill(id==='all');updateZone();return}
+ if(id==='undo'){if(past.length)draft=past.pop();updateZone();return}
+ if(id==='cancel'){goto('home');return}
+ if(id==='save'){
+   const save=()=>{s.squares=[...draft];past=[];updateZone();toast('Detection zone saved in this demo')};
+   if(s.squares.some((v,i)=>v&&!draft[i]))return confirmBox('Reduce coverage on '+label()+'?','Excluded squares will no longer trigger motion detection.','Save zone',save);
+   return save();
+ }
+ if(id==='format')return confirmBox('Format the card in '+label()+'?','This would permanently erase all recordings on the microSD card. This mockup cannot change a card.','Format card',()=>toast('Format preview only'),'risk');
+ if(['restart','off','position','siren'].includes(id)){
+   const [what,why]=({siren:['Sound siren on','This would play a loud alarm near the camera. The demo is silent.'],restart:['Restart','Video and recording would pause while the camera restarts.'],off:['Turn off','Live video, event detection and recording would stop.'],position:['Recenter','The camera would move to its default angle.']})[id];
+   return confirmBox(what+' '+label()+'?',why,id==='siren'?'Sound siren':what,()=>toast('Preview only · No camera contacted'));
+ }
+ leave(id);
+});
+goto('home');
+
+
+</script>
+</body>
+</html>
