@@ -296,6 +296,7 @@ describe("camera controls", () => {
     bad: Record<string, unknown> | null;
     setting: string;
     value: string | boolean | null;
+    message?: string;
     /** The demo state after the write. */
     check(w: ReturnType<typeof controls>): Promise<void>;
   };
@@ -321,6 +322,7 @@ describe("camera controls", () => {
       bad: null,
       setting: "on",
       value: true,
+      message: "Requested power on for Living room.",
       check: async (w) => expect(await w.get(DEMO_IDS.livingRoom)).toMatchObject({ on: true, state: "live" }),
     },
     {
@@ -331,6 +333,7 @@ describe("camera controls", () => {
       bad: null,
       setting: "on",
       value: false,
+      message: "Requested power off for Driveway.",
       check: async (w) => expect(await w.get(DEMO_IDS.driveway)).toMatchObject({ on: false, state: "off" }),
     },
     {
@@ -341,6 +344,7 @@ describe("camera controls", () => {
       bad: null,
       setting: "restart",
       value: null,
+      message: "Requested restart of Backyard.",
       check: async (w) => {
         expect((await w.get(DEMO_IDS.backyard)).state).toBe("connecting");
         w.advance(RESTART_MS + 1);
@@ -355,6 +359,7 @@ describe("camera controls", () => {
       bad: { enabled: "no" },
       setting: "motionDetection",
       value: false,
+      message: "Motion detection off for Driveway.",
       check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).motionDetection).toBe(false),
     },
     {
@@ -365,6 +370,7 @@ describe("camera controls", () => {
       bad: { enabled: 1 },
       setting: "notifications",
       value: false,
+      message: "Notifications off for Driveway.",
       check: async (w) => expect((await settingOf(w, DEMO_IDS.driveway)).notifications).toBe(false),
     },
     {
@@ -425,6 +431,7 @@ describe("camera controls", () => {
       bad: null,
       setting: "siren",
       value: true,
+      message: "Requested siren on Nursery.",
       check: async (w) => {
         expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(true);
         // The demo siren stops itself after 30 s on the demo clock.
@@ -440,6 +447,7 @@ describe("camera controls", () => {
       bad: null,
       setting: "siren",
       value: false,
+      message: "Requested siren stop on Nursery.",
       check: async (w) => expect(w.backend.extras(DEMO_IDS.nursery).siren).toBe(false),
     },
   ];
@@ -473,6 +481,7 @@ describe("camera controls", () => {
         expect(res).toMatchObject({ setting: c.setting, value: c.value });
         expect(res.camera).toMatch(/^wyze:/);
         expect(res.message).toMatch(/\.$/);
+        if (c.message) expect(res.message).toBe(c.message);
         await c.check(w);
       });
 
@@ -512,6 +521,9 @@ describe("camera controls", () => {
 
   it("uses the local name in messages and confirms", async () => {
     const engine = demoEngine({ settings: { cameras: { [DEMO_IDS.driveway]: { name: "Carport" } } } });
+    expect((await runErr("camera.notifications.set", { camera: "Driveway", enabled: false }, engine)).message).toBe(
+      "Turns off push notifications for Carport. You may miss alerts from this camera until you turn them back on.",
+    );
     expect((await runErr("camera.off", { camera: "Carport" }, engine)).message).toBe(
       "Turns off Carport. It stops streaming, recording and detecting motion until you turn it back on.",
     );

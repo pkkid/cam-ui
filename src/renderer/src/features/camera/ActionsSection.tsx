@@ -5,8 +5,8 @@
  * its yellow "Disruptive" label (design-system.md, Confirmation). Each runs
  * as the palette and the wall's tile menu run commands (`performRun`): the
  * engine answers `needs_confirm`, the yellow confirm shows its message, and
- * a progress toast turns into the outcome. After the siren sounds, its row
- * offers Stop siren (a plain write) until it stops by itself. While the
+ * a progress toast turns into the outcome. After a siren request, its row
+ * offers Stop siren (a plain write) for 30 seconds. While the
  * camera is off the actions are disabled with the reason; Turn on camera is
  * in the video box. `actionRows` is pure, so it is tested in node
  * (controls.test.ts).
@@ -48,13 +48,13 @@ export function actionRows(camera: CameraView): ActionRow[] {
         id: "camera.siren.start",
         effect: "disruptive",
         params,
-        success: `Requested siren on ${name}`,
+        progress: `Sending siren request for ${name}`,
         failure: `Couldn't sound the siren on ${name}`,
         confirm: { title: `Sound siren on ${name}?`, confirmLabel: "Sound siren" },
       },
     },
     // The same request as the wall's tile menu, so both read alike.
-    { key: "restart", label: "Restart camera…", icon: RotateCcw, needs: "restart", request: { ...restartRequest(camera), success: `Requested restart of ${name}` } },
+    { key: "restart", label: "Restart camera…", icon: RotateCcw, needs: "restart", request: restartRequest(camera) },
     {
       key: "off",
       label: "Turn off camera…",
@@ -64,8 +64,7 @@ export function actionRows(camera: CameraView): ActionRow[] {
         id: "camera.off",
         effect: "disruptive",
         params,
-        success: `Requested power off for ${name}`,
-        progress: `Turning off ${name}`,
+        progress: `Sending power-off request for ${name}`,
         failure: `Couldn't turn off ${name}`,
         confirm: { title: `Turn off ${name}?`, confirmLabel: "Turn off camera" },
       },
@@ -81,7 +80,6 @@ export function stopSirenRequest(camera: CameraView): RunRequest {
     id: "camera.siren.stop",
     effect: "write",
     params: { camera: camera.id },
-    success: `Requested siren stop on ${name}`,
     failure: `Couldn't stop the siren on ${name}`,
     confirm: { title: `Stop the siren on ${name}?`, confirmLabel: "Stop siren" },
   };

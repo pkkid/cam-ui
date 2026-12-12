@@ -183,7 +183,7 @@ describe("confirms", () => {
 
       const yes = runDeps(engine, true);
       expect((await performRun(row.request, yes.deps))?.ok).toBe(true);
-      expect(yes.log).toContain(a.done);
+      expect(yes.log).toEqual([expect.stringMatching(/^progress: Sending .*request for Driveway$/), a.done]);
       if (a.key === "off") expect((await get(engine, DEMO_IDS.driveway)).on).toBe(false);
     });
   }

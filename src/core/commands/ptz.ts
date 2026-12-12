@@ -46,7 +46,7 @@ export const commands: AnyCommand[] = [
       const camera = await target(ctx, p.camera);
       const direction: PtzDirection = p.direction;
       await send(ctx, camera, { kind: "ptz_move", direction, steps: p.steps });
-      return { camera: camera.id, message: `Moved ${await nameOf(ctx, camera)} ${direction}.` };
+      return { camera: camera.id, message: `Requested that ${await nameOf(ctx, camera)} move ${direction}.` };
     },
   }),
 
@@ -65,7 +65,7 @@ export const commands: AnyCommand[] = [
     run: async (ctx, p): Promise<PtzResult> => {
       const camera = await target(ctx, p.camera);
       await send(ctx, camera, { kind: "ptz_goto", pan: p.pan, tilt: p.tilt });
-      return { camera: camera.id, message: `Pointed ${await nameOf(ctx, camera)} at pan ${p.pan}°, tilt ${p.tilt}°.` };
+      return { camera: camera.id, message: `Requested pan ${p.pan}°, tilt ${p.tilt}° for ${await nameOf(ctx, camera)}.` };
     },
   }),
 
@@ -80,7 +80,7 @@ export const commands: AnyCommand[] = [
     run: async (ctx, p): Promise<PtzResult> => {
       const camera = await target(ctx, p.camera);
       await send(ctx, camera, { kind: "ptz_home" });
-      return { camera: camera.id, message: `Turned ${await nameOf(ctx, camera)} home.` };
+      return { camera: camera.id, message: `Requested that ${await nameOf(ctx, camera)} return to Home.` };
     },
   }),
 ];

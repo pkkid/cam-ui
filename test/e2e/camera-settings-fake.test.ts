@@ -23,6 +23,7 @@ describe.skipIf(!enabled || process.platform !== "linux")("verified Camera contr
       }
       await read(true);
       await click(toggle);
+      await until(`document.querySelector('[role="dialog"]')?.textContent.includes("Turns off push notifications for Driveway. You may miss alerts from this camera")`);
       await confirm("Cancel");
       await until(`document.activeElement.matches('${toggle}')`);
       await read(true);

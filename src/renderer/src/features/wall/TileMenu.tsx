@@ -89,8 +89,7 @@ export function restartRequest(camera: CameraView): RunRequest {
     id: "camera.restart",
     effect: "disruptive",
     params: { camera: camera.id },
-    success: `Restarting ${name}`,
-    progress: `Restarting ${name}`,
+    progress: `Sending restart request for ${name}`,
     failure: `Couldn't restart ${name}`,
     confirm: { title: `Restart ${name}?`, confirmLabel: "Restart camera" },
   };

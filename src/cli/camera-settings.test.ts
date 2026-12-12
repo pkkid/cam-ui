@@ -55,3 +55,31 @@ it("exposes the typed read through MCP and obeys the current grant", async () =>
     await server.close();
   }
 });
+
+it("reports a restart request in CLI table, JSON and MCP text and structured results", async () => {
+  const camera = "Driveway";
+  const message = "Requested restart of Driveway.";
+  for (const format of ["table", "json"]) {
+    let output = "";
+    const host = { ...nodeHost(), env: {}, isTTY: false };
+    const code = await runCli(["run", "--demo", "camera.restart", "--params", JSON.stringify({ camera }), "--confirm", "--format", format],
+      { stdout: s => { output += s; }, stderr: s => { throw new Error(s); } }, host);
+    expect(code).toBe(0);
+    if (format === "table") expect(output.trim()).toBe(message);
+    else expect(JSON.parse(output)).toMatchObject({ ok: true, result: { message, setting: "restart", value: null } });
+  }
+
+  const engine = createEngine({ backends: [createDemoBackend()], surface: "mcp", settings: memorySettings({ mcpAccess: "changes" }) });
+  const server = createMcpServer(engine, { watchMs: 0 });
+  const client = new Client({ name: "test", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  try {
+    const reply = await client.callTool({ name: "camera_restart", arguments: { camera, confirm: true } });
+    expect(reply.structuredContent).toMatchObject({ message, setting: "restart", value: null });
+    expect(reply.content).toMatchObject([{ type: "text", text: expect.stringContaining(message) }]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

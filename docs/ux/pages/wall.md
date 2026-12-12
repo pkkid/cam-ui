@@ -67,7 +67,9 @@ it gets the whole window: no hero, no sections, no 1000px column.
   Open, Snapshot, Reconnect, Mute, Restart camera…, Hide from wall, Move
   to group. Restart camera… (`camera.restart`, disruptive) asks first in
   the confirm dialog, titled "Restart Front door?" with the engine's
-  `needs_confirm` message, and shows a progress toast while it runs.
+  `needs_confirm` message. The toast changes from “Sending restart request
+  for Front door” to “Requested restart of Front door” or an error.
+  The tile continues to show the reported camera and stream state.
 - States (Connecting, Reconnecting, Offline, Camera off, Not supported) as
   in [../overview.md#camera-states](../overview.md#camera-states). The state
   is `stream.status`'s (polled every 2s) when it reports the camera, else
