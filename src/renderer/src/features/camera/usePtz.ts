@@ -122,8 +122,13 @@ export function dragDirection(dx: number, dy: number, dead = DRAG_DEAD_ZONE): Pt
 
 /** Anything open over the view keeps the arrow keys for itself, as fields do. */
 const OVERLAY = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
-const inField = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('[role="slider"],[role="radiogroup"],[role="tablist"]') !== null);
+function inField(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[data-slot="ptz-dpad"]')) return false;
+  return target.isContentEditable || !!target.closest(
+    'input,textarea,select,[role="slider"],[role="radiogroup"],[role="tablist"],[data-video-overlay],[data-slot="camera-panel"]',
+  );
+}
 
 /** Keeps a pointer's events on `el` while held; a pointer that is already gone throws, which changes nothing. */
 export function capture(el: Element, pointerId: number): void {
@@ -209,7 +214,7 @@ export function usePtz(camera: Pick<CameraView, "id" | "displayName">, enabled: 
     };
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !(e.target instanceof Element)) return;
-      if (!e.target.closest("[data-camera]") || e.target.closest("button,a,input,[role=slider]")) return;
+      if (!e.target.closest("[data-camera]") || e.target.closest("button,a,input,[role=slider],[data-video-overlay]")) return;
       const p = local(e);
       // No capture yet: a click or double-click (full screen) on the video still reaches it.
       origin = { ...p, id: e.pointerId, captured: false };

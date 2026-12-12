@@ -93,14 +93,38 @@ window.addEventListener("hashchange", () => {
   listeners.forEach((l) => l());
 });
 
+// A detail panel can consume Back without changing the route (which would
+// remount its player), and defer leaving the page while it asks about edits.
+type PageNavigation = { back?: () => void; leave: (proceed: () => void) => void };
+let pageNavigation: PageNavigation | null = null;
+const historyListeners = new Set<() => void>();
+
+export function usePageNavigation({ back, leave }: PageNavigation): void {
+  useLayoutEffect(() => {
+    pageNavigation = { back, leave };
+    historyListeners.forEach((notify) => notify());
+    return () => {
+      pageNavigation = null;
+      historyListeners.forEach((notify) => notify());
+    };
+  }, [back, leave]);
+}
+
+function leavePage(proceed: () => void) {
+  if (pageNavigation) pageNavigation.leave(proceed);
+  else proceed();
+}
+
 export function navigate(path: string, { replace = false } = {}): void {
   if (path === location.path) return;
-  if (replace) {
-    window.history.replaceState(null, "", `#${path}`);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  } else {
-    window.location.hash = path;
-  }
+  leavePage(() => {
+    if (replace) {
+      window.history.replaceState(null, "", `#${path}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } else {
+      window.location.hash = path;
+    }
+  });
 }
 
 export function useLocation(): Location {
@@ -136,14 +160,14 @@ type NavigationLike = EventTarget & {
 const navigationApi = (): NavigationLike | undefined => (window as unknown as { navigation?: NavigationLike }).navigation;
 
 export function navigateHistory(direction: HistoryDirection): void {
-  if (direction === "back") window.history.back();
-  else window.history.forward();
+  if (direction === "back" && pageNavigation?.back) return pageNavigation.back();
+  leavePage(() => direction === "back" ? window.history.back() : window.history.forward());
 }
 
 /** Back, or the wall when there is nowhere to go back to (Esc on a view opened at launch). */
 export function goBack(): void {
   const nav = navigationApi();
-  if (!nav || nav.canGoBack) navigateHistory("back");
+  if (pageNavigation?.back || !nav || nav.canGoBack) navigateHistory("back");
   else navigate(routeById(DEFAULT_ROUTE).path);
 }
 
@@ -152,11 +176,16 @@ export function useCanNavigateHistory(direction: HistoryDirection): boolean {
   return useSyncExternalStore(
     (onChange) => {
       const nav = navigationApi();
+      historyListeners.add(onChange);
       nav?.addEventListener("currententrychange", onChange);
-      return () => nav?.removeEventListener("currententrychange", onChange);
+      return () => {
+        historyListeners.delete(onChange);
+        nav?.removeEventListener("currententrychange", onChange);
+      };
     },
     () => {
       const nav = navigationApi();
+      if (direction === "back" && pageNavigation?.back) return true;
       if (!nav) return false;
       return direction === "back" ? nav.canGoBack : nav.canGoForward;
     },
