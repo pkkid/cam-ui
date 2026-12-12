@@ -48,13 +48,13 @@ export function actionRows(camera: CameraView): ActionRow[] {
         id: "camera.siren.start",
         effect: "disruptive",
         params,
-        success: `Siren sounding on ${name}`,
+        success: `Requested siren on ${name}`,
         failure: `Couldn't sound the siren on ${name}`,
         confirm: { title: `Sound siren on ${name}?`, confirmLabel: "Sound siren" },
       },
     },
     // The same request as the wall's tile menu, so both read alike.
-    { key: "restart", label: "Restart camera…", icon: RotateCcw, needs: "restart", request: restartRequest(camera) },
+    { key: "restart", label: "Restart camera…", icon: RotateCcw, needs: "restart", request: { ...restartRequest(camera), success: `Requested restart of ${name}` } },
     {
       key: "off",
       label: "Turn off camera…",
@@ -64,7 +64,7 @@ export function actionRows(camera: CameraView): ActionRow[] {
         id: "camera.off",
         effect: "disruptive",
         params,
-        success: `Turned off ${name}`,
+        success: `Requested power off for ${name}`,
         progress: `Turning off ${name}`,
         failure: `Couldn't turn off ${name}`,
         confirm: { title: `Turn off ${name}?`, confirmLabel: "Turn off camera" },
@@ -81,7 +81,7 @@ export function stopSirenRequest(camera: CameraView): RunRequest {
     id: "camera.siren.stop",
     effect: "write",
     params: { camera: camera.id },
-    success: `Siren stopped on ${name}`,
+    success: `Requested siren stop on ${name}`,
     failure: `Couldn't stop the siren on ${name}`,
     confirm: { title: `Stop the siren on ${name}?`, confirmLabel: "Stop siren" },
   };

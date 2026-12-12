@@ -83,7 +83,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `src/core/demo/{backend,settings,fixtures}.*`, `test/fake-wyze/{server,fixtures,settings,README}.*`, test helpers and tests for deterministic failure profiles.
   - **Acceptance** Tests can inject stale reads, accepted-but-unchanged writes, partial application, offline sessions, 429s, account changes and missing features. Fixtures reset between tests and never reach Wyze.
 
-- [ ] **M8.7 First end-to-end control** ([#189](https://github.com/pkkid/cam-ui/issues/189))
+- [x] **M8.7 First end-to-end control** ([#189](https://github.com/pkkid/cam-ui/issues/189)) ✅ ([#212](https://github.com/pkkid/cam-ui/pull/212))
   - **After** M8.4, M8.5, M8.6
   - **Scope** Connect the overview, quick controls and existing actions. Reuse the shared confirm flow and pending state across views.
   - **Files** `src/renderer/src/features/camera/{ControlsSection,ActionsSection}.tsx`, `settings/{QuickControls,useCameraWrite}.*`, current control tests, `test/e2e/camera-settings-fake.test.ts`.
