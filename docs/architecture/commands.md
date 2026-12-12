@@ -205,6 +205,8 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.night_switch.set` | write | `camera`, `mode: dusk\|dark`, `expected?` | `night_switch` | Automatic night vision only. Dusk switches earlier | M8 |
 | `camera.infrared.set` | write | `camera`, `mode: far\|near\|off`, `expected?` | `infrared` | Use the reported subset when night vision is Auto or On | M8 |
 | `camera.timestamp.set` | write | `camera`, `enabled`, `expected?` | `timestamp` | Show the timestamp independently of the logo | M8 |
+| `camera.chime.set` | write, `confirmWhen` off | `camera`, `type`, `expected` | `chime` | Set the installed indoor chime without ringing it | M8 demo |
+| `camera.ring_notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected` | `ring_notifications` | Push alerts for doorbell presses only | M8 demo |
 | `camera.record_sound.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `record_sound` | Include camera sound in recordings. Turning it off asks first | M8 |
 | `camera.status_light.set` | write | `camera`, `enabled`, `expected?` | `status_light` | Routed as night vision | v1 |
 | `camera.flip.set` | write | `camera`, `flipped`, `expected?` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
@@ -319,6 +321,16 @@ confirmation even when push is off. The engine checks a fresh baseline,
 sends one property and verifies that same field before returning
 `CameraChange`. Neither alarm changes the push master, event types,
 sound-triggered recording, recorded audio or siren.
+
+### Doorbells (M8.18, demo only)
+
+Read `camera.settings.get` with `group: "doorbell"`. Use the camera id and
+the edited field's last confirmed `value` as `expected`. For `chime`, choose
+`type` from the reported `choices`. Front door offers `mechanical` and
+`off`. For `ringNotifications`, send a boolean `enabled`. Either off change
+requires `confirm: true` after approval. Neither changes push delivery
+settings, event rules or phone calls. Both return a verified group snapshot.
+On conflict or failed verification, refresh before editing again.
 
 ### Detection zone
 

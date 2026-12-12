@@ -47,6 +47,8 @@ export const CAPABILITIES = [
   "notifications",
   "smoke_alarm",
   "co_alarm",
+  "chime",
+  "ring_notifications",
   "night_vision",
   "night_switch",
   "infrared",
@@ -129,7 +131,7 @@ export type Camera = {
   lanIp: string | null;
   signalDbm: number | null;
   capabilities: Capability[];
-  guidance?: { app: "Wyze app"; topics: CameraGuidance[] };
+  guidance?: { app: "Wyze app"; topics: CameraGuidance[]; doorbell?: ("calls" | "quick_responses")[] };
   /** Eligible event rule categories for search, without any selections. */
   ruleTypes?: SettingEventType[];
   settings: {
