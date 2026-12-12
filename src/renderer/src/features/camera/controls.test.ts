@@ -2,12 +2,12 @@
  * The Camera panel's Controls and Actions (M4.7) over the demo backend:
  * which rows each camera shows, each control's write through
  * `engine.execute`, the confirm for motion detection and notifications off
- * and for each disruptive action, a failed write rolling back, and the
+ * and for each disruptive action, a failed write keeping the confirmed value, and the
  * camera-off state with Turn on. Components render to static markup in node.
  */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DEMO_IDS } from "../../../../core/demo/fixtures";
 import { demoEngine, runOk } from "../../../../core/commands/testkit";
@@ -16,7 +16,9 @@ import type { CameraView, NightVision } from "../../../../core/model";
 import type { ConfirmAsk } from "~/components/ui/confirm";
 import { performRun, type Notify, type RunAsk } from "~/features/palette/search";
 import { ActionsSection, actionRows, stopSirenRequest } from "./ActionsSection";
-import { ControlsSection, controlRows, controlWrite, offReason, runCameraWrite, type WriteDeps } from "./ControlsSection";
+import { ControlsSection, controlRows, controlWrite, offReason } from "./ControlsSection";
+import { QuickControls, outcome } from "./settings/QuickControls";
+import { resolveEdit, runCameraWrite, type WriteDeps, type CameraSwitch } from "./settings/useCameraWrite";
 
 const get = (engine: Engine, id: string) => runOk<CameraView>("camera.get", { camera: id }, engine);
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
@@ -33,16 +35,16 @@ function deps(engine: Engine, answer = true) {
   return { d, asked, failures };
 }
 
-/** A shown value, as the section keeps it: apply and rollback set it. */
-function shown<T>(initial: T) {
-  const s = { value: initial, log: [] as string[] };
-  return {
-    s,
-    hooks: (next: T) => ({
-      apply: () => ((s.value = next), s.log.push("apply")),
-      rollback: () => ((s.value = initial), s.log.push("rollback")),
-    }),
+function controlsFor(camera: CameraView, overrides: Partial<CameraSwitch> = {}) {
+  const state = (value: boolean | null): CameraSwitch => ({
+    field: value === null ? undefined : { availability: "supported", value },
+    hidden: false, saving: false, loading: false, change: vi.fn(), refresh: vi.fn(),
+  });
+  const value = {
+    notifications: { ...state(camera.settings.notifications), ...overrides },
+    motionDetection: state(camera.settings.motionDetection),
   };
+  return html(createElement(QuickControls.Provider, { value }, createElement(ControlsSection, { camera })));
 }
 
 describe("which controls show", () => {
@@ -81,7 +83,7 @@ describe("which controls show", () => {
 
   it("renders a switch per switch row, the night vision dropdown and the Disruptive labels", async () => {
     const driveway = await get(demoEngine(), DEMO_IDS.driveway);
-    const controls = html(createElement(ControlsSection, { camera: driveway }));
+    const controls = controlsFor(driveway);
     expect(controls.match(/data-slot="switch"/g)).toHaveLength(6);
     expect(controls).toContain('aria-label="Night vision for Driveway"');
     for (const t of ["Motion detection", "Notifications", "Status light", "Flip picture", "Logo", "Spotlight"]) expect(controls).toContain(`>${t}<`);
@@ -104,15 +106,14 @@ describe("each control writes through the engine", () => {
     { camera: DEMO_IDS.backyard, title: "Floodlight", value: true, setting: "floodlight" },
   ];
   for (const c of cases) {
-    it(`${c.title} to ${String(c.value)}, shown at once, with no confirm`, async () => {
+    it(`${c.title} to ${String(c.value)}, confirmed by the command without asking`, async () => {
       const engine = demoEngine();
       const camera = await get(engine, c.camera);
       const row = controlRows(camera).find((r) => r.title === c.title);
       if (!row) throw new Error(`no ${c.title} row`);
       const { d, asked, failures } = deps(engine);
-      const view = shown(camera.settings[c.setting]);
-      expect(await runCameraWrite(d, { ...controlWrite(camera, row, c.value), ...view.hooks(c.value) })).toBe("done");
-      expect(view.s).toEqual({ value: c.value, log: ["apply"] });
+      const result = await runCameraWrite(d, controlWrite(camera, row, c.value));
+      expect(result).toMatchObject({ ok: true, result: { value: c.value } });
       expect(asked).toEqual([]);
       expect(failures).toEqual([]);
       expect((await get(engine, c.camera)).settings[c.setting]).toBe(c.value);
@@ -132,15 +133,12 @@ describe("confirms", () => {
       if (!row) throw new Error(`no ${title} row`);
 
       const no = deps(engine, false);
-      const view = shown<boolean | null>(true);
-      expect(await runCameraWrite(no.d, { ...controlWrite(camera, row, false), ...view.hooks(false) })).toBe("cancelled");
+      expect(await runCameraWrite(no.d, controlWrite(camera, row, false))).toBeNull();
       expect(no.asked).toEqual([expect.objectContaining({ ...ask, effect: "write", offline: true, message: expect.stringContaining("Driveway") })]);
-      expect(view.s).toEqual({ value: true, log: ["apply", "rollback"] });
       expect((await get(engine, DEMO_IDS.driveway)).settings[setting]).toBe(true);
 
       const yes = deps(engine, true);
-      expect(await runCameraWrite(yes.d, { ...controlWrite(camera, row, false), ...view.hooks(false) })).toBe("done");
-      expect(view.s.value).toBe(false);
+      expect(await runCameraWrite(yes.d, controlWrite(camera, row, false))).toMatchObject({ ok: true, result: { value: false } });
       expect((await get(engine, DEMO_IDS.driveway)).settings[setting]).toBe(false);
     });
   }
@@ -151,7 +149,7 @@ describe("confirms", () => {
     const row = controlRows(backyard).find((r) => r.title === "Notifications");
     if (!row) throw new Error("no Notifications row");
     const { d, asked } = deps(engine);
-    expect(await runCameraWrite(d, controlWrite(backyard, row, true))).toBe("done");
+    expect(await runCameraWrite(d, controlWrite(backyard, row, true))).toMatchObject({ ok: true });
     expect(asked).toEqual([]);
   });
 
@@ -165,9 +163,9 @@ describe("confirms", () => {
   }
 
   const actions = [
-    { key: "siren", title: "Sound siren on Driveway?", confirmLabel: "Sound siren", message: /siren on Driveway/, done: "success: Siren sounding on Driveway" },
-    { key: "restart", title: "Restart Driveway?", confirmLabel: "Restart camera", message: /^Restarts Driveway\./, done: "success: Restarting Driveway" },
-    { key: "off", title: "Turn off Driveway?", confirmLabel: "Turn off camera", message: /^Turns off Driveway\./, done: "success: Turned off Driveway" },
+    { key: "siren", title: "Sound siren on Driveway?", confirmLabel: "Sound siren", message: /siren on Driveway/, done: "success: Requested siren on Driveway" },
+    { key: "restart", title: "Restart Driveway?", confirmLabel: "Restart camera", message: /^Restarts Driveway\./, done: "success: Requested restart of Driveway" },
+    { key: "off", title: "Turn off Driveway?", confirmLabel: "Turn off camera", message: /^Turns off Driveway\./, done: "success: Requested power off for Driveway" },
   ] as const;
   for (const a of actions) {
     it(`${a.confirmLabel} asks as disruptive; Cancel runs nothing, confirm runs it`, async () => {
@@ -196,35 +194,31 @@ describe("confirms", () => {
     const r = runDeps(engine, true);
     expect((await performRun(stopSirenRequest(camera), r.deps))?.ok).toBe(true);
     expect(r.asked).toEqual([]);
-    expect(r.log).toEqual(["success: Siren stopped on Driveway"]);
+    expect(r.log).toEqual(["success: Requested siren stop on Driveway"]);
   });
 });
 
 describe("a failed write", () => {
-  it("rolls the control back and says why", async () => {
+  it("says why the setting did not change", async () => {
     const engine = demoEngine();
     // Garage is offline: the demo refuses its writes.
     const garage = await get(engine, DEMO_IDS.garage);
     const row = controlRows(garage).find((r) => r.title === "Status light");
     if (!row) throw new Error("no Status light row");
     const { d, failures } = deps(engine);
-    const view = shown<boolean | null>(true);
-    expect(await runCameraWrite(d, { ...controlWrite(garage, row, false), ...view.hooks(false) })).toBe("failed");
-    expect(view.s).toEqual({ value: true, log: ["apply", "rollback"] });
+    expect(await runCameraWrite(d, controlWrite(garage, row, false))).toMatchObject({ ok: false });
     expect(failures).toEqual([{ failure: "Could not change status light on Garage", detail: expect.stringContaining("offline") }]);
     expect((await get(engine, DEMO_IDS.garage)).settings.statusLight).toBe(true);
   });
 
-  it("after a confirm rolls back too", async () => {
+  it("also reports failure after confirming", async () => {
     const engine = demoEngine();
     const garage = await get(engine, DEMO_IDS.garage);
     const row = controlRows(garage).find((r) => r.title === "Motion detection");
     if (!row) throw new Error("no Motion detection row");
     const { d, asked, failures } = deps(engine);
-    const view = shown<boolean | null>(true);
-    expect(await runCameraWrite(d, { ...controlWrite(garage, row, false), ...view.hooks(false) })).toBe("failed");
+    expect(await runCameraWrite(d, controlWrite(garage, row, false))).toMatchObject({ ok: false });
     expect(asked).toHaveLength(1);
-    expect(view.s).toEqual({ value: true, log: ["apply", "rollback", "apply", "rollback"] });
     expect(failures).toHaveLength(1);
   });
 });
@@ -245,10 +239,41 @@ describe("camera off", () => {
 
     // Turn on camera in the video box runs camera.on (CameraView); a plain write.
     const { d, asked } = deps(engine);
-    expect(await runCameraWrite(d, { id: "camera.on", params: { camera: off.id }, ask: { effect: "write", title: "", confirmLabel: "" }, failure: "" })).toBe("done");
+    expect(await runCameraWrite(d, { id: "camera.on", params: { camera: off.id }, ask: { effect: "write", title: "", confirmLabel: "" }, failure: "" })).toMatchObject({ ok: true });
     expect(asked).toEqual([]);
     const on = await get(engine, DEMO_IDS.livingRoom);
     expect(offReason(on)).toBeNull();
     expect(html(createElement(ControlsSection, { camera: on }))).not.toContain("aria-disabled");
+  });
+});
+
+describe("verified switches", () => {
+  it("keeps the last confirmed value visible and disabled while saving", async () => {
+    const camera = await get(demoEngine(), DEMO_IDS.driveway);
+    const markup = controlsFor(camera, { saving: true, edit: { confirmed: true, draft: false } });
+    expect(markup).toContain("Saving… Requested Off.");
+    const toggle = markup.match(/<[^>]+aria-labelledby="control-notifications"[^>]*>/)?.[0];
+    expect(toggle).toContain('aria-checked="true"');
+    expect(toggle).toContain("data-disabled");
+    expect(controlsFor(camera, { field: { availability: "read_only", reason: "permission", value: false } }))
+      .toContain("Your account can only view this setting.");
+  });
+
+  it.each(["conflict", "mismatch"] as const)("reports actual false on %s and retains the draft", async state => {
+    const edit = resolveEdit(true, true, { ok: false, error: {
+      code: "brand_error", message: "Check again.", detail: { setting: { state, actual: false } },
+    } });
+    expect(outcome(edit)).toContain("Current value Off. Requested On.");
+    const markup = controlsFor(await get(demoEngine(), DEMO_IDS.driveway), { edit });
+    expect(markup).toContain('aria-label="Refresh Notifications"');
+    expect(markup).not.toContain('aria-labelledby="control-notifications"');
+  });
+
+  it.each(["timeout", "partial", "read_failed"] as const)("preserves the baseline on %s", reason => {
+    const edit = resolveEdit(false, true, { ok: false, error: {
+      code: "brand_error", message: "Check again.", detail: { setting: { state: "unverified", reason } },
+    } });
+    expect(outcome(edit)).toContain("Could not verify");
+    expect(outcome(edit)).toContain("Last confirmed Off. Requested On.");
   });
 });

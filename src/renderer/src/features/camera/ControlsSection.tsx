@@ -1,84 +1,21 @@
-/**
- * The Controls section of the Camera panel (docs/ux/pages/camera.md, Panel):
- * switch rows for Motion detection, Notifications, Status light, Flip
- * picture and Logo, Night vision as a dropdown, and Spotlight or Floodlight
- * as a switch. A row shows only when the camera has its capability. Each change
- * shows at once (optimistic) and goes back when the write fails, with a
- * toast. Turning motion detection or notifications off asks first: the
- * engine answers `needs_confirm` (`confirmWhen`) and the confirm dialog shows
- * its message. While the camera is off the section is dimmed and its
- * controls disabled, the reason in their tooltip.
- *
- * `runCameraWrite` and `useConfirm` are shared with ActionsSection.tsx.
- * `controlRows` is pure, so it is tested in node (controls.test.ts).
- */
+/** Overview and detail controls share one mounted panel. The typed switches
+ * keep their verified values and drafts in the camera-scoped shell. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { affectedBy, execute, invalidate } from "~/app/useCommand";
 import { Card, Section } from "~/components/ui/card";
 import { type ConfirmAsk, ConfirmDialog } from "~/components/ui/confirm";
-import { trackWrite } from "~/components/ui/status";
 import { Switch } from "~/components/ui/switch";
-import { toast } from "~/components/ui/toast";
 import { ChoiceSelect } from "~/features/settings/parts";
+import { QuickSwitch } from "./settings/QuickControls";
 import { SettingRow, UnavailableRow } from "./settings/Rows";
-import type { ExecuteResult } from "../../../../core/errors";
+import { appWriteDeps, runCameraWrite, type WriteRequest } from "./settings/useCameraWrite";
 import type { CameraView, Capability, NightVision } from "../../../../core/model";
-
-// ---------------------------------------------------------------------------
-// Writes: confirm, optimistic state, rollback
-
-export type WriteDeps = {
-  execute: (id: string, params: Record<string, unknown>) => Promise<ExecuteResult>;
-  /** Shows the confirm dialog; resolves true when the person confirms. */
-  confirm: (ask: ConfirmAsk) => Promise<boolean>;
-  /** A failed write: the toast. */
-  failed: (failure: string, detail: string) => void;
-};
-
-export type WriteRequest = {
-  id: string;
-  params: Record<string, unknown>;
-  /** What the confirm says, when the engine asks; its message is the engine's. */
-  ask: Omit<ConfirmAsk, "message">;
-  /** The toast title when the write fails. */
-  failure: string;
-  /** Shows the new value at once. */
-  apply?: () => void;
-  /** Shows the camera's own value again: on a cancelled confirm and on a failed write. */
-  rollback?: () => void;
-};
-
-export type WriteOutcome = "done" | "cancelled" | "failed";
-
-/**
- * Runs a camera write the way every panel control does: apply the new value,
- * run the command; on `needs_confirm` put the old value back while the
- * confirm shows its message, and on yes apply again and run with
- * `confirm: true`. A failure rolls back and toasts.
- */
-export async function runCameraWrite(deps: WriteDeps, req: WriteRequest): Promise<WriteOutcome> {
-  req.apply?.();
-  let res = await deps.execute(req.id, req.params);
-  if (!res.ok && res.error.code === "needs_confirm") {
-    req.rollback?.();
-    const ok = await deps.confirm({ ...req.ask, message: res.error.message });
-    if (!ok) return "cancelled";
-    req.apply?.();
-    res = await deps.execute(req.id, { ...req.params, confirm: true });
-  }
-  if (!res.ok) {
-    req.rollback?.();
-    deps.failed(req.failure, res.error.message);
-    return "failed";
-  }
-  return "done";
-}
 
 /** The confirm dialog for one section: `confirm(ask)` opens it and resolves with the answer. */
 export function useConfirm(): { dialog: React.ReactNode; confirm: (ask: ConfirmAsk) => Promise<boolean> } {
   const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const answer = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => () => answer.current?.(false), []);
   const confirm = useCallback(
     (next: ConfirmAsk) =>
       new Promise<boolean>((resolve) => {
@@ -96,20 +33,6 @@ export function useConfirm(): { dialog: React.ReactNode; confirm: (ask: ConfirmA
   return { dialog: <ConfirmDialog ask={ask} onAnswer={onAnswer} />, confirm };
 }
 
-/** The app's deps: the bridge (a slow write shows "Waiting for Wyze…", `trackWrite`), a refetch of what the command changes, and a toast. */
-export function appWriteDeps(confirm: WriteDeps["confirm"]): WriteDeps {
-  return {
-    execute: async (id, params) => {
-      const res = await trackWrite(execute(id, params));
-      // The light may have changed even if its readback failed.
-      if (res.ok || id === "camera.spotlight.set") invalidate(affectedBy(id));
-      return res;
-    },
-    confirm,
-    failed: (failure, detail) => toast.error(failure, { detail }),
-  };
-}
-
 /** Why the panel's controls are disabled, or null when they work. */
 export function offReason(camera: CameraView): string | null {
   return camera.on ? null : `${camera.displayName} is off. Turn it on to change its controls.`;
@@ -118,7 +41,6 @@ export function offReason(camera: CameraView): string | null {
 // ---------------------------------------------------------------------------
 // Rows
 
-type Settings = CameraView["settings"];
 type SwitchKey = "motionDetection" | "notifications" | "statusLight" | "flipped" | "logo" | "spotlight" | "floodlight";
 
 export type SwitchRow = {
@@ -151,7 +73,7 @@ const ROWS: ControlRow[] = [
     kind: "switch",
     key: "motionDetection",
     title: "Motion detection",
-    description: "Records a clip and tags motion events",
+    description: "Detects motion and records motion events",
     needs: "motion_detection",
     command: "camera.motion_detection.set",
     param: "enabled",
@@ -192,8 +114,10 @@ const ROWS: ControlRow[] = [
 ];
 
 /** The rows this camera has, in panel order. */
-export function controlRows(camera: Pick<CameraView, "capabilities">): ControlRow[] {
-  return ROWS.filter((r) => camera.capabilities.includes(r.needs));
+export function controlRows(camera: Pick<CameraView, "capabilities" | "settings">): ControlRow[] {
+  return ROWS.filter((r) => camera.capabilities.includes(r.needs) ||
+    // A shared camera may report the value without granting write access.
+    ((r.key === "notifications" || r.key === "motionDetection") && camera.settings[r.key] !== null));
 }
 
 const NIGHT_VISION: { value: NightVision; label: string }[] = [
@@ -205,7 +129,7 @@ const NIGHT_VISION: { value: NightVision; label: string }[] = [
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** The write a control row runs for `value`. */
-export function controlWrite(camera: CameraView, row: ControlRow, value: boolean | NightVision): Omit<WriteRequest, "apply" | "rollback"> {
+export function controlWrite(camera: CameraView, row: ControlRow, value: boolean | NightVision): WriteRequest {
   const name = camera.displayName;
   const params = row.kind === "switch" ? { camera: camera.id, [row.param]: value } : { camera: camera.id, mode: value };
   const ask = row.kind === "switch" && row.offAsk ? row.offAsk(name) : { effect: "write" as const, title: `Change ${lower(row.title)} on ${name}?`, confirmLabel: "Change" };
@@ -223,34 +147,18 @@ export function ControlsSection({ camera, rows = controlRows(camera), title = "C
   loading?: boolean;
 }) {
   const { dialog, confirm } = useConfirm();
-  // Values shown ahead of the camera while a write runs or until the next read.
-  const [pending, setPending] = useState<Partial<Settings>>({});
   // Rows with a write or confirm under way: one change at a time per row.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  // The same rows, read by the effect below without waiting for a render.
   const running = useRef(new Set<string>());
-  const settings = camera.settings;
-  useEffect(() => {
-    // A fresh read is the truth for every row with nothing under way.
-    setPending((p) => Object.fromEntries(Object.entries(p).filter(([key]) => running.current.has(key))));
-  }, [settings]);
   if (rows.length === 0) return null;
 
   const reason = offReason(camera);
-  const shown = { ...settings, ...pending };
+  const shown = camera.settings;
   const change = (row: ControlRow, value: boolean | NightVision) => {
-    if (busy.has(row.key)) return;
+    if (running.current.has(row.key)) return;
     running.current.add(row.key);
     setBusy((b) => new Set(b).add(row.key));
-    void runCameraWrite(appWriteDeps(confirm), {
-      ...controlWrite(camera, row, value),
-      apply: () => setPending((p) => ({ ...p, [row.key]: value })),
-      rollback: () =>
-        setPending((p) => {
-          const { [row.key]: _, ...rest } = p;
-          return rest;
-        }),
-    }).finally(() => {
+    void runCameraWrite(appWriteDeps(confirm), controlWrite(camera, row, value)).finally(() => {
       running.current.delete(row.key);
       setBusy((b) => {
         const next = new Set(b);
@@ -264,13 +172,17 @@ export function ControlsSection({ camera, rows = controlRows(camera), title = "C
     <Section title={title}>
       <Card data-slot="camera-controls" aria-disabled={reason !== null || undefined} title={reason ?? undefined} className="divide-y divide-border/50">
         {rows.map((row) => {
+          if (row.key === "notifications" || row.key === "motionDetection") {
+            return <QuickSwitch key={row.key} name={row.key} row={row} reason={reason}
+              request={next => controlWrite(camera, row, next)} />;
+          }
           const labelId = `control-${row.key}`;
           if (retry && shown[row.key] == null && !reason) {
             return <UnavailableRow key={row.key} title={row.title} retry={retry} loading={loading} />;
           }
           return (
             <SettingRow key={row.key} title={row.title} labelId={labelId} dim={!!reason}
-              description={row.kind === "switch" && row.description}>
+              description={busy.has(row.key) ? <span role="status">Saving…</span> : row.kind === "switch" && row.description}>
               {row.kind === "switch" ? (
                 <Switch
                   aria-labelledby={labelId}

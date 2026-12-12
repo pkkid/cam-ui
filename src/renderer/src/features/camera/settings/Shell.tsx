@@ -5,10 +5,11 @@ import { usePageNavigation } from "~/app/router";
 import { Button } from "~/components/ui/button";
 import { Card, Empty } from "~/components/ui/card";
 import { ActionsSection } from "../ActionsSection";
-import { ControlsSection, useConfirm } from "../ControlsSection";
+import { ControlsSection, controlRows, useConfirm } from "../ControlsSection";
 import { DetailsSection } from "../DetailsSection";
 import { DirtyEditors, leaveSettings } from "./drafts";
 import { Overview } from "./Overview";
+import { QuickControls, useQuickControls } from "./QuickControls";
 import { UnavailableRow } from "./Rows";
 import { cameraCategories, type Destination, type SettingsPageProps } from "./search";
 
@@ -35,13 +36,20 @@ export function SettingsShell({ camera, stream, overlay, pan, failed, loading, r
   const restoring = useRef<ReturnPoint | null>(null);
   const [editors] = useState(() => new Set<symbol>());
   const { confirm, dialog } = useConfirm();
-  const categories = cameraCategories(camera, !!pan);
+  const switches = useQuickControls(camera, confirm);
+  const categories = cameraCategories(camera, !!pan).filter(group => {
+    if (group.Page) return true;
+    if (group.id === "alerts") return !switches.notifications.hidden;
+    if (group.id === "detection") return !switches.motionDetection.hidden;
+    return true;
+  });
   const active = categories.find(group => group.id === current);
   const Page = active?.Page;
   const overview = current === null && !query.trim();
   const device = overview || active?.id === "device";
-  const quick = categories.flatMap(group => group.controls ?? [])
-    .filter(row => ["motionDetection", "notifications", "nightVision"].includes(row.key));
+  const quick = controlRows(camera).filter(row =>
+    row.key === "nightVision" || row.key === "spotlight" || row.key === "floodlight" ||
+    ((row.key === "motionDetection" || row.key === "notifications") && !switches[row.key].hidden));
 
   // All exits go through the same guard, including the topbar and camera shortcuts.
   const leave = useCallback((proceed: () => void) => {
@@ -103,13 +111,15 @@ export function SettingsShell({ camera, stream, overlay, pan, failed, loading, r
       )}
       {current && !active && <Card><Empty role="status">These settings are no longer available on this camera.</Empty></Card>}
       {failed && <Card><UnavailableRow title="Camera settings" retry={retry} loading={loading} /></Card>}
-      <ControlsSection camera={camera} title={active?.title ?? "Quick controls"} retry={retry} loading={loading}
-        rows={overview ? quick : active?.controls ?? []} />
-      {(overview || active?.id === "pan") && pan}
-      <DirtyEditors value={editors}>
-        {Page && <Page key={current} camera={camera} stream={stream} overlay={overlay}
-          link={id => categories.some(group => group.id === id) && id !== current ? () => open(id) : undefined} />}
-      </DirtyEditors>
+      <QuickControls value={switches}>
+        <ControlsSection camera={camera} title={active?.title ?? "Quick controls"} retry={retry} loading={loading}
+          rows={overview ? quick : active?.controls ?? []} />
+        {(overview || active?.id === "pan") && pan}
+        <DirtyEditors value={editors}>
+          {Page && <Page key={current} camera={camera} stream={stream} overlay={overlay}
+            link={id => categories.some(group => group.id === id) && id !== current ? () => open(id) : undefined} />}
+        </DirtyEditors>
+      </QuickControls>
       {overview && <DetailsSection camera={camera} stream={stream} />}
       {/* Keep the siren countdown and pending actions across category changes. */}
       <div className={device ? "contents" : "hidden"}>
