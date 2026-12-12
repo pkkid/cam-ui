@@ -25,6 +25,10 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export type ErrorDetail = {
+  /** A checked switch value, or why no value can be confirmed. Never raw device data. */
+  setting?:
+    | { state: "conflict" | "mismatch"; actual: boolean }
+    | { state: "unverified"; reason: "timeout" | "partial" | "read_failed" };
   /** The brand that answered or needs a session (not_signed_in, brand_error). */
   brand?: BrandId;
   /** The brand's own error code, as text. */

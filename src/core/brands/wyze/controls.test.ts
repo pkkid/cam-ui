@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEVICES, type FakeAccount, type FakeDevice, PLAIN } from "../../../../test/fake-wyze/fixtures";
+import { DEVICES, type FakeAccount, type FakeDevice, PLAIN, TOTP } from "../../../../test/fake-wyze/fixtures";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { Backend, BrandSecrets } from "../../backend";
 import { createEngine } from "../../engine";
@@ -372,5 +372,209 @@ describe("Wyze controls", () => {
     const limited = await b.cameras();
     expect(limited.length).toBe(first.length);
     expect(limited.every((c) => c.settings.motionDetection === null)).toBe(true);
+  });
+});
+
+describe("camera settings through the Wyze client", () => {
+  const mac = "02AA00000003";
+  const camera = idOf(mac);
+  const get = "camera.settings.get";
+  const alerts = { camera, group: "alerts" };
+  const detection = { camera, group: "detection" };
+  const set = "camera.notifications.set";
+  const off = { camera, enabled: false, confirm: true, expected: true };
+  const value = (notifications: boolean) => ({ ok: true, result: { camera, fields: { notifications: { availability: "supported", value: notifications } } } });
+  const infos = () => wyze.requests.filter((r) => r.path === PATHS.deviceInfo).map((r) => r.body.device_mac);
+
+  async function setup(fetchFn: typeof fetch = fetch, limiter = new RateLimiter({ clock })) {
+    const { secrets } = await signedInSecrets();
+    const backend = createWyzeBackend({ secrets, hosts: wyze.hosts, clock, limiter, fetch: fetchFn, retryBackoffMs: [] });
+    return { backend, engine: createEngine({ backends: [backend], clock }) };
+  }
+
+  it("shares cold reads and deliberate refreshes across groups with no unrelated device reads", async () => {
+    const { engine } = await setup();
+    for (const fresh of [false, true]) {
+      const [a, b] = await Promise.all([engine.execute(get, { ...alerts, fresh }), engine.execute(get, { ...detection, fresh })]);
+      expect(a).toMatchObject(value(true));
+      expect(b).toMatchObject({ ok: true, result: { fields: { motionDetection: { value: true } } } });
+      expect(JSON.stringify([a, b])).not.toMatch(/P1047|P1"|enr|wyze:\/\/|fake-at-|02AA00000003/);
+    }
+    expect(infos()).toEqual([mac, mac]);
+    expect(wyze.count(PATHS.objectList)).toBe(2);
+    expect((await engine.execute(get, { camera, group: "image" }))).toMatchObject({ ok: false, error: { code: "not_supported" } });
+    expect(infos()).toHaveLength(2);
+  });
+
+  it("bypasses the warm summary and device caches, preserves readAt and refreshes the summary", async () => {
+    const { engine } = await setup();
+    expect(await engine.execute("camera.get", { camera })).toMatchObject({ result: { settings: { notifications: true } } });
+    const count = infos().length;
+    const first = await engine.execute(get, alerts);
+    const external = (await signedIn()).backend();
+    await external.setProperty?.(camera, "notifications", false);
+    now += 1000;
+    expect(await engine.execute(get, alerts)).toEqual(first);
+    expect(infos()).toHaveLength(count);
+    expect(await engine.execute(get, alerts, { fresh: true })).toMatchObject(value(false));
+    expect(await engine.execute("camera.get", { camera })).toMatchObject({ result: { settings: { notifications: false } } });
+    expect(infos().slice(count)).toEqual([mac]);
+    now += 60_000;
+    expect(await engine.execute(get, alerts)).toMatchObject({ result: { readAt: new Date(now).toISOString() } });
+    expect(infos().slice(count)).toEqual([mac, mac]);
+  });
+
+  function holdFirstInfo() {
+    let release!: () => void;
+    let notify!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const arrived = new Promise<void>((resolve) => { notify = resolve; });
+    let held = false;
+    const intercept: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (!held && String(input).endsWith(PATHS.deviceInfo)) {
+        held = true;
+        notify();
+        await gate;
+      }
+      return res;
+    };
+    return { intercept, arrived, release };
+  }
+
+  it("orders both verification reads without waiting for an earlier response or accepting it later", async () => {
+    const hold = holdFirstInfo();
+    const { engine } = await setup(hold.intercept);
+    const late = engine.execute(get, { ...alerts, fresh: true });
+    await hold.arrived;
+    try {
+      expect(await engine.execute(set, off)).toMatchObject({ ok: true, result: { value: false } });
+      expect(await engine.execute(get, alerts)).toMatchObject(value(false));
+    } finally {
+      hold.release();
+    }
+    expect(await late).toMatchObject({ ok: false });
+    expect(await engine.execute(get, alerts)).toMatchObject(value(false));
+    expect(await engine.execute("camera.get", { camera })).toMatchObject({ result: { settings: { notifications: false } } });
+    expect(infos().filter((id) => id === mac)).toHaveLength(3);
+    expect(writes()).toBe(1);
+  });
+
+  it("rejects an old session's answer and queued edit without signing the next account out", async () => {
+    const hold = holdFirstInfo();
+    const { engine } = await setup(hold.intercept);
+    const events: M.HostEvent[] = [];
+    engine.onEvent((e) => events.push(e));
+    const pending = engine.execute(set, off);
+    await hold.arrived;
+    const second = engine.execute(set, off);
+    const { email, password, keyId, apiKey } = TOTP;
+    try {
+      expect(await engine.execute("auth.logout", { brand: "wyze" })).toMatchObject({ ok: true });
+      expect(await engine.execute("auth.login.start", { brand: "wyze", fields: { email, password, keyId, apiKey } })).toMatchObject({ ok: true });
+      expect(await engine.execute("auth.login.verify", { brand: "wyze", code: TOTP.code })).toMatchObject({ ok: true });
+      const external = (await signedIn()).backend();
+      await external.setProperty?.(camera, "notifications", false);
+      expect(await engine.execute(get, alerts)).toMatchObject(value(false));
+    } finally {
+      hold.release();
+    }
+    for (const answer of await Promise.all([pending, second])) expect(answer).toMatchObject({ ok: false, error: { code: "not_signed_in" } });
+    expect(events).toHaveLength(2);
+    expect(await engine.execute(get, alerts)).toMatchObject(value(false));
+    expect(infos()).toEqual([mac, mac]);
+    expect(writes()).toBe(1); // external only
+  });
+
+  it("drops the cache on removal even when the same camera id returns", async () => {
+    let remove = false;
+    const { engine, backend } = await setup(async (input, init) => {
+      const res = await fetch(input, init);
+      if (!remove || !String(input).endsWith(PATHS.objectList)) return res;
+      const answer = await res.json();
+      answer.data.device_list = [];
+      return Response.json(answer);
+    });
+    expect(await engine.execute(get, alerts)).toMatchObject(value(true));
+    remove = true;
+    await backend.cameras({ connectionsOnly: true });
+    remove = false;
+    await backend.cameras({ connectionsOnly: true });
+    expect(await engine.execute(get, alerts)).toMatchObject(value(true));
+    expect(infos()).toEqual([mac, mac]);
+  });
+
+  it("honours the reset window even on deliberate refresh and save", async () => {
+    const { engine } = await setup();
+    wyze.rateLimit({ kind: "http", resetSec: 30, path: PATHS.deviceInfo });
+    const limited = { ok: false, error: { code: "rate_limited", detail: { retryAfterSec: 30 } } };
+    expect(await engine.execute(get, alerts)).toMatchObject(limited);
+    const before = wyze.requests.length;
+    expect(await engine.execute(get, { ...alerts, fresh: true })).toMatchObject(limited);
+    expect(await engine.execute(set, off)).toMatchObject(limited);
+    expect(wyze.requests).toHaveLength(before);
+    now += 30_000;
+    expect(await engine.execute(get, alerts)).toMatchObject(value(true));
+    expect(writes()).toBe(0);
+  });
+
+  it.each(["missing", "split", "wrong camera"])("does not overwrite a %s motion baseline", async (fault) => {
+    const { engine } = await setup(async (input, init) => {
+      const res = await fetch(input, init);
+      if (!String(input).endsWith(PATHS.deviceInfo)) return res;
+      const answer = await res.json();
+      if (fault === "wrong camera") answer.data.mac = "another";
+      else answer.data.property_list.find((p: { pid: string }) => p.pid === "P1001").value = fault === "split" ? "0" : null;
+      return Response.json(answer);
+    });
+    expect(await engine.execute(get, detection)).toMatchObject({ result: { fields: { motionDetection: { availability: "unavailable" } } } });
+    expect(await engine.execute("camera.motion_detection.set", off)).toMatchObject({ ok: false, error: { code: "brand_error" } });
+    expect(writes()).toBe(0);
+  });
+
+  it.each(["split", "absent"])("never confirms an accepted pair with %s readback", async (fault) => {
+    const { engine } = await setup(async (input, init) => {
+      const res = await fetch(input, init);
+      if (!String(input).endsWith(PATHS.deviceInfo) || !writes()) return res;
+      const answer = await res.json();
+      answer.data.property_list.find((p: { pid: string }) => p.pid === "P1001").value = fault === "split" ? "1" : null;
+      return Response.json(answer);
+    });
+    expect(await engine.execute("camera.motion_detection.set", off)).toMatchObject({
+      ok: false, error: { detail: { setting: { state: "unverified", reason: fault === "split" ? "partial" : "read_failed" } } },
+    });
+    expect(writes()).toBe(2);
+    expect(infos()).toEqual([mac, mac]);
+  });
+
+  it("reports the second field failure without replay, rollback or a false summary", async () => {
+    const { engine } = await setup(async (input, init) => {
+      if (String(input).endsWith(PATHS.setProperty) && String(init?.body).includes("P1001")) {
+        wyze.refuseNext({ path: PATHS.setProperty, code: "1001" });
+      }
+      return fetch(input, init);
+    });
+    expect(await engine.execute("camera.motion_detection.set", off)).toMatchObject({
+      ok: false, error: { detail: { setting: { state: "unverified", reason: "partial" } } },
+    });
+    expect(wyze.propertiesOf(mac)).toMatchObject({ P1047: "0", P1001: "1" });
+    expect(await engine.execute(get, detection)).toMatchObject({ result: { fields: { motionDetection: { availability: "unavailable" } } } });
+    expect(await engine.execute("camera.get", { camera })).toMatchObject({ result: { settings: { motionDetection: null } } });
+    expect(writes()).toBe(2);
+  });
+
+  it.each(["budget", "pause"])("skips the delayed read when the %s prevents optional work", async (why) => {
+    const limiter = new RateLimiter({ clock, perWindow: why === "budget" ? 5 : 30 });
+    const { engine } = await setup(async (input, init) => {
+      const res = await fetch(input, init);
+      if (!String(input).endsWith(PATHS.deviceInfo) || !writes()) return res;
+      const answer = await res.json();
+      answer.data.property_list.find((p: { pid: string }) => p.pid === "P1").value = "1";
+      if (why === "pause") limiter.pause(30_000);
+      return Response.json(answer);
+    }, limiter);
+    expect(await engine.execute(set, off)).toMatchObject({ ok: false, error: { detail: { setting: { state: "mismatch", actual: true } } } });
+    expect(infos()).toEqual([mac, mac]);
+    expect(writes()).toBe(1);
   });
 });

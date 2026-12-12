@@ -13,14 +13,15 @@
 import { BackendError } from "../../errors";
 import type * as M from "../../model";
 import type { WyzeContext } from "./backend";
-import { DEVICE_INFO_PATH, listCameras, storedConnections, type WyzeConnection } from "./cameras";
+import { listCameras, storedConnections, type WyzeConnection } from "./cameras";
 import { brandError, MESSAGES } from "./errors";
-import { type ControlSpec, controlFor, modelControls, propertyMap, readBool } from "./properties";
+import { type ControlSpec, controlFor, modelControls } from "./properties";
+import { createWyzeSettings, SETTINGS_TTL_MS } from "./settings";
+
+export { SETTINGS_TTL_MS };
 
 export const SET_PROPERTY_PATH = "/app/v2/device/set_property";
 export const RUN_ACTION_PATH = "/app/v2/auto/run_action";
-/** How long a camera's `property_list` is trusted before `cameras()` asks again. */
-export const SETTINGS_TTL_MS = 10 * 60 * 1000;
 
 /** The capability behind each property Wyze may take. Others are `not_supported`. */
 const PROPERTY_CAPABILITY: Partial<Record<M.CameraProperty, M.Capability>> = {
@@ -35,6 +36,7 @@ const PROPERTY_CAPABILITY: Partial<Record<M.CameraProperty, M.Capability>> = {
 };
 
 export type WyzeControls = {
+  settings: ReturnType<typeof createWyzeSettings>;
   setProperty(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction(id: M.CameraId, action: M.CameraAction): Promise<void>;
   /** Fills `settings` of the listed cameras from their properties. */
@@ -46,9 +48,7 @@ function notSupported(capability: M.Capability | null): BackendError {
 }
 
 export function createWyzeControls(ctx: WyzeContext): WyzeControls {
-  const cache = new Map<M.CameraId, { at: number; props: Record<string, string> }>();
-  /** Writes per camera so far: a read that started before a write never fills the cache after it. */
-  const written = new Map<M.CameraId, number>();
+  const settings = createWyzeSettings(ctx);
 
   /** The camera's stored connection (MAC and model), reading the list once if it is not stored yet. */
   const target = async (id: M.CameraId): Promise<WyzeConnection> => {
@@ -72,10 +72,20 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
     // Session settings go to streamd (onSession in core/backend.ts), never to the cloud.
     if (s.via === "session") throw notSupported(null);
     const client = await ctx.client();
+    settings.invalidate(id);
     try {
       if (s.via === "property") {
+        let sent = false;
         for (const pid of s.pids) {
-          await client.app({ path: SET_PROPERTY_PATH, effect: "write", body: { device_mac: c.mac, device_model: c.model, pid, pvalue: on ? s.on : s.off } });
+          try {
+            await client.app({ path: SET_PROPERTY_PATH, effect: "write", body: { device_mac: c.mac, device_model: c.model, pid, pvalue: on ? s.on : s.off } });
+            sent = true;
+          } catch (err) {
+            if (!sent || !(err instanceof BackendError)) throw err;
+            throw new BackendError(err.code, "Could not verify the whole change. Refresh camera settings.", {
+              ...err.detail, setting: { state: "unverified", reason: "partial" },
+            });
+          }
         }
       } else {
         const key = on ? s.on : s.off;
@@ -87,8 +97,7 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
         });
       }
     } finally {
-      written.set(id, (written.get(id) ?? 0) + 1);
-      cache.delete(id);
+      settings.invalidate(id);
     }
   };
 
@@ -110,46 +119,6 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
     throw notSupported(null);
   };
 
-  /** Reads in flight per camera, with the write count they started at. */
-  const asking = new Map<M.CameraId, { generation: number; read: Promise<Record<string, string> | null> }>();
-
-  /**
-   * One camera's properties: cached, or asked. Null when Wyze refused this camera.
-   * Lists that run together (sign-in starts several) share one read per camera, so
-   * they spend the request budget once.
-   */
-  const propsOf = (camera: M.Camera, c: WyzeConnection): Promise<Record<string, string> | null> => {
-    const cached = cache.get(camera.id);
-    if (cached && ctx.clock() - cached.at < SETTINGS_TTL_MS) return Promise.resolve(cached.props);
-    const generation = written.get(camera.id) ?? 0;
-    const inFlight = asking.get(camera.id);
-    // A read that started before a write is not shared after it.
-    if (inFlight && inFlight.generation === generation) return inFlight.read;
-    const read = askProps(camera, c, generation).finally(() => {
-      if (asking.get(camera.id)?.read === read) asking.delete(camera.id);
-    });
-    asking.set(camera.id, { generation, read });
-    return read;
-  };
-
-  const askProps = async (camera: M.Camera, c: WyzeConnection, generation: number): Promise<Record<string, string> | null> => {
-    const now = ctx.clock();
-    const client = await ctx.client();
-    try {
-      const data = await client.app<{ property_list?: unknown } | null>({
-        path: DEVICE_INFO_PATH,
-        effect: "query",
-        body: { device_mac: c.mac, device_model: c.model },
-      });
-      const props = propertyMap(data?.property_list);
-      if ((written.get(camera.id) ?? 0) === generation) cache.set(camera.id, { at: now, props });
-      return props;
-    } catch (err) {
-      if (err instanceof BackendError && err.code === "brand_error") return null;
-      throw err;
-    }
-  };
-
   const withSettings = async (cameras: M.Camera[]): Promise<M.Camera[]> => {
     const connections = await storedConnections(ctx);
     const out: M.Camera[] = [];
@@ -161,31 +130,27 @@ export function createWyzeControls(ctx: WyzeContext): WyzeControls {
         out.push(camera);
         continue;
       }
-      let props: Record<string, string> | null;
       try {
-        props = await propsOf(camera, c);
-      } catch {
-        // A rate limit or network failure: the list still answers, settings stay unknown.
-        stopped = true;
-        props = null;
-      }
-      if (!props) {
+        const props = await settings.read(camera.id, c, SETTINGS_TTL_MS);
+        out.push({
+          ...camera,
+          settings: {
+            ...camera.settings,
+            motionDetection: props.motionDetection,
+            notifications: props.notifications,
+            ...(controls.floodlight ? { floodlight: props.floodlight } : {}),
+            ...(controls.spotlight ? { spotlight: props.spotlight } : {}),
+          },
+        });
+      } catch (err) {
+        if (err instanceof BackendError && err.code === "not_signed_in") throw err;
+        // A refusal affects one camera. Stop on a network failure or pause.
+        stopped = !(err instanceof BackendError && err.code === "brand_error");
         out.push(camera);
-        continue;
       }
-      out.push({
-        ...camera,
-        settings: {
-          ...camera.settings,
-          motionDetection: readBool(props, controls.motion_detection?.read),
-          notifications: readBool(props, controls.notifications?.read),
-          ...(controls.floodlight ? { floodlight: readBool(props, controls.floodlight.read) } : {}),
-          ...(controls.spotlight ? { spotlight: readBool(props, controls.spotlight.read) } : {}),
-        },
-      });
     }
     return out;
   };
 
-  return { setProperty, runAction, withSettings };
+  return { settings, setProperty, runAction, withSettings };
 }
