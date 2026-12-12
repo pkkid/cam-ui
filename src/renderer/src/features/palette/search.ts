@@ -571,7 +571,8 @@ export type RunRequest = {
   id: string;
   effect: Effect;
   params: Record<string, unknown>;
-  success: string;
+  /** Omit for one-shot actions to show the engine's request acknowledgement. */
+  success?: string;
   /** Shown while a disruptive command runs. */
   progress?: string;
   failure: string;
@@ -590,6 +591,12 @@ function targetName(fields: ReadonlyArray<ParamField>, params: Record<string, un
 /** The label without a trailing ellipsis or the camera it was offered on. */
 const bare = (label: string) => label.replace(/…$|\.\.\.$/, "");
 
+// These commands acknowledge dispatch. Settings with verified readback keep their normal toast.
+const requestOnly = new Set([
+  "camera.on", "camera.off", "camera.restart", "camera.siren.start", "camera.siren.stop",
+  "camera.ptz.move", "camera.ptz.goto", "camera.ptz.home", "camera.ptz.reset",
+]);
+
 /**
  * How the palette runs any command, from the registry entry alone: success
  * toast, progress toast for disruptive ones, and a confirm titled with the
@@ -599,12 +606,14 @@ const bare = (label: string) => label.replace(/…$|\.\.\.$/, "");
 export function runRequest(info: CommandInfo, params: Record<string, unknown>, fields: ReadonlyArray<ParamField> = paramFields(info.params)): RunRequest {
   const target = targetName(fields, params);
   const label = bare(info.label);
+  const action = requestOnly.has(info.id);
+  const progress = action ? (target ? `Sending request for ${target}` : "Sending request") : (target ? `${label}: ${target}` : label);
   return {
     id: info.id,
     effect: info.effect,
     params,
-    success: target ? `Done: ${label}, ${target}` : `Done: ${label}`,
-    progress: info.effect === "disruptive" ? (target ? `${label}: ${target}` : label) : undefined,
+    success: action ? undefined : target ? `Done: ${label}, ${target}` : `Done: ${label}`,
+    progress: info.effect === "disruptive" ? progress : undefined,
     failure: `Couldn't run ${label}`,
     confirm: {
       title: target ? `${label}: ${target}?` : `${label}?`,
@@ -612,6 +621,14 @@ export function runRequest(info: CommandInfo, params: Record<string, unknown>, f
       typeToConfirm: info.effect === "destructive" && target ? target : undefined,
     },
   };
+}
+
+function successTitle(req: RunRequest, result: unknown): string {
+  if (req.success) return req.success;
+  if (result && typeof result === "object" && "message" in result && typeof result.message === "string") {
+    return result.message.replace(/\.$/, "");
+  }
+  return "Request sent";
 }
 
 export type Notify = {
@@ -645,13 +662,13 @@ export async function performRun(req: RunRequest, deps: RunDeps): Promise<Execut
     if (!ok) return null;
     const progress = req.progress ? deps.notify.progress(req.progress) : null;
     res = await deps.execute(req.id, { ...req.params, confirm: true });
-    const input = res.ok ? { title: req.success } : { title: req.failure, detail: res.error.message };
+    const input = res.ok ? { title: successTitle(req, res.result) } : { title: req.failure, detail: res.error.message };
     if (progress !== null) deps.notify.update(progress, res.ok ? "success" : "error", input);
     else if (res.ok) deps.notify.success(input.title);
     else deps.notify.error(input.title, { detail: input.detail });
     return res;
   }
-  if (res.ok) deps.notify.success(req.success);
+  if (res.ok) deps.notify.success(successTitle(req, res.result));
   else deps.notify.error(req.failure, { detail: res.error.message });
   return res;
 }

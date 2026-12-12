@@ -351,7 +351,7 @@ describe("running from the palette", () => {
     const t = await setup([true]);
     const restart = info(t.commands, "camera.restart");
     const req = runRequest(restart, { camera: "Driveway" });
-    expect(req.progress).toBe("Restart camera: Driveway");
+    expect(req.progress).toBe("Sending request for Driveway");
     const res = await performRun(req, t.deps);
     expect(res).toMatchObject({ ok: true, result: { name: "Driveway", setting: "restart" } });
     expect(t.asks).toEqual([
@@ -365,7 +365,22 @@ describe("running from the palette", () => {
       },
     ]);
     expect(t.executed.map((e) => e.params)).toEqual([{ camera: "Driveway" }, { camera: "Driveway", confirm: true }]);
-    expect(toast.list()).toMatchObject([{ kind: "success", title: "Done: Restart camera, Driveway" }]);
+    expect(toast.list()).toMatchObject([{ kind: "success", title: "Requested restart of Driveway" }]);
+  });
+
+  it.each([
+    ["camera.on", { camera: "Living room" }],
+    ["camera.off", { camera: "Driveway" }],
+    ["camera.siren.start", { camera: "Driveway" }],
+    ["camera.siren.stop", { camera: "Driveway" }],
+    ["camera.ptz.move", { camera: "Nursery", direction: "up" }],
+    ["camera.ptz.goto", { camera: "Nursery", pan: 30, tilt: 5 }],
+    ["camera.ptz.home", { camera: "Nursery" }],
+  ] as const)("uses the engine acknowledgement for %s", async (id, params) => {
+    const t = await setup([true]);
+    const res = await performRun(runRequest(info(t.commands, id), params), t.deps);
+    expect(toast.list()).toMatchObject([{ kind: "success", title: expect.stringMatching(/^Requested /) }]);
+    expect(res).toMatchObject({ ok: true, result: { message: `${toast.list()[0]?.title}.` } });
   });
 
   it("runs nothing when the confirm is cancelled", async () => {

@@ -18,7 +18,7 @@ describe("camera.ptz.move", () => {
   it("moves a Pan camera one step, or several", async () => {
     const w = world();
     const res = await runOk<PtzResult>("camera.ptz.move", { camera: "Nursery", direction: "right" }, w.engine);
-    expect(res).toEqual({ camera: DEMO_IDS.nursery, message: "Moved Nursery right." });
+    expect(res).toEqual({ camera: DEMO_IDS.nursery, message: "Requested that Nursery move right." });
     expect(w.ptz()).toEqual({ pan: 10, tilt: 0 });
     await runOk("camera.ptz.move", { camera: DEMO_IDS.nursery, direction: "down", steps: 3 }, w.engine);
     expect(w.ptz()).toEqual({ pan: 10, tilt: -15 });
@@ -51,7 +51,7 @@ describe("camera.ptz.goto", () => {
   it("points a Pan camera at a position", async () => {
     const w = world();
     const res = await runOk<PtzResult>("camera.ptz.goto", { camera: "Nursery", pan: -90, tilt: 20 }, w.engine);
-    expect(res.message).toBe("Pointed Nursery at pan -90°, tilt 20°.");
+    expect(res.message).toBe("Requested pan -90°, tilt 20° for Nursery.");
     expect(w.ptz()).toEqual({ pan: -90, tilt: 20 });
   });
 
@@ -74,7 +74,7 @@ describe("camera.ptz.home", () => {
     const w = world();
     await runOk("camera.ptz.goto", { camera: "Nursery", pan: 45, tilt: 10 }, w.engine);
     const res = await runOk<PtzResult>("camera.ptz.home", { camera: "Nursery" }, w.engine);
-    expect(res.message).toBe("Turned Nursery home.");
+    expect(res.message).toBe("Requested that Nursery return to Home.");
     expect(w.ptz()).toEqual({ pan: 0, tilt: 0 });
   });
 

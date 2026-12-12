@@ -154,7 +154,7 @@ describe("the tile's commands on demo", () => {
       notify: n,
     });
     expect(res?.ok).toBe(true);
-    expect(n.log).toEqual(["progress: Restarting Driveway", "success: Restarting Driveway"]);
+    expect(n.log).toEqual(["progress: Sending restart request for Driveway", "success: Requested restart of Driveway"]);
     const { by: after } = await cameras(engine);
     expect(after(DEMO_IDS.driveway).state).toBe("connecting");
   });
