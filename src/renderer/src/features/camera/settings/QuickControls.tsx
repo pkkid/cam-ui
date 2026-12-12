@@ -7,17 +7,28 @@ import { FieldRow, SettingRow, UnavailableRow } from "./Rows";
 import { useCameraWrite, type CameraSwitch, type Edit, type WriteDeps, type WriteRequest } from "./useCameraWrite";
 
 type Name = "motionDetection" | "notifications";
-export const QuickControls = createContext<Record<Name, CameraSwitch> | null>(null);
+type Alarm = "smokeAlarm" | "coAlarm";
+type Controls = Record<Name, CameraSwitch> & Partial<Record<Alarm, CameraSwitch>>;
+export const QuickControls = createContext<Controls | null>(null);
 
 export function useQuickControls(camera: CameraView, confirm: WriteDeps["confirm"]) {
   const motion = camera.capabilities.includes("motion_detection");
   const alerts = camera.capabilities.includes("notifications");
   const motionDetection = useCameraWrite(camera.id, "detection", motion || camera.settings.motionDetection !== null, confirm);
-  const notifications = useCameraWrite(camera.id, "alerts", alerts || camera.settings.notifications !== null, confirm);
+  const smoke = camera.capabilities.includes("smoke_alarm");
+  const co = camera.capabilities.includes("co_alarm");
+  const readSmoke = smoke || camera.settings.smokeAlarm != null;
+  const readCo = co || camera.settings.coAlarm != null;
+  const notifications = useCameraWrite(camera.id, "alerts", alerts || camera.settings.notifications !== null || readSmoke || readCo, confirm);
+  const smokeAlarm = useCameraWrite(camera.id, "alerts", readSmoke, confirm, "smokeAlarm");
+  const coAlarm = useCameraWrite(camera.id, "alerts", readCo, confirm, "coAlarm");
   // A reported value alone never grants control of a shared camera.
   const visible = (state: CameraSwitch, writable: boolean) =>
     writable || state.field?.availability === "read_only" ? state : { ...state, hidden: true };
-  return { motionDetection: visible(motionDetection, motion), notifications: visible(notifications, alerts) };
+  return {
+    motionDetection: visible(motionDetection, motion), notifications: visible(notifications, alerts),
+    smokeAlarm: visible(smokeAlarm, smoke), coAlarm: visible(coAlarm, co),
+  };
 }
 
 const value = (on: boolean) => on ? "On" : "Off";
@@ -35,8 +46,8 @@ export function outcome(edit: Edit) {
 
 /** The overview and detail page render the same confirmed switch. */
 export function QuickSwitch({ name, row, request, reason }: {
-  name: Name;
-  row: SwitchRow;
+  name: Name | Alarm;
+  row: Pick<SwitchRow, "title" | "description">;
   request: (next: boolean) => WriteRequest;
   reason: string | null;
 }) {
@@ -70,7 +81,8 @@ export function QuickSwitch({ name, row, request, reason }: {
   }
   return (
     <SettingRow title={title} labelId={labelId} description={saving && edit
-      ? <span role="status">Saving… Requested {value(edit.draft)}.</span> : row.description}>
+      ? <span role="status">Saving… Requested {value(edit.draft)}.</span> : name === "notifications" && !(edit?.confirmed ?? field.value)
+        ? "Push alerts are off. Recording settings are unchanged." : row.description}>
       <Switch aria-labelledby={labelId} checked={edit?.confirmed ?? field.value}
         disabled={loading || saving}
         onCheckedChange={next => state.change(request(next), next)} />

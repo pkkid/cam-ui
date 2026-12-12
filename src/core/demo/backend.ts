@@ -23,6 +23,7 @@ import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
 import { detectionWriter } from "./camera-detection";
 import { createDemoImage } from "./camera-image";
 import { demoSettings } from "./settings";
+import { registerAlarms } from "./camera-alerts";
 import { demoZones, registerZones } from "./camera-zone";
 import { demoStorage } from "./camera-storage";
 import { addDemoLights, setDemoLights } from "./camera-lights";
@@ -131,6 +132,8 @@ export const PROPERTY_CAPABILITY: Record<M.CameraProperty, M.Capability> = {
   power: "power",
   motion_detection: "motion_detection",
   notifications: "notifications",
+  smoke_alarm: "smoke_alarm",
+  co_alarm: "co_alarm",
   night_vision: "night_vision",
   status_light: "status_light",
   flip: "flip",
@@ -181,6 +184,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
   const reset = (name: ScenarioName) => {
     scenario = name;
     fx = createFixtures(now(), seed);
+    registerAlarms(fx.cameras);
     registerZones(fx.cameras);
     const effect = applyScenario(fx, name, now());
     addDemoRules(fx);
@@ -289,6 +293,12 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       }
       case "motion_detection":
         c.settings.motionDetection = bool(value, "Motion detection");
+        return;
+      case "smoke_alarm":
+        c.settings.smokeAlarm = bool(value, "Smoke alarm sound");
+        return;
+      case "co_alarm":
+        c.settings.coAlarm = bool(value, "CO alarm sound");
         return;
       case "notifications":
         c.settings.notifications = bool(value, "Notifications");

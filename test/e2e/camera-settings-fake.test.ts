@@ -125,6 +125,39 @@ describe.skipIf(!enabled || process.platform !== "linux")("verified Camera contr
     });
   }, 60_000);
 
+  it("cancels and verifies alarm recognition separately from push, without replacing the player", async () => {
+    await openApp(null, async evaluate => {
+      const { open, click, read, until, confirm } = panel(evaluate);
+      await open("Driveway");
+      await read(true);
+      const video = 'document.querySelector("[data-camera-video]")';
+      await evaluate(`window.originalStream = ${video}.srcObject`);
+      await click('[data-category="alerts"]');
+      const smoke = '[aria-labelledby="control-smokeAlarm"]';
+      const co = '[aria-labelledby="control-coAlarm"]';
+      const on = (selector: string, enabled: boolean) =>
+        until(`!!document.querySelector('${selector}[aria-checked="${enabled}"]:not([data-disabled])')`);
+      await on(smoke, true);
+      await click(smoke);
+      await confirm("Cancel");
+      await until(`document.activeElement.matches('${smoke}')`);
+      await on(smoke, true);
+      await click(smoke);
+      await confirm("Stop listening");
+      await on(smoke, false);
+      await on(co, true);
+      await read(true);
+      await click(co);
+      await confirm("Stop listening");
+      await on(co, false);
+      await click(smoke);
+      await on(smoke, true);
+      await on(co, false);
+      await read(true);
+      expect(await evaluate(`!!window.originalStream && window.originalStream === ${video}.srcObject`)).toBe(true);
+    });
+  }, 60_000);
+
   it("rejects a stale false baseline and retains a split motion draft across an unsuccessful refresh", async () => {
     const fake = await startFakeWyze(settingsFixtures());
     const { v4 } = SETTINGS_MAC;

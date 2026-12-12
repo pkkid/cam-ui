@@ -37,9 +37,8 @@ export function SettingsShell({ camera, stream, overlay, pan, failed, loading, r
   const [editors] = useState(() => new Set<symbol>());
   const { confirm, dialog } = useConfirm();
   const switches = useQuickControls(camera, confirm);
-  const categories = cameraCategories(camera, !!pan).filter(group => {
+  const categories = cameraCategories(camera, !!pan, switches).filter(group => {
     if (group.Page) return true;
-    if (group.id === "alerts") return !switches.notifications.hidden;
     if (group.id === "detection") return !switches.motionDetection.hidden;
     return true;
   });

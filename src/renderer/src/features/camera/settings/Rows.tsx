@@ -37,7 +37,7 @@ export function UnavailableRow({ title, retry, loading, reason = "Unavailable" }
 }
 
 type FieldsOf<S extends SettingsSnapshot> = S extends SettingsSnapshot ? S["fields"][keyof S["fields"]] : never;
-type Field = FieldsOf<SettingsSnapshot>;
+type Field = NonNullable<FieldsOf<SettingsSnapshot>>;
 const readOnly = {
   device: "This camera only reports this setting.",
   permission: "Your account can only view this setting.",

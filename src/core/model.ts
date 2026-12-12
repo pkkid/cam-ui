@@ -45,6 +45,8 @@ export const CAPABILITIES = [
   "motion_detection",
   "detection_zone",
   "notifications",
+  "smoke_alarm",
+  "co_alarm",
   "night_vision",
   "night_switch",
   "infrared",
@@ -127,6 +129,8 @@ export type Camera = {
   settings: {
     motionDetection: boolean | null;
     notifications: boolean | null;
+    smokeAlarm?: boolean | null;
+    coAlarm?: boolean | null;
     nightVision: NightVision | null;
     statusLight: boolean | null;
     flipped: boolean | null;
@@ -274,6 +278,8 @@ export type CameraProperty =
   | "power"
   | "motion_detection"
   | "notifications"
+  | "smoke_alarm"
+  | "co_alarm"
   | "night_vision"
   | "status_light"
   | "flip"

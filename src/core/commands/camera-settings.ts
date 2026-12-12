@@ -43,7 +43,7 @@ export const commands = [
   }),
 ];
 
-type Switch = "notifications" | "motion_detection";
+type Switch = "notifications" | "motion_detection" | "smoke_alarm" | "co_alarm";
 
 function unverified(err: unknown): never {
   if (err instanceof BackendError && err.code === "not_signed_in") throw err;
@@ -60,13 +60,16 @@ export async function saveSwitch(ctx: CommandContext, camera: Camera, prop: Swit
   ctx.assertCurrent();
   if (!backend.setProperty) throw new CommandError("not_supported", "This camera cannot change that setting.");
   if (!camera.online || !camera.on) throw new CommandError("camera_offline", "This camera is offline or off.");
-  const group = prop === "notifications" ? "alerts" : "detection";
+  const group = prop === "motion_detection" ? "detection" : "alerts";
   const read = async () => {
     ctx.assertCurrent();
     const snapshot = await readGroup(backend, camera.id, group, { fresh: true, verify: true });
     ctx.assertCurrent();
     if (snapshot.stale) throw new CommandError("brand_error", "Settings are out of date. Refresh and try again.");
-    if (snapshot.group === "alerts") return snapshot.fields.notifications;
+    if (snapshot.group === "alerts") {
+      const key = prop === "smoke_alarm" ? "smokeAlarm" : prop === "co_alarm" ? "coAlarm" : "notifications";
+      return snapshot.fields[key] ?? { availability: "unsupported" } as const;
+    }
     if (snapshot.group === "detection") return snapshot.fields.motionDetection;
     throw new CommandError("brand_error", "Could not read the setting.");
   };
