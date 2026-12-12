@@ -12,6 +12,8 @@
  */
 
 import type { Camera, CameraEvent, CameraId, EventType, Iso, Quality, StreamErrorCode, StreamPath, StreamRoute } from "../model";
+import type { DetectionFields } from "../settings-groups/camera-detection";
+import { addDetection } from "./camera-detection";
 import type { SceneId } from "./scenes";
 
 const MIN = 60_000;
@@ -63,6 +65,7 @@ export type DemoExtras = {
 
 export type DemoCamera = {
   camera: Camera;
+  detection?: DetectionFields;
   scene: SceneId;
   stream: DemoStream;
   extras: DemoExtras;
@@ -312,6 +315,7 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
     },
   ];
 
+  cameras.forEach(addDetection);
   const events = createEvents(cameras, now, seed);
   for (const dc of cameras) {
     const latest = events.find((e) => e.camera === dc.camera.id);

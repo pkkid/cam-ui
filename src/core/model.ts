@@ -37,6 +37,11 @@ export const CAPABILITIES = [
   "power",
   "restart",
   "firmware",
+  "motion_sensitivity",
+  "sound_sensitivity",
+  "motion_tagging",
+  "motion_warning",
+  "warning_sound",
   "motion_detection",
   "detection_zone",
   "notifications",
@@ -362,7 +367,7 @@ export type CameraChange = {
   /** The `Camera.settings` field, or `name`, `on`, `restart` or `siren`. */
   setting: string;
   /** The value set; null for an action without one (restart). */
-  value: string | boolean | null;
+  value: string | number | boolean | null;
   message: string;
 };
 

@@ -105,7 +105,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/zone/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-zone.ts`, `test/fake-wyze/zone.ts`, matching tests and domain docs.
   - **Acceptance** Derive grid size, orientation and bit order from the device contract. Round-trip asymmetric masks, including rotation, letterboxing and non-16×9 grids. Arrow keys and Space edit without PTZ or Talk. Disable editing without usable video. Reject empty active masks. Cancel and failed saves preserve confirmed state.
 
-- [ ] **M8.10 Detection controls** ([#192](https://github.com/pkkid/cam-ui/issues/192))
+- [x] **M8.10 Detection controls** ([#192](https://github.com/pkkid/cam-ui/issues/192)) ✅ ([#218](https://github.com/pkkid/cam-ui/pull/218))
   - **After** M8.2, M8.3, M8.7
   - **Scope** Motion and sound sensitivity, tagging, motion warning and warning sound.
   - **Files** `src/renderer/src/features/camera/settings/detection/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-detection.ts`, `test/fake-wyze/detection.ts`, matching tests and domain docs.

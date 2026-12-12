@@ -20,6 +20,7 @@ import { CAPABILITIES } from "../model";
 import { addDemoRules, demoRuleWriter } from "./camera-rules";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
+import { detectionWriter } from "./camera-detection";
 import { createDemoImage } from "./camera-image";
 import { demoSettings } from "./settings";
 import { demoZones, registerZones } from "./camera-zone";
@@ -477,6 +478,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       setDemoLights(dc.camera, policy, expected);
     },
     setProperty,
+    setDetection: detectionWriter(world, requireSignedIn),
     runAction,
 
     events: async (query) => {

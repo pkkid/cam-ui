@@ -7,6 +7,7 @@ import { controlRows, type ControlRow } from "../ControlsSection";
 import { imageCategory } from "./image/ImagePage";
 import { detailRows } from "../DetailsSection";
 import { Advanced } from "./Advanced";
+import { detectionCategory } from "./detection";
 import { Device, guidanceRows } from "./Device";
 import { Lighting } from "./lights/Lighting";
 import { playbackOptions } from "./Playback";
@@ -46,7 +47,8 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
     const description = id === "alerts" ? "Push alerts on your phone" : controls.map(row => row.title).join(", ");
     categories.push({ id, title, icon, description, keywords, controls });
   }
-  add("detection", "Detection", ScanLine, ["motionDetection"], "events");
+  const detection = detectionCategory(camera, rows, ScanLine);
+  if (detection) categories.push(detection);
   if (camera.capabilities.includes("detection_zone")) categories.push({
     id: "zone", title: "Detection zone", icon: Grid3X3, Page: ZonePage,
     description: "Choose where motion is detected", keywords: "area grid squares mask",
