@@ -52,6 +52,7 @@ export const CAPABILITIES = [
   "ptz_tracking",
   "sd_card",
   "events",
+  "event_rules",
   "event_clips",
   "event_delete",
 ] as const;
@@ -108,6 +109,8 @@ export type Camera = {
   signalDbm: number | null;
   capabilities: Capability[];
   guidance?: { app: "Wyze app"; topics: CameraGuidance[] };
+  /** Eligible event rule categories for search, without any selections. */
+  ruleTypes?: SettingEventType[];
   settings: {
     motionDetection: boolean | null;
     notifications: boolean | null;

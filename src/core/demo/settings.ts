@@ -3,6 +3,7 @@ import { BackendError } from "../errors";
 import type { CameraId, Capability, SettingsSnapshot } from "../model";
 import { settingsSnapshot } from "../settings-groups";
 import { isVisible } from "../settings-groups/field";
+import { demoRules } from "./camera-rules";
 import type { DemoWorld } from "./backend";
 
 /** No second settings store. Read the same camera that demo writes and stream controls update. */
@@ -28,6 +29,10 @@ export function demoSettings(world: DemoWorld, requireSignedIn: () => void, read
   };
 
   return {
+    rules: async (id) => {
+      const { snapshot } = await read(id);
+      return snapshot("rules", demoRules(world.camera(id).camera, id === readOnly));
+    },
     alerts: async (id) => {
       const { settings, field, snapshot } = await read(id);
       return snapshot("alerts", { notifications: field("notifications", settings.notifications) });

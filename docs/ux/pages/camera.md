@@ -131,6 +131,28 @@ stacked 24px apart in the usual section cards.
 
 The hero rule does not apply here: the video is the header.
 
+### Event recording
+
+In demo, search for Event recording or an available event type. Motion
+recording depends on Motion detection. The Sound switch and the Sound
+cell in Record edit the same trigger. All events records every motion
+type and keeps the Smart selections for later. Schedule points to
+Automations in the Wyze app.
+
+Record and Notify are independent. Turning off Notifications pauses all
+alerts and keeps the Notify selections. With Motion detection off, only
+sound alerts can remain active. Open Notifications or Detection to
+change those masters. Saving rules never changes either one.
+
+Save asks before reducing recording or alerts. Cancel restores the
+camera values. A failed save keeps the draft. Retry reads the camera
+without resending the edit. If another editor changed the settings,
+compare the reported values and cancel the draft before editing again.
+
+On real Wyze cameras, use the existing coupled Motion detection control.
+Independent recording, timing and category writes remain
+[unverified](../../wyze-api/settings-cloud.md#record-and-notify).
+
 ## States
 
 When the camera is off, the video box shows the Camera off watermark with a

@@ -194,6 +194,7 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
 | `camera.detection_zone.set` | write, `confirmWhen` coverage shrinks | `camera`, `enabled`, `mask`, `expected` | `detection_zone` | Returns the verified zone snapshot. Demo only | M8 |
 | `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
+| `camera.rules.set` | write, `confirmWhen` on reductions | `camera`, `expected`, `value` | `event_rules` | Save an event recording and alert draft. Returns the verified rules snapshot. Demo only | M8 |
 | `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
 | `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
 | `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | Routed as night vision | v1 |
@@ -281,6 +282,25 @@ any coverage needs approval even if the count stays the same. Changes
 access is required on CLI and MCP. A changed view or baseline blocks the
 write. On conflict, mismatch or failed verification read again before
 editing. Never automatically replay a save.
+
+### Event rules
+
+Read `camera.settings.get` with `group: "rules"`. For each field, copy
+its `value` into `expected` and put the desired values in a separate
+`value` object. Both contain the same five keys.
+
+- `motion` and `sound` are recording booleans. Sound also drives the Sound
+  row in the Record column.
+- `mode` is `all` or `smart`. The `record` array holds the saved Smart
+  motion types, even in All events mode.
+- `notify` holds the alert types, including sound when selected. Each
+  array contains unique entries from that field's `choices` only.
+
+Use the snapshot's camera id. Turning off a trigger, switching from All
+to Smart or removing any selection asks for confirmation. Neither master
+switch is part of this edit. A stale baseline blocks the save. On partial
+readback the error describes the observed fields. Refresh with a fresh
+query before editing again. See [Event recording](../ux/pages/camera.md#event-recording).
 
 ### ptz (`commands/ptz.ts`, needs `ptz` unless noted)
 

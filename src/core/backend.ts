@@ -8,6 +8,7 @@
  * Hotspot owned by M1.1: later stories add only small additive edits.
  */
 
+import type { RuleValues } from "./settings-groups/camera-rules";
 import type * as M from "./model";
 
 export { BackendError } from "./errors";
@@ -140,6 +141,7 @@ export interface Backend {
   /** Skip the optional delayed settings read when the shared request budget is tight. */
   canRecheckSettings?(): Promise<boolean>;
   setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
+  setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
@@ -169,7 +171,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetectionZone" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetectionZone" | "setRules" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -203,6 +205,7 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   ptz_tracking: "setProperty",
   sd_card: "runAction",
   events: "events",
+  event_rules: "setRules",
   event_clips: "eventMedia",
   event_delete: "deleteEvents",
 };

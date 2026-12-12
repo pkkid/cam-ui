@@ -156,7 +156,11 @@ export function renderTable(result: unknown, style: Style, now: number): string 
           }), style, now);
         }
         return keyValues(Object.entries(metadata), style, now) + Object.entries(fields)
-          .map(([key, field]) => `\n${bold(header(key), style)}\n${keyValues(Object.entries(field), style, now)}`).join("");
+          .map(([key, field]) => {
+            const rows = Object.entries(field).map(([name, value]): [string, unknown] =>
+              [name, metadata.group === "rules" && Array.isArray(value) ? value.join(", ") || "none" : value]);
+            return `\n${bold(header(key), style)}\n${keyValues(rows, style, now)}`;
+          }).join("");
       }
     }
     const entries = Object.entries(result as Record<string, unknown>);
