@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEVICES, type FakeAccount, type FakeDevice, PLAIN, TOTP } from "../../../../test/fake-wyze/fixtures";
+import { echoOnly, lamps } from "../../../../test/fake-wyze/lights";
 import { type FakeWyze, PATHS, startFakeWyze } from "../../../../test/fake-wyze/server";
 import type { Backend, BrandSecrets } from "../../backend";
 import { createEngine } from "../../engine";
@@ -221,15 +222,19 @@ describe("Wyze controls", () => {
     }
   });
 
-  it("does not send a v4 spotlight write even when the cloud reports P1063", async () => {
-    const { backend } = await signedIn();
-    const b = backend();
-    const engine = createEngine({ backends: [{ ...b, status: async () => ({ ...(await b.status()), signedIn: true }) }], clock });
-    const camera = idOf("02AA00000003");
-    expect(wyze.propertiesOf("02AA00000003").P1063).toBe("2");
-    for (const on of [true, false]) {
-      const r = await engine.execute("camera.spotlight.set", { camera, on });
-      expect(r.ok ? null : r.error.code).toBe("not_supported");
+  it.each(lamps)("withholds $kind even when the property echoes both states", async (lamp) => {
+    const { backend } = await signedIn(PLAIN, 200);
+    const camera = idOf(lamp.mac);
+    for (const on of [false, true]) {
+      expect(echoOnly(wyze, lamp, on)).toEqual({ acknowledged: true, echo: on ? lamp.on : lamp.off, illuminated: false });
+      const b = backend();
+      const cam = (await b.cameras()).find(c => c.id === camera)!;
+      expect(cam.capabilities).not.toContain(lamp.kind);
+      expect(cam.settings[lamp.kind]).toBeUndefined();
+      expect(b.capabilities).not.toContain(lamp.kind);
+      await expect(b.setProperty!(camera, lamp.kind, on)).rejects.toMatchObject({ code: "not_supported" });
+      const engine = createEngine({ backends: [{ ...b, status: async () => ({ ...(await b.status()), signedIn: true }) }], clock });
+      expect(await engine.execute(`camera.${lamp.kind}.set`, { camera, on })).toMatchObject({ ok: false, error: { code: "not_supported" } });
     }
     expect(writes()).toBe(0);
   });

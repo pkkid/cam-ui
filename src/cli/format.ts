@@ -158,7 +158,7 @@ export function renderTable(result: unknown, style: Style, now: number): string 
         return keyValues(Object.entries(metadata), style, now) + Object.entries(fields)
           .map(([key, field]) => {
             const rows = Object.entries(field).map(([name, value]): [string, unknown] =>
-              [name, metadata.group === "rules" && Array.isArray(value) ? value.join(", ") || "none" : value]);
+              [name, (metadata.group === "rules" || metadata.group === "lights") && Array.isArray(value) ? value.join(", ") || "none" : value]);
             return `\n${bold(header(key), style)}\n${keyValues(rows, style, now)}`;
           }).join("");
       }

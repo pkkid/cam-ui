@@ -24,6 +24,7 @@ import { createDemoImage } from "./camera-image";
 import { demoSettings } from "./settings";
 import { demoZones, registerZones } from "./camera-zone";
 import { demoStorage } from "./camera-storage";
+import { addDemoLights, setDemoLights } from "./camera-lights";
 import { DEMO_CLIPS } from "./streams";
 import { demoThumbnail } from "./thumbnail";
 
@@ -184,6 +185,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     addDemoRules(fx);
     for (const { camera } of fx.cameras) if (camera.capabilities.includes("sd_card")) camera.capabilities.push("sd_recording");
     image.reset(fx);
+    addDemoLights(fx);
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     signedIn = effect.signedIn;
@@ -463,6 +465,16 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       await gate();
       requireSignedIn();
       image.write(world, backend, id, update);
+    },
+    setLightPolicy: async (id, policy, expected, assertCurrent) => {
+      const dc = cam(id);
+      await gate();
+      requireSignedIn();
+      assertCurrent();
+      if (cam(id) !== dc) throw new BackendError("bad_params", "The camera changed.");
+      requireCapability(dc, "light_policy");
+      requireReachable(dc);
+      setDemoLights(dc.camera, policy, expected);
     },
     setProperty,
     runAction,

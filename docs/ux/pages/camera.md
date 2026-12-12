@@ -68,7 +68,15 @@ so the player and Today retain their space even in short windows.
   confirmation flow.
 - Current categories include Detection, Notifications, Lighting, Pan &
   tilt, Image & audio, Advanced and Device & access. Each appears only with content.
-  Lighting offers Spotlight or Floodlight.
+- **Lighting** keeps the immediate Spotlight or Floodlight switch apart
+  from the settings draft. Saving Low or High brightness, Auto or Manual
+  mode, a trigger or ambient light leaves that switch alone. Auto offers
+  All motion and, when available, Smart events and Custom. Select at least
+  one custom event. Ambient light keeps a dim light on after dark where
+  offered. Reducing automatic coverage asks first. If another editor
+  saved a change, compare the saved values with the draft and Cancel to
+  load them. Retry only reads. These controls currently appear in demo
+  only. The [lamp evidence](../../wyze-api/settings-session.md) is incomplete.
 - **Device & access** shares Details and Actions with the overview. The
   camera name is local to this computer. Save changes only the name
   (`app.cameras.set`), preserving group, order, visibility, path and quality.
