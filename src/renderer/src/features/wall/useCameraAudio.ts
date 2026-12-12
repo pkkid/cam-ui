@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { toast } from "~/components/ui/toast";
+import { VoiceLevels } from "~/lib/voiceLevels";
 
 // streamd/listen.go delivers original frames. The producer removes ADTS,
 // so supply AudioSpecificConfig for raw AAC-LC.
@@ -24,7 +25,8 @@ export function useCameraAudio(channel: RTCDataChannel | null, enabled: boolean,
   const level = useRef(volume);
   useEffect(() => {
     level.current = volume;
-    if (gain.current) gain.current.gain.value = volume;
+    const output = gain.current;
+    if (output) output.gain.setTargetAtTime(volume, output.context.currentTime, 0.01);
   }, [volume]);
   useEffect(() => {
     if (!enabled) return;
@@ -41,12 +43,18 @@ export function useCameraAudio(channel: RTCDataChannel | null, enabled: boolean,
     let next = 0;
     let decoder: AudioDecoder | undefined;
     let previous = 0;
+    let levels: VoiceLevels | undefined;
     function play(buffer: AudioBuffer) {
       if (closed || context.state !== "running") return;
       clearTimeout(timeout);
       const now = context.currentTime;
       if (next > now + 0.4) return;
       if (next <= now) next = now + 0.06;
+      const { numberOfChannels, sampleRate } = buffer;
+      if (levels?.rate !== sampleRate || levels.channels !== numberOfChannels) {
+        levels = new VoiceLevels("listen", sampleRate, numberOfChannels);
+      }
+      levels.process(Array.from({ length: numberOfChannels }, (_, i) => buffer.getChannelData(i)));
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(output);

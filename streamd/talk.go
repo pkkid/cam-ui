@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -48,7 +49,7 @@ func voiceOf(session ioSession) (voiceFormat, bool) {
 type talkState struct {
 	channels map[string]*pion.DataChannel
 	active   *pion.DataChannel
-	deadline *time.Timer
+	pace     *talkPacer
 	samples  uint64
 }
 
@@ -85,9 +86,74 @@ func (h *sessionHolder) channel(dc *pion.DataChannel) {
 		if h.active != dc {
 			return
 		}
-		if !h.forward(m.Data) {
+		h.enqueue(m.Data)
+	})
+}
+
+// A worklet or an AAC encoder can deliver several frames together. The
+// camera needs those writes spaced in real time, even with correct stamps.
+// All fields are protected by the session lock. A fresh pacer identifies
+// each hold, including repeated presses on the same data channel.
+type talkPacer struct {
+	interval        time.Duration
+	next            time.Time
+	pending         [][]byte
+	timer, deadline *time.Timer
+}
+
+func (h *sessionHolder) beginTalk(dc *pion.DataChannel, codec byte, rate uint32) {
+	p := &talkPacer{interval: time.Second * time.Duration(tutk.GetSamplesPerFrame(codec)) / time.Duration(rate)}
+	h.active, h.samples, h.pace = dc, 0, p
+	p.deadline = time.AfterFunc(35*time.Second, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.pace == p {
+			h.endTalk()
+		}
+	})
+}
+
+func (h *sessionHolder) enqueue(data []byte) {
+	p := h.pace
+	// Keep at most 120 ms or two complete frames for slow AAC formats.
+	if len(p.pending) >= max(2, int(120*time.Millisecond/p.interval)) {
+		p.pending = p.pending[1:]
+	}
+	p.pending = append(p.pending, bytes.Clone(data))
+	if p.timer == nil {
+		now := time.Now()
+		if p.next.Before(now) {
+			p.next = now.Add(20 * time.Millisecond)
+		}
+		h.schedule(p)
+	}
+}
+
+func (h *sessionHolder) schedule(p *talkPacer) {
+	p.timer = time.AfterFunc(time.Until(p.next), func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.pace != p {
+			return
+		}
+		p.timer = nil
+		// Preserve the sample clock across normal timer jitter, but never
+		// catch up a long stall by sending a burst.
+		now := time.Now()
+		if now.Sub(p.next) > p.interval/2 {
+			p.next = now
+		}
+		p.next = p.next.Add(p.interval)
+		if !h.forward(p.pending[0]) {
+			dc := h.active
 			h.endTalk()
 			go dc.SendText("failed")
+			return
+		}
+		p.pending[0] = nil
+		p.pending = p.pending[1:]
+		if len(p.pending) > 0 {
+			h.schedule(p)
 		}
 	})
 }
@@ -119,7 +185,11 @@ func (h *sessionHolder) endTalk() {
 		return
 	}
 	h.active = nil
-	h.deadline.Stop()
+	h.pace.deadline.Stop()
+	if h.pace.timer != nil {
+		h.pace.timer.Stop()
+	}
+	h.pace = nil
 	if c, ok := h.session.(intercom); ok {
 		_ = c.StopIntercom()
 	}
@@ -168,14 +238,8 @@ func (s *Server) handleTalk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 502, "stream_error", "could not open speaker")
 		return
 	}
-	h.active, h.samples = dc, 0
-	h.deadline = time.AfterFunc(35*time.Second, func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if h.active == dc {
-			h.endTalk()
-		}
-	})
+	codec, rate, _ := c.GetBackchannelCodec()
+	h.beginTalk(dc, codec, rate)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(format)
 }

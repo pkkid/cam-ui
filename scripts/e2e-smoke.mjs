@@ -1214,6 +1214,29 @@ async function pathsChecks(session, { fake, kvs, shotsDir, result }) {
       problems.push(`shots: ${err instanceof Error ? err.message : err}`);
     }
   }
+  // A longer outage must escape the automatic cloud route. Give the fake
+  // camera a new address that the fake host maps to a playing demo clip.
+  // Only the window polls during recovery. Do not press Retry.
+  try {
+    await evaluate(session, 'location.hash = "#/"');
+    const tile = `document.querySelector('[data-camera=${JSON.stringify(cam.id)}][role="button"]')`;
+    await waitFor(session, `${tile}?.dataset.rtc === "live"`, "no cloud video before extended outage", 15_000);
+    const device = fake.devicesOf(FAKE_EMAIL).find(d => d.mac === fake.unreachable.mac);
+    device.device_params.ip = "192.0.2.91";
+    kvs.child.stdin.write("pause\n");
+    await waitFor(session, `${tile}?.textContent.includes("No video")`, "missing stream failure on an online camera", 25_000);
+    await waitFor(session, `${tile}?.dataset.rtc === "live" && ${framesOf(cam.id)} >= ${FRAMES}`, "failed cloud route never returned to LAN", 75_000);
+    const restored = await streamOf(session, cam.id);
+    out.restored = brief(restored);
+    if (restored?.path !== "tutk" || restored.reason !== "model" || restored.state !== "live") {
+      throw new Error(`expected automatic LAN recovery, got ${JSON.stringify(out.restored)}`);
+    }
+    log(`after extended cloud outage: ${JSON.stringify(out.restored)}`);
+  } catch (err) {
+    problems.push(`recovery: ${err instanceof Error ? err.message : err}`);
+  } finally {
+    kvs.child.stdin.write("resume\n");
+  }
   return problems;
 }
 
@@ -1255,17 +1278,43 @@ async function checkWallAndTalk(session) {
     const context = new AudioContext();
     const tone = context.createOscillator();
     const dest = context.createMediaStreamDestination();
-    tone.connect(dest);
-    tone.start();
+    // A voice-band tone plus low-frequency vibration on the microphone.
+    const rumble = context.createOscillator();
+    rumble.frequency.value = 35;
+    for (const oscillator of [tone, rumble]) {
+      const gain = context.createGain();
+      gain.gain.value = 0.5;
+      oscillator.connect(gain).connect(dest);
+      oscillator.start();
+    }
     navigator.mediaDevices.getUserMedia = async () => window.demoMic = dest.stream;
     // Loop the synthetic AAC tone back as a LAN producer packet. Check
     // decoded samples at Web Audio output without playing a real sound.
     const send = RTCDataChannel.prototype.send;
     const start = AudioBufferSourceNode.prototype.start;
+    const copy = AudioData.prototype.copyTo;
+    window.micLevels = [];
+    AudioData.prototype.copyTo = function(samples, options) {
+      copy.call(this, samples, options);
+      if (this.sampleRate !== 16000 || this.numberOfFrames !== 1024) return;
+      // Measure the decoded Talk signal before listener gain. Skip AAC priming.
+      const amplitude = hz => {
+        let x = 0, y = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const angle = 2 * Math.PI * hz * i / 16000;
+          x += samples[i] * Math.cos(angle);
+          y += samples[i] * Math.sin(angle);
+        }
+        return 2 * Math.hypot(x, y) / samples.length;
+      };
+      if (amplitude(440) > 0.05) window.micLevels.push([amplitude(440), amplitude(35)]);
+    };
     AudioBufferSourceNode.prototype.start = function(...args) {
-      if (this.buffer?.sampleRate === 16000 && this.buffer.getChannelData(0).some(v => Math.abs(v) > 0.01)) {
-        window.heardTone = true;
+      if (this.buffer?.sampleRate === 16000) {
         this.disconnect();
+        const samples = this.buffer.getChannelData(0);
+        if (samples.length === 1600) window.quietPeak = Math.max(...samples);
+        if (samples.length === 1024 && samples.some(v => Math.abs(v) > 0.01)) window.heardTone = true;
       }
       return start.apply(this, args);
     };
@@ -1282,20 +1331,37 @@ async function checkWallAndTalk(session) {
     };
     window.restoreAudio = () => {
       RTCDataChannel.prototype.send = send;
+      AudioData.prototype.copyTo = copy;
       AudioBufferSourceNode.prototype.start = start;
       context.close();
     };
     document.querySelector('button[aria-label="Unmute"]').click();
   })()`);
   await waitFor(session, '!!window.listening', "unmute did not subscribe");
+  await waitFor(session, `(() => {
+    const packet = new DataView(new ArrayBuffer(4 + 1600 * 2));
+    packet.setUint32(0, 0x01013e80);
+    for (let i = 0; i < 1600; i++) packet.setInt16(4 + 2 * i, 655 * Math.sin(i * Math.PI / 20), true);
+    window.listening.dispatchEvent(new MessageEvent("message", { data: packet.buffer }));
+    return window.quietPeak > 0;
+  })()`, "no playback of quiet PCM");
   await mouse("mousePressed", point);
   await waitFor(session, `${button}?.getAttribute('aria-pressed') === "true"`, "no encoded microphone frames", 7000);
-  await waitFor(session, '!!window.heardTone', "no non-silent audio decoded from the synthetic AAC tone", 5000);
+  await waitFor(session, 'window.heardTone && window.micLevels.length >= 8', "missing synthetic AAC playback", 5000);
+  const { quiet, voice, rumble } = await evaluate(session, `(() => {
+    const frames = window.micLevels.slice(-6);
+    const mean = n => frames.reduce((sum, frame) => sum + frame[n], 0) / frames.length;
+    return { quiet: window.quietPeak, voice: mean(0), rumble: mean(1) };
+  })()`);
   await mouse("mouseReleased", a);
   await evaluate(session, `document.querySelector('button[aria-label="Mute"]').click()`);
   await waitFor(session, 'window.listening === null', "mute did not unsubscribe");
   await evaluate(session, 'window.restoreAudio()');
   await waitFor(session, `window.demoMic?.getAudioTracks()[0].readyState === "ended" && ${button}?.getAttribute('aria-pressed') === "false"`, "Talk did not release capture");
+  log(`audio levels: quiet PCM gain ×${(quiet / 0.02).toFixed(2)}, Talk 440 Hz ${voice.toFixed(3)}, 35 Hz ${rumble.toFixed(3)}`);
+  if (quiet < 0.07 || quiet > 0.09 || voice < 0.25 || rumble > voice * 0.2) {
+    throw new Error("unexpected playback gain or microphone frequency response");
+  }
   log("swapped live tiles and sent synthetic audio, release outside stopped the track");
 }
 

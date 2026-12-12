@@ -164,7 +164,7 @@ alone):
 | Reconnecting | warning | The same three stages over the dimmed last frame when available. A visible stream with no new frame for 12 seconds reconnects |
 | Motion | warning, for 30s after a motion event | Video, with "Motion" beside the name |
 | Camera off | muted | Watermark `VideoOff` and "Camera off", with **Turn on** (a `write`) |
-| Offline | destructive | Watermark `CloudOff`, "Offline", retry status or last seen time, the reason in `text-2xs` (below), **Retry** |
+| Offline | destructive | Watermark `CloudOff`, "No video" if the camera reports online and powered on or "Offline" otherwise, retry status or last seen time, the reason in `text-2xs` (below), **Retry** |
 | Needs the cloud | warning | For WebRTC-path cameras while Wyze's signaling is unreachable: "Waiting for Wyze" |
 | Not supported | muted | Watermark and the model name: "Battery Cam Pro is not supported yet" |
 | Missing connection details | muted | A supported camera its brand gave no complete stream source for (state `unsupported`, preferred path set): watermark "Missing connection details", "Re-import cameras in Settings to fetch them" |
@@ -187,9 +187,11 @@ MAC, a key or brand text:
 A camera whose brand gave no complete connection details shows the Missing
 connection details watermark instead (the last row above).
 
-The window retries connection failures while it polls. It switches to cloud after two failures when eligible and pauses after five failures on the same route. Local playback pauses after three failed attempts.
+The window retries connection failures while it polls. It switches to cloud after two LAN failures when eligible. If a fresh cloud
+connection also fails, it returns to LAN once. It pauses after five failures
+on the same route. Local playback pauses after three failed attempts.
 **Retry** runs `stream.restart`: the engine looks the camera up again
-(address and keys) and always redials it. The tile shows Connecting at once
+(address and keys) and redials on the preferred or pinned route. The tile shows Connecting at once
 and keeps it until the stream server answers; a failed Retry is a toast.
 
 Watermarks use a `text-muted-foreground` glyph and `text-foreground` words, centred in the tile, no border or fill beyond

@@ -190,7 +190,7 @@ describe("stream.status on the live engine: the fallback", () => {
     return { engine, fail, front, errors, restarts, list: () => list };
   }
 
-  it(`moves an unpinned camera to webrtc on the ${FALLBACK_AFTER}th failure, with reason fallback, and Retry keeps it there`, async () => {
+  it(`moves an unpinned camera to webrtc after ${FALLBACK_AFTER} failures and returns to LAN on Retry`, async () => {
     const { engine, fail, front, errors } = liveEngine();
     for (let i = 0; i < FALLBACK_AFTER - 1; i++) await fail();
     expect(await front()).toMatchObject({ path: "tutk", reason: "model" });
@@ -200,8 +200,10 @@ describe("stream.status on the live engine: the fallback", () => {
     // Others are on their own path.
     const all = await runOk<StreamStatus[]>("stream.status", {}, engine);
     for (const s of all.filter((s) => s.camera !== DEMO_IDS.frontDoor && s.path !== null)) expect(s.reason, s.camera).toBe("model");
+    await fail();
     expect(await runOk("stream.restart", { camera: "Front Door" }, engine)).toEqual({ camera: DEMO_IDS.frontDoor });
-    expect(await front()).toMatchObject({ path: "webrtc", reason: "fallback" });
+    errors.clear();
+    expect(await front()).toMatchObject({ path: "tutk", reason: "model", state: "live" });
     for (const s of all) expect(JSON.stringify(s)).not.toMatch(/demo:\/\//);
   });
 
@@ -256,7 +258,7 @@ describe("stream.restart", () => {
     const backend = createDemoBackend({ clock: () => t });
     const engine = demoEngine({ backend });
     expect(await runOk("stream.restart", { camera: "Driveway" }, engine)).toEqual({ camera: DEMO_IDS.driveway });
-    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.state).toBe("connecting");
+    expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]).toMatchObject({ state: "connecting", path: "tutk", reason: "model" });
     t += RECONNECT_MS + 1;
     expect((await runOk<StreamStatus[]>("stream.status", { camera: "Driveway" }, engine))[0]?.state).toBe("live");
   });

@@ -40,6 +40,7 @@ type Paths = {
   pinned?: Partial<Brief> & { failures: number };
   fallback?: Partial<Brief> & { failures: number; movedAfter: number | null };
   play?: Partial<Brief> & { frames?: number; redials?: number; sameStream?: boolean; resumeMs?: number };
+  restored?: Partial<Brief>;
   shown?: { badge?: string | null; path?: string | null; why?: string | null };
 };
 
@@ -81,6 +82,7 @@ describe.skipIf(!enabled || process.platform !== "linux")("stream paths end to e
     expect(p?.play?.frames).toBeGreaterThanOrEqual(10);
     expect(p?.play).toMatchObject({ sameStream: true, redials: 0 });
     expect(p?.play?.resumeMs).toBeLessThan(5000);
+    expect(p?.restored).toMatchObject({ state: "live", path: "tutk", reason: "model" });
     // The window says so.
     expect(p?.shown?.badge).toMatch(/^(HD|SD) · Cloud$/);
     expect(p?.shown?.path).toBe("Wyze cloud, LAN");

@@ -237,6 +237,10 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     restart: async (camera) => {
       await world.gate();
       const dc = playable(camera);
+      if (dc.stream.reason === "fallback") {
+        dc.stream.path = dc.camera.path.preferred;
+        dc.stream.reason = "model";
+      }
       if (server) {
         // A server that gave up after repeated crashes starts again, as Retry promises.
         await server.revive?.();

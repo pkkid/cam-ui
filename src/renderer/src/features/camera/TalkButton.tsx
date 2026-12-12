@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { execute } from "~/app/useCommand";
 import { Button } from "~/components/ui/button";
 import { toast } from "~/components/ui/toast";
+import { VoiceLevels } from "~/lib/voiceLevels";
 import type { VoiceFormat } from "../../../../core/model";
 import captureUrl from "./capture.js?url&no-inline";
 import VoiceWorker from "./voice.worker?worker";
@@ -48,7 +49,10 @@ export function TalkButton({ camera, channel }: TalkProps) {
       if (current.current !== stop) return;
       if (!result.ok) return fail(result.error.message);
       const { codec, rate } = result.result;
-      mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true }, video: false });
+      mic = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
       if (current.current !== stop) {
         mic.getTracks().forEach(t => t.stop());
         return;
@@ -57,29 +61,40 @@ export function TalkButton({ camera, channel }: TalkProps) {
       context = new AudioContext({ sampleRate: rate });
       await context.audioWorklet.addModule(captureUrl);
       if (current.current !== stop) return;
-      const source = context.createMediaStreamSource(mic);
+      // Keep rumble out of the small speaker and the encoder's bit budget.
+      const speech = context.createBiquadFilter();
+      speech.type = "highpass";
+      speech.frequency.value = 110;
+      speech.Q.value = -3; // Web Audio uses dB for high-pass Q.
+      context.createMediaStreamSource(mic).connect(speech);
+      const levels = new VoiceLevels("talk", rate, 1);
       const capture = new AudioWorkletNode(context, "capture", {
         numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit",
         processorOptions: { samples: codec === "pcm" ? 160 : 1024 },
       });
       capture.onprocessorerror = () => fail("Microphone capture failed.");
-      if (codec === "pcm") {
-        capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-          const pcm = Int16Array.from(data, x => Math.round(Math.max(-1, Math.min(1, x)) * 32767));
+      capture.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+        if (current.current !== stop) return;
+        levels.process([data]);
+        if (codec === "pcm") {
+          const pcm = Int16Array.from(data, x => Math.round(x * 32767));
           send(new Uint8Array(pcm.buffer));
-        };
-        source.connect(capture);
+        } else {
+          worker?.postMessage(data, [data.buffer]);
+        }
+      };
+      if (codec === "pcm") {
+        speech.connect(capture);
       } else {
         worker = new VoiceWorker();
         const encoderFailed = () => fail("Couldn’t encode microphone audio.");
         worker.onerror = encoderFailed;
         worker.onmessage = ({ data }) => {
           if (current.current !== stop) return;
-          if (data === "ready") source.connect(capture);
+          if (data === "ready") speech.connect(capture);
           else if (data instanceof Uint8Array) send(data.slice());
           else encoderFailed();
         };
-        capture.port.onmessage = ({ data }) => worker?.postMessage(data);
         worker.postMessage(rate);
       }
       await context.resume();

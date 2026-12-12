@@ -90,7 +90,7 @@ export const commands: AnyCommand[] = [
     id: "stream.restart",
     label: "Reconnect stream",
     description:
-      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. A camera that fell back to WebRTC gets a fresh WebRTC source and stays on WebRTC. The camera itself keeps running.",
+      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. Retry starts again on the preferred path unless a path is pinned. The camera itself keeps running.",
     icon: "refresh-cw",
     params: z.object({ camera: cameraParam }),
     effect: "write",

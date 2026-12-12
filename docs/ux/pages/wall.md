@@ -78,7 +78,9 @@ it gets the whole window: no hero, no sections, no 1000px column.
   without a decoded frame the player pauses. Retry rebuilds the local
   peer. A failed camera connection has its own recovery budget of five
   attempts per route, with automatic cloud fallback after two LAN
-  failures where offered. A manual path selection prevents fallback.
+  failures where offered. A failed cloud retry returns to LAN once per
+  outage. A manual path selection prevents automatic switching.
+  An online camera whose stream fails shows "No video".
 - Reconnect runs `stream.restart` and starts the tile's connection afresh.
   The Offline tile's **Retry** does the same (the engine looks the camera up
   again first) and shows Connecting at once; the tile says why it is

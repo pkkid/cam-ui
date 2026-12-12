@@ -75,7 +75,7 @@ reaches the stream server, on any path:
 | `null` | Not playing, or the server cannot tell yet |
 
 **Fallback.** The engine (not the stream server) moves a camera from
-`tutk` to `webrtc` after two consecutive TUTK failures. The window gives a failed route up to five attempts when it cannot switch. Headless status reads do not schedule automatic retries.
+`tutk` to `webrtc` after two consecutive TUTK failures. When it cannot switch, the window pauses after five failed attempts on the same route. Headless status reads do not schedule automatic retries.
 
 - **Who:** a camera whose path is `tutk` by its brand's choice (`reason:
   "model"`) and whose `path.offered` includes `webrtc`. A camera pinned
@@ -95,10 +95,15 @@ reaches the stream server, on any path:
   It checks the pin and failure count again after signaling returns.
   `stream.status` then reports `path: "webrtc", reason: "fallback"`.
   With no `webrtc` source the camera stays on TUTK and failed.
-- **How long:** until the engine process ends (the app quits, or a
-  one-shot `cam-ui run` finishes). Fallback is never saved to settings;
-  Retry on a fallen-back camera gets a fresh WebRTC source and stays on
-  WebRTC. Pinning `tutk` ends it.
+- **Recovery:** a working fallback stays on WebRTC. If it fails, the
+  window requests fresh signaling on the first retry, including for a
+  timeout. If that fails or leaves the same error, the next retry checks
+  the camera list and returns to LAN. The window does this once per
+  outage to avoid cycling between broken routes. A live connection,
+  manual Retry or a pin change allows fallback again. A late address
+  check cannot replace a recovered session or override a pin.
+  A manual Retry clears the automatic fallback and starts on the
+  preferred path. Fallback is never saved to settings.
 - **Where it lives:** `src/core/session.ts` (`FALLBACK_AFTER`). A camera
   sent on a path other than its brand's own source (a fallback, or a pin
   to `webrtc`) gets its source from `Backend.streamSource` when the brand
@@ -113,7 +118,7 @@ stopped video feed skips this lookup. Concurrent failures share a list
 read without requesting each camera's settings. **Retry** (`stream.restart`) reads it from
 Wyze again (the camera list, then that camera's `get_iotc_info` and
 `get_device_Info` whatever their age) and always redials it, even at the
-same address. A fallback stays on WebRTC ([Fallback](#wyze-paths-per-camera)). Before any of that, the
+same address. An automatic fallback returns to LAN ([Fallback](#wyze-paths-per-camera)). Before any of that, the
 stream server has already searched the LAN for the camera's UID once
 ([LAN search](#wyze-source)), so a camera that moved on the same subnet
 plays without waiting for Wyze to see its new IP. Finding cameras on the LAN by MAC (ARP) is a
@@ -211,7 +216,12 @@ Only a compatible live session reports `talk: true`. The Camera viewer
 opens a `talk:<viewer UUID>` WebRTC data channel. The engine posts to
 `/cameras/{id}/talk/{viewer}/start` to enable the speaker for that channel.
 The window sends mono PCM16 or AAC in ADTS frames at the negotiated rate.
-The server forwards them to the camera intercom without transcoding.
+Before encoding, the renderer requests echo cancellation, noise suppression
+and automatic mic gain. It rolls off rumble below 110 Hz and limits peaks
+to about -4 dBFS. The server spaces intercom writes by the frame duration
+without transcoding. It allows 20 ms for arrival jitter and drops the oldest
+frames if more than 120 ms (at least two frames) queue up. Each release
+discards the queue immediately.
 Audio outside an active hold is discarded. Only one viewer can hold a
 camera at a time. The matching `stop` endpoint, loss of the channel or
 camera session, a forwarding failure or a 35 second deadline releases it.
@@ -311,7 +321,10 @@ One binary message holds a format byte (1 to 5 in the order above), a
 channel count, a two-byte big-endian sample rate and one source packet.
 An independent bounded queue for each listener keeps a slow player from
 blocking the video producer. The renderer decodes into Web Audio and
-limits queued playback to avoid accumulating delay. Talk is independent
+limits queued playback to avoid accumulating delay. Before the volume
+slider, quiet audio gets up to 4x gain (+12 dB) and a stereo-linked limiter
+keeps peaks below full scale. Both the mic and playback limiters use 5 ms
+of lookahead and recover gradually across packet boundaries. Talk is independent
 and requires its own explicit hold and microphone permission.
 
 ## Process contract

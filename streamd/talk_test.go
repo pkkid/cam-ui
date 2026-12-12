@@ -2,8 +2,10 @@ package main
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
+	pion "github.com/pion/webrtc/v4"
 	"github.com/pkkid/cam-ui/streamd/internal/camera/tutk"
 )
 
@@ -99,4 +101,76 @@ func TestTalkAAC(t *testing.T) {
 			t.Fatal("wrong AAC timestamp")
 		}
 	}
+}
+
+func TestTalkBurst(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		codec    byte
+		frame    []byte
+		interval time.Duration
+	}{
+		{"pcm", tutk.CodecPCML, make([]byte, 320), 10 * time.Millisecond},
+		{"aac", tutk.CodecAACADTS, []byte{0xff, 0xf1, 0x60, 0x40, 0x01, 0x1f, 0xfc, 0}, 64 * time.Millisecond},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := &stubSpeaker{codec: test.codec, events: make(chan int, 8)}
+				h := &sessionHolder{session: s}
+				dc := &pion.DataChannel{}
+				start := time.Now()
+				h.mu.Lock()
+				h.beginTalk(dc, test.codec, 16000)
+				h.enqueue(test.frame)
+				h.enqueue(test.frame)
+				h.mu.Unlock()
+				for i := 0; i < 2; i++ {
+					want := time.Duration(i) * test.interval
+					if stamp := <-s.events; stamp != int(want.Microseconds()) || time.Since(start) != 20*time.Millisecond+want {
+						t.Fatalf("stamp %d at %v", stamp, time.Since(start))
+					}
+				}
+				h.mu.Lock()
+				h.enqueue(test.frame)
+				h.endTalk()
+				if <-s.events != -2 {
+					t.Fatal("missing stop")
+				}
+				h.beginTalk(dc, test.codec, 16000)
+				h.mu.Unlock()
+				time.Sleep(2*test.interval + 20*time.Millisecond)
+				h.mu.Lock()
+				if len(s.events) != 0 {
+					t.Fatal("audio from previous press escaped")
+				}
+				h.enqueue(test.frame)
+				h.mu.Unlock()
+				if <-s.events != 0 {
+					t.Fatal("new press did not restart timestamps")
+				}
+				h.mu.Lock()
+				h.endTalk()
+				h.mu.Unlock()
+			})
+		})
+	}
+}
+
+func TestTalkDropsOldAudioUnderLoad(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &stubSpeaker{codec: tutk.CodecPCML, events: make(chan int, 2)}
+		h := &sessionHolder{session: s}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.beginTalk(&pion.DataChannel{}, s.codec, 16000)
+		data := make([]byte, 320)
+		for i := 0; i < 100; i++ {
+			data[0] = byte(i)
+			h.enqueue(data)
+		}
+		if len(h.pace.pending) != 12 || h.pace.pending[0][0] != 88 {
+			t.Fatal("expected only the latest 120 ms")
+		}
+		h.endTalk()
+	})
 }

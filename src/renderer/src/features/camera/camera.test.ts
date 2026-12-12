@@ -292,7 +292,7 @@ describe("Details", () => {
     expect(stream).toMatchObject({ path: "webrtc", reason: "fallback" });
     const rows = Object.fromEntries(detailRows(camera, stream).map((r) => [r.label, r]));
     expect(rows["Stream path"]?.value).toBe("Wyze cloud, LAN");
-    expect(rows.Why).toMatchObject({ value: "Switched to Wyze cloud after 2 failed LAN tries. LAN again after a restart", wrap: true });
+    expect(rows.Why).toMatchObject({ value: "Switched to Wyze cloud after 2 failed LAN tries.", wrap: true });
     const out = html(createElement(DetailsSection, { camera, stream }));
     expect(out).toContain(">Why<");
     expect(out).toContain("Switched to Wyze cloud after 2 failed LAN tries");

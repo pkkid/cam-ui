@@ -168,15 +168,13 @@ export function createFixtures(now: number, seed = 42): DemoFixtures {
         thumbnailAt: null,
       },
       scene: "driveway",
-      // TUTK timed out 5 times in a row (firmware that blocks it), so the
-      // engine moved it to WebRTC until the app restarts; ICE still finds it
-      // on the LAN.
+      // Two LAN failures moved this camera to WebRTC. ICE still finds it locally.
       stream: live({
         path: "webrtc",
         reason: "fallback",
         hd: { ...HD, kbps: 1050 },
         since: now - 52 * MIN,
-        lastError: { code: "timeout", message: "TUTK did not answer 5 times; using WebRTC.", at: now - 52 * MIN },
+        lastError: { code: "timeout", message: "TUTK did not answer twice. Using WebRTC.", at: now - 52 * MIN },
       }),
       extras: { ...noExtras(), sd: { totalMb: 128_000, freeMb: 41_300 }, latestFirmware: "4.52.9.4188" },
       activity: { perDay: 9, types: [["vehicle", 5], ["person", 3], ["motion", 2]] },

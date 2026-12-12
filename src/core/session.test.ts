@@ -581,13 +581,13 @@ describe("fallback and signaling refresh", () => {
     return { ...fake, asked, hold: (p: Promise<void> | null) => void (gate = p) };
   }
 
-  function setup(opts: { offered?: string[]; pin?: string; sources?: StreamSource[]; ttl?: number } = {}) {
+  function setup(opts: { autoRetry?: boolean; offered?: string[]; pin?: string; sources?: StreamSource[]; ttl?: number } = {}) {
     let clock = Date.parse("2026-12-09T12:00:00Z");
     const b = pathBackend(opts.sources ?? [src("wyze:A", "192.0.2.10")], { offered: opts.offered, clock: () => clock, ttl: opts.ttl });
     const s = fakeServer();
     const settings = memorySettings(opts.pin ? { cameras: { "wyze:A": { path: opts.pin } } } : {});
     const lines: string[] = [];
-    const live = createLiveStreams({ backends: [b.backend], server: s.server, settings: () => settings.get(), clock: () => clock, log: (l) => lines.push(l), listWaitMs: 50 });
+    const live = createLiveStreams({ backends: [b.backend], server: s.server, autoRetry: opts.autoRetry, settings: () => settings.get(), clock: () => clock, log: (l) => lines.push(l), listWaitMs: 50 });
     let at = 0;
     /** The stream server reports a new failure on wyze:A; the engine reads status and finishes what it started. */
     const fail = async (code = "timeout", camera = "wyze:A") => {
@@ -794,27 +794,106 @@ describe("fallback and signaling refresh", () => {
     expect(lines.join("\n")).not.toMatch(/wyze:\/\/|kvs:/);
   });
 
-  it("Retry on a fallen-back camera asks for a fresh webrtc source, stays on webrtc and keeps counting nothing", async () => {
-    const { b, s, live, fail, sent } = setup();
-    for (let i = 0; i < 2; i++) await fail();
+  it("returns from a failed fallback to the updated LAN address, then bounds retries if both paths fail", async () => {
+    const { b, s, live, fail, sent, tick } = setup({ autoRetry: true });
+    const retry = async () => {
+      tick(5000);
+      await live.status();
+      await live.idle();
+    };
+    await fail();
+    await retry();
+    await fail();
+    expect(sent()?.path).toBe("webrtc");
     const first = sent()?.source;
-    await live.restart("wyze:A");
-    expect(b.asked).toHaveLength(2);
-    expect(b.asked[1]).toEqual({ camera: "wyze:A", path: "webrtc" });
-    expect(sent()).toMatchObject({ path: "webrtc" });
+    await fail();
+    await retry();
+    expect(sent()?.path).toBe("webrtc");
     expect(sent()?.source).not.toBe(first);
-    // A changed source redials itself: no second redial.
-    expect(s.calls.filter((c) => c.startsWith("restart"))).toEqual([]);
+    b.state.sources = [src("wyze:A", "192.0.2.48")];
+    await fail();
+    await retry();
+    expect(sent()).toMatchObject({ path: "tutk", source: b.state.sources[0]!.url });
+    for (let i = 0; i < 5; i++) {
+      await fail();
+      await retry();
+    }
+    expect((await live.status())[0]).toMatchObject({ path: "tutk", recovery: { next: null } });
+    expect(b.asked).toHaveLength(2);
+    // A working session earns a new recovery cycle.
+    s.errors.clear();
+    await live.status();
+    await fail();
+    await fail();
+    expect(sent()?.path).toBe("webrtc");
   });
 
-  it("a failed Retry refresh keeps the fallback and its source", async () => {
-    const { b, live, fail, sent } = setup();
-    for (let i = 0; i < 2; i++) await fail();
-    const first = sent()?.source;
-    (b.backend as { streamSource: unknown }).streamSource = async () => Promise.reject(new Error("network"));
+  it.each(["signaling", "address"])("ignores a late %s response when cloud playback already recovered", async phase => {
+    const { b, s, live, fail, sent, tick } = setup({ autoRetry: true });
+    await fail();
+    await fail();
+    await fail();
+    if (phase === "address") {
+      tick(2000);
+      await live.status();
+      await live.idle();
+      await fail();
+    }
+    const active = sent()?.source;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    if (phase === "address") {
+      b.backend.cameras = async () => { await gate; return []; };
+    } else {
+      b.hold(gate);
+    }
+    tick(5000);
+    await live.status();
+    // The worker recovered before the next UI poll.
+    s.errors.clear();
+    release();
+    await live.idle();
+    expect(sent()?.source).toBe(active);
+    expect((await live.status())[0]).toMatchObject({ state: "live", path: "webrtc", reason: "fallback" });
+  });
+
+  it("Retry drops a failed automatic cloud route and allows a new fallback", async () => {
+    const { b, s, live, fail, sent } = setup({ autoRetry: true });
+    await fail();
+    await fail();
+    await fail();
     await live.restart("wyze:A");
-    expect(sent()).toMatchObject({ path: "webrtc", source: first });
-    expect((await live.status("wyze:A"))[0]?.reason).toBe("fallback");
+    expect(b.asked).toHaveLength(1);
+    expect(sent()?.path).toBe("tutk");
+    expect(s.calls).toEqual(["revive"]);
+    await fail();
+    expect(sent()?.path).toBe("tutk");
+    await fail();
+    expect(sent()?.path).toBe("webrtc");
+  });
+
+  it("a failed cloud refresh cannot trap Retry, even if the account list is unreachable", async () => {
+    const { b, live, fail, sent } = setup({ autoRetry: true });
+    await fail();
+    await fail();
+    b.backend.cameras = async () => { throw new Error("offline"); };
+    b.backend.streamSource = async () => { throw new Error("offline"); };
+    await fail();
+    await live.restart("wyze:A");
+    expect(sent()?.path).toBe("tutk");
+  });
+
+  it("respects an explicit cloud pin through automatic and manual retries", async () => {
+    const { live, fail, sent, tick } = setup({ autoRetry: true, pin: "webrtc" });
+    for (let i = 0; i < 3; i++) {
+      await fail();
+      tick(5000);
+      await live.status();
+      await live.idle();
+      expect(sent()?.path).toBe("webrtc");
+    }
+    await live.restart("wyze:A");
+    expect((await live.status())[0]).toMatchObject({ path: "webrtc", reason: "override" });
   });
 
   it("Retry after a pin to tutk ended the fallback asks for no webrtc source, and a source for another path is ignored", async () => {

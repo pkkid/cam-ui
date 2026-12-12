@@ -154,14 +154,14 @@ export function pathRouteText(path: StreamPath, route: StreamRoute | null): stri
  * Why the camera is on its path, from `stream.status`'s `reason`; null when
  * the server does not say. `fallback` follows the engine's rule
  * (docs/architecture/stream-server.md, Fallback): 2 failed tries on the
- * brand's own path, until the app restarts.
+ * brand's own path).
  */
 export function pathReason(camera: Pick<CameraView, "modelName" | "path">, stream: StreamStatus | undefined): string | null {
   if (!stream?.path || !stream.reason) return null;
   switch (stream.reason) {
     case "fallback": {
       const from = pathName(camera.path.preferred ?? "tutk");
-      return `Switched to ${pathName(stream.path)} after 2 failed ${from} tries. ${from} again after a restart`;
+      return `Switched to ${pathName(stream.path)} after 2 failed ${from} tries.`;
     }
     case "override":
       return "Chosen in Settings, Cameras";
@@ -199,6 +199,7 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
     case "reconnecting":
       return { ...base, look: "reconnecting", picture: "dim", overlay: "Reconnecting…", label: `${name}, reconnecting` };
     case "offline": {
+      const title = camera.online && camera.on ? "No video" : "Offline";
       const seen = ago(stream?.since, now);
       const recovery = stream?.recovery;
       const detail = recovery ? (recovery.next ? `Retrying ${stream?.path === CLOUD_PATH ? "cloud" : "LAN"} automatically` : "Automatic retries paused") : seen ? `Last seen ${seen}` : null;
@@ -208,10 +209,10 @@ export function tileLook(camera: CameraView, stream: StreamStatus | undefined, n
         ...base,
         look: "offline",
         picture: "none",
-        watermark: { icon: "offline", title: "Offline", detail, reason },
+        watermark: { icon: "offline", title, detail, reason },
         action: "retry",
         tryPath: tryPathFor(camera, stream),
-        label: `${name}, offline`,
+        label: `${name}, ${title.toLowerCase()}`,
       };
     }
     case "off": {

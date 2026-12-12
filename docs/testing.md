@@ -106,9 +106,12 @@ and waits on the wall until a tile's `<video>` reports decoded frames
 (`getVideoPlaybackQuality`). It drags two live tiles to swap them, pauses
 one picture to check recovery without Retry, toggles the demo spotlight
 on and off, then opens the camera and
-holds Talk with synthetic audio. Releasing outside the button must stop
-the audio track. The Go suite exercises the viewer channel with a stub
-speaker, including disconnect during a hold. The smoke test then closes
+holds Talk with synthetic audio. It checks the gain on a quiet PCM packet,
+loops the generated microphone signal through AAC and compares the decoded
+440 Hz tone with 35 Hz rumble. Playback is disconnected for these checks.
+Releasing outside the button must stop the audio track. The Go suite
+exercises the viewer channel with a stub speaker, including burst timing,
+backlog limits, rapid re-press and disconnect during a hold. The smoke test then closes
 the window and checks every
 `cam-ui-streamd` process under the app has exited. The page only ever
 calls `window.cam`; the worker's pipe and token stay in main.
@@ -279,6 +282,10 @@ the run:
    not just in the page), and that the Camera view's Details
    say Stream path "Wyze cloud, LAN" and why ("Switched to Wyze cloud
    after 2 failed LAN tries...").
+6. changes the fake camera's LAN address to one that the fake host maps
+   to a playable demo clip. It pauses cloud traffic until the session
+   fails and verifies "No video", automatic return to LAN and decoded
+   frames on the wall without clicking Retry.
 
 `--shots <dir>` also saves the Camera view's Details and Kitchen's tile,
 badge showing, in the default theme, light and dark. The retry backoff paces the seven

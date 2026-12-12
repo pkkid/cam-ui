@@ -66,8 +66,7 @@ Sections in Mesh UI's card style (`bg-card/40`, 1px `border-border/60`,
    button), Wi-Fi signal (bars plus dBm), Stream path ("LAN", "LAN,
    relay", "Wyze cloud, direct"), Why (the path's reason, kept while the
    camera is not playing: "The usual path for Cam v3", "Chosen in Settings,
-   Cameras", "Switched to Wyze cloud after 2 failed LAN tries. LAN again
-   after a restart"), Resolution, Bitrate. No MAC: the camera model has
+   Cameras", "Switched to Wyze cloud after 2 failed LAN tries."), Resolution, Bitrate. No MAC: the camera model has
    none.
 4. **Actions**, at the bottom, apart from the rest (Mesh UI's "disruptive
    actions sit apart"; on a wide window it sits at the foot of the panel):
@@ -89,8 +88,8 @@ back, as Mesh UI's Turn on guest network), and the Controls section is
 dimmed and disabled with the reason in its tooltip ("Living room is off.
 Turn it on to change its controls."). The actions are disabled with the
 same reason. An offline camera keeps its controls: a write fails and rolls
-back with a toast saying it is offline. Its video box shows the Offline
-watermark with the reason under it and **Retry**, as on the wall
+back with a toast saying it is offline. Its video box shows "Offline" or
+"No video" if the camera still reports online, with the reason under it and **Retry**, as on the wall
 ([../overview.md#camera-states](../overview.md#camera-states)): Retry runs
 `stream.restart` and shows Connecting at once.
 

@@ -100,10 +100,18 @@ describe("tile look per state", () => {
   });
 
   it("shows Offline with when it was last seen and Retry", () => {
-    const look = tileLook(camera({ state: "offline" }), stream({ state: "offline", since: iso(NOW - 2 * 3_600_000) }), NOW);
+    const look = tileLook(camera({ state: "offline", online: false }), stream({ state: "offline", since: iso(NOW - 2 * 3_600_000) }), NOW);
     expect(look.watermark).toEqual({ icon: "offline", title: "Offline", detail: "Last seen 2h ago", reason: null });
     expect(look.action).toBe("retry");
     expect(tileLook(camera({ state: "offline" }), undefined, NOW).watermark?.detail).toBeNull();
+  });
+
+  it("distinguishes a failed stream from a camera reported offline", () => {
+    const look = tileLook(camera(), stream({ state: "offline", path: "webrtc",
+      lastError: { code: "timeout", at: iso(NOW), message: "" } }), NOW);
+    expect(look.watermark).toMatchObject({ title: "No video", reason: "The cloud stream timed out." });
+    expect(look.label).toBe("Front door, no video");
+    expect(look.action).toBe("retry");
   });
 
   it("says why an offline camera failed, in fixed words per code and cause", () => {
@@ -215,7 +223,7 @@ describe("paths and routes in people's words", () => {
 
   it("says why the camera is on its path", () => {
     const tutk = camera({ path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } });
-    expect(pathReason(tutk, stream({ path: "webrtc", reason: "fallback" }))).toBe("Switched to Wyze cloud after 2 failed LAN tries. LAN again after a restart");
+    expect(pathReason(tutk, stream({ path: "webrtc", reason: "fallback" }))).toBe("Switched to Wyze cloud after 2 failed LAN tries.");
     expect(pathReason(tutk, stream({ path: "webrtc", reason: "override" }))).toBe("Chosen in Settings, Cameras");
     expect(pathReason(tutk, stream({ reason: "model" }))).toBe("The usual path for Doorbell v2");
     // Kept while the camera is not playing: why it is on that path still holds.
