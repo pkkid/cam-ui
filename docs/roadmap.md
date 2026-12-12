@@ -32,8 +32,8 @@ Lessons carried over from Mesh UI's roadmap:
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
-| M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | Streaming changes implemented locally. Release gates open |
-| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | Proposed for review |
+| M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | M7.R and release gates remain open |
+| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | In progress ([#182](https://github.com/pkkid/cam-ui/issues/182)) |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
 surfaces, keychain, themes, palette) still fit a brand-neutral camera model
@@ -1028,3 +1028,19 @@ Begin with the [Wyze streaming workstream](wyze-streaming.md). Its release gates
 
 Goal: full screen wall, settings complete, installers, website, first
 public beta.
+
+## M8: Per-camera settings
+
+M8 started on December 11, 2026 under [#182](https://github.com/pkkid/cam-ui/issues/182).
+The maintainer approved M7 commit [`ecc1ca6`](https://github.com/pkkid/cam-ui/commit/ecc1ca6dae9765bb6db342493ae1fa7ff1eba0b7)
+as the baseline for `milestone/M8`. M7.R remains open.
+
+Keep live video, listening and Talk running while people change settings
+and check what the camera accepted. The [story checklist](camera-settings.md#stories-and-dependencies)
+tracks dependencies, file ownership and acceptance for each issue.
+
+| Stage | Issues |
+| --- | --- |
+| [Foundations and first usable release](camera-settings.md#foundations-and-first-usable-release) | [M8.1](https://github.com/pkkid/cam-ui/issues/183), [M8.2](https://github.com/pkkid/cam-ui/issues/184), [M8.3](https://github.com/pkkid/cam-ui/issues/185), [M8.4](https://github.com/pkkid/cam-ui/issues/186), [M8.5](https://github.com/pkkid/cam-ui/issues/187), [M8.6](https://github.com/pkkid/cam-ui/issues/188), [M8.7](https://github.com/pkkid/cam-ui/issues/189), [M8.8](https://github.com/pkkid/cam-ui/issues/190) |
+| [Feature stories](camera-settings.md#feature-stories) | [M8.9](https://github.com/pkkid/cam-ui/issues/191), [M8.10](https://github.com/pkkid/cam-ui/issues/192), [M8.11](https://github.com/pkkid/cam-ui/issues/193), [M8.12](https://github.com/pkkid/cam-ui/issues/194), [M8.13](https://github.com/pkkid/cam-ui/issues/195), [M8.14](https://github.com/pkkid/cam-ui/issues/196), [M8.15](https://github.com/pkkid/cam-ui/issues/197), [M8.16](https://github.com/pkkid/cam-ui/issues/198), [M8.17](https://github.com/pkkid/cam-ui/issues/199), [M8.18](https://github.com/pkkid/cam-ui/issues/200), [M8.19](https://github.com/pkkid/cam-ui/issues/201) |
+| [Integration and review](camera-settings.md#integration-and-review) | [M8.20](https://github.com/pkkid/cam-ui/issues/202), [M8.R](https://github.com/pkkid/cam-ui/issues/203) |

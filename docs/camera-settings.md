@@ -1,16 +1,16 @@
 # M8 | Per-camera settings
 
-Proposed for review · December 11, 2026 · [Interactive mockup](mockups/08-camera-settings.html) · [Roadmap](roadmap.md)
+Started December 11, 2026 · [Parent #182](https://github.com/pkkid/cam-ui/issues/182) · [Interactive mockup](mockups/08-camera-settings.html) · [Roadmap](roadmap.md)
 
 **Goal.** Open a camera, change what it watches, records or alerts on, and see what the camera actually accepted. Keep live video, listening and Talk working throughout. A slow settings request must never make a playing camera look offline.
 
 **First usable checkpoint (M8.1 to M8.8).** Deliver the searchable overview with today's working controls, device details and local preferences. Prove one complete write with Notifications, including a delayed or contradictory response. Then add the zone editor and event rules as the first new workflows. Enable each real device feature as its evidence permits. Unknown protocols for one camera must not hold up improvements for the others.
 
-M8 is a proposed separate milestone. M7's [streaming and release checks](wyze-streaming.md) stay open on their own terms. The numbers here are local story IDs. No GitHub issues or branches are implied by this draft.
+The maintainer approved M7 commit [`ecc1ca6`](https://github.com/pkkid/cam-ui/commit/ecc1ca6dae9765bb6db342493ae1fa7ff1eba0b7) as the baseline for `milestone/M8`. M7.R and its [streaming and release checks](wyze-streaming.md) remain open.
 
 ## What exists and what needs proof
 
-| Starting point on main | Consequence for M8 |
+| Starting point at `ecc1ca6` | Consequence for M8 |
 | --- | --- |
 | [Camera](ux/pages/camera.md) already mounts the player, control bar, Today strip, PTZ, details and actions. [ControlsSection](../src/renderer/src/features/camera/ControlsSection.tsx) optimistically changes switches. | Keep one mounted player. Share one confirmed value and pending state between the overview and every detail page. Preserve all current controls and shortcuts. |
 | [Wyze controls](../src/core/brands/wyze/controls.ts) cache device properties for ten minutes. [The engine](../src/core/engine.ts) caches queries separately, queues writes per camera and invalidates after a write. | A fresh UI query can still return old properties. Add targeted readback that goes through both layers. Avoid fetching details for every camera on the wall. |
@@ -20,7 +20,7 @@ M8 is a proposed separate milestone. M7's [streaming and release checks](wyze-st
 
 ### Support decisions
 
-Maintain a table under [wyze-api](wyze-api/endpoints.md) with one row per setting, model and applicable firmware range. Record account prerequisites, transport, read and write evidence separately, valid values, interactions, date, test and remaining manual check. Unknown model or firmware combinations inherit no speculative support.
+Maintain separate cloud and session tables under [wyze-api](wyze-api/endpoints.md) with one row per setting, model and applicable firmware range. Record account prerequisites, transport, read and write evidence separately, valid values, interactions, date, test and remaining manual check. Unknown model or firmware combinations inherit no speculative support.
 
 | Evidence | What the person sees |
 | --- | --- |
@@ -43,38 +43,127 @@ Use public documentation for behavior and permissible public protocol references
 
 ## Stories and dependencies
 
-Each numbered row is sized for a separate PR. “After” lists hard dependencies by M8 number. Independent rows can start as soon as their prerequisites land. Each row inherits the checks below. The first three can begin together.
+Use one PR per story into `milestone/M8`. Tick the task and add its PR number here. “After” lists hard dependencies. Independent stories can start as soon as their prerequisites land. Each story inherits the [shared checks](#acceptance-across-stories). Small additive registration and command catalogue edits are shared. Coordinate other shared changes with the lead. Paths starting with `settings/` are relative to `src/renderer/src/features/camera/`.
 
 ### Foundations and first usable release
 
-| ID | After | Scope and ownership | Acceptance |
-| --- | --- | --- | --- |
-| M8.1 | None | **Contracts.** Own `src/core/model.ts`, `backend.ts`, capability checks, command registration conventions and the settings section of the command catalogue. Define typed groups, availability, validation, pending outcomes and a small shared event type vocabulary. | Fixtures cover supported, read-only, unknown, temporarily unavailable and unentitled cases. Existing command shapes still pass. Give each feature its own module and registration point. |
-| M8.2 | None | **Cloud evidence.** Own the cloud support table. Inventory motion, recording, alert, lighting and account settings against existing captures, public sources and Wyze mappings. | Document the two-property motion write, missing reads, account restrictions and partial failure cases. For each feature identify a safe adapter candidate or the exact missing evidence. |
-| M8.3 | None | **Session and device evidence.** Own a separate session support table. Check zones, image, audio, light output, SD, Pan, doorbell and clock behavior against available sources and the local worker. | Record per-model routes, return data, grid geometry and limits where known. Flag physical checks separately. Include an explicit decision on the existing floodlight and disabled spotlight. No speculative frames. |
-| M8.4 | 1 | **Settings reads and writes.** Own `engine.ts`, `poll.ts`, Wyze cache lifecycle and the shared group query. Use Notifications as the reference implementation. | A warm ten-minute cache cannot hide an external change on refresh. An old account cannot repopulate the cache. Tests for old reads, queued edits, partial failure, logout and rate limits pass. Opening a category adds no device reads for unrelated cameras. |
-| M8.5 | 1 | **Camera shell.** Own `CameraView.tsx`, settings navigation, group composition, shared rows, draft controls and search. Build against typed demo fixtures. | Keyboard navigation, search, no matches, unsaved changes, camera switch, narrow layout and light/dark themes work. Opening a section does not remount video or capture arrow keys meant for controls. |
-| M8.6 | 1 | **Test fixtures.** Own the demo and fake entry points, deterministic fault controls and request counters. Provide v4, Pan, doorbell, floodlight and limited-permission profiles. | Tests can inject stale reads, accepted-but-unchanged writes, partial application, offline sessions, 429s, account changes and missing features. Fixtures reset between tests and never reach Wyze. |
-| M8.7 | 4, 5, 6 | **First end-to-end control.** Connect the overview, quick controls and existing actions. Reuse the shared confirm flow and pending state across views. | Toggle Notifications in demo and on the fake, cancel disabling it, simulate a false success, refresh and switch cameras mid-save. UI, CLI and MCP agree. Existing motion, PTZ, siren, restart, power and supported light controls remain reachable. |
-| M8.8 | 5 | **Device and playback.** Own Device & access and Advanced. Reuse `app.cameras.set` for local name, existing details, `stream.path.set` and `stream.quality.set`. Add relevant Wyze app guidance for firmware updates, RTSP, sharing, access history and Reset Services. | Device details stay accurate when offline. Local names preserve group and order. HD/SD and offered paths agree with the control bar and Settings. Only offer Auto quality if it actually clears a saved choice. No RTSP URLs or account details cross IPC. |
+- [ ] **M8.1 Contracts** ([#183](https://github.com/pkkid/cam-ui/issues/183))
+  - **After** Shared planning PR
+  - **Scope** Own `src/core/model.ts`, `backend.ts`, capability checks, command registration conventions and the settings section of the command catalogue. Define typed groups, availability, validation, pending outcomes and a small shared event type vocabulary.
+  - **Files** `src/core/model.ts`, `src/core/backend.ts`, `src/core/settings-groups/*` contracts, capability/registry tests, `docs/architecture/{commands,backends,data-model}.md`.
+  - **Acceptance** Fixtures cover supported, read-only, unknown, temporarily unavailable and unentitled cases. Existing command shapes still pass. Give each feature its own module and registration point.
+
+- [ ] **M8.2 Cloud evidence** ([#184](https://github.com/pkkid/cam-ui/issues/184))
+  - **After** Shared planning PR
+  - **Scope** Own the cloud support table. Inventory motion, recording, alert, lighting and account settings against existing captures, public sources and Wyze mappings.
+  - **Files** `docs/wyze-api/settings-cloud.md`.
+  - **Acceptance** Document the two-property motion write, missing reads, account restrictions and partial failure cases. For each feature identify a safe adapter candidate or the exact missing evidence.
+
+- [ ] **M8.3 Session and device evidence** ([#185](https://github.com/pkkid/cam-ui/issues/185))
+  - **After** Shared planning PR
+  - **Scope** Own a separate session support table. Check zones, image, audio, light output, SD, Pan, doorbell and clock behavior against available sources and the local worker.
+  - **Files** `docs/wyze-api/settings-session.md`.
+  - **Acceptance** Record per-model routes, return data, grid geometry and limits where known. Flag physical checks separately. Include an explicit decision on the existing floodlight and disabled spotlight. No speculative frames.
+
+- [ ] **M8.4 Settings reads and writes** ([#186](https://github.com/pkkid/cam-ui/issues/186))
+  - **After** M8.1
+  - **Scope** Own `engine.ts`, `poll.ts`, Wyze cache lifecycle and the shared group query. Use Notifications as the reference implementation.
+  - **Files** `src/core/{engine,poll}.ts`, `src/core/commands/camera-settings.ts`, `src/core/brands/wyze/{backend,controls,settings}.ts`, query/cache tests, `docs/architecture/wyze-client.md`.
+  - **Acceptance** A warm ten-minute cache cannot hide an external change on refresh. An old account cannot repopulate the cache. Tests for old reads, queued edits, partial failure, logout and rate limits pass. Opening a category adds no device reads for unrelated cameras.
+
+- [ ] **M8.5 Camera shell** ([#187](https://github.com/pkkid/cam-ui/issues/187))
+  - **After** M8.1
+  - **Scope** Own `CameraView.tsx`, settings navigation, group composition, shared rows, draft controls and search. Build against typed demo fixtures.
+  - **Files** `src/renderer/src/features/camera/{CameraView,VideoPane}.tsx`, `settings/{index,Shell,Navigation,Rows,Overview,drafts,search}.*`, shared settings UI tests and demo shots.
+  - **Acceptance** Keyboard navigation, search, no matches, unsaved changes, camera switch, narrow layout and light/dark themes work. Opening a section does not remount video or capture arrow keys meant for controls.
+
+- [ ] **M8.6 Test fixtures** ([#188](https://github.com/pkkid/cam-ui/issues/188))
+  - **After** M8.1
+  - **Scope** Own the demo and fake entry points, deterministic fault controls and request counters. Provide v4, Pan, doorbell, floodlight and limited-permission profiles.
+  - **Files** `src/core/demo/{backend,settings,fixtures}.*`, `test/fake-wyze/{server,fixtures,settings,README}.*`, test helpers and tests for deterministic failure profiles.
+  - **Acceptance** Tests can inject stale reads, accepted-but-unchanged writes, partial application, offline sessions, 429s, account changes and missing features. Fixtures reset between tests and never reach Wyze.
+
+- [ ] **M8.7 First end-to-end control** ([#189](https://github.com/pkkid/cam-ui/issues/189))
+  - **After** M8.4, M8.5, M8.6
+  - **Scope** Connect the overview, quick controls and existing actions. Reuse the shared confirm flow and pending state across views.
+  - **Files** `src/renderer/src/features/camera/{ControlsSection,ActionsSection}.tsx`, `settings/{QuickControls,useCameraWrite}.*`, current control tests, `test/e2e/camera-settings-fake.test.ts`.
+  - **Acceptance** Toggle Notifications in demo and on the fake, cancel disabling it, simulate a false success, refresh and switch cameras mid-save. UI, CLI and MCP agree. Existing motion, PTZ, siren, restart, power and supported light controls remain reachable.
+
+- [ ] **M8.8 Device and playback** ([#190](https://github.com/pkkid/cam-ui/issues/190))
+  - **After** M8.5
+  - **Scope** Own Device & access and Advanced. Reuse `app.cameras.set` for local name, existing details, `stream.path.set` and `stream.quality.set`. Add relevant Wyze app guidance for firmware updates, RTSP, sharing, access history and Reset Services.
+  - **Files** `src/renderer/src/features/camera/settings/{Device,Advanced,Playback}.*`, stream preference tests and `src/core/commands/stream.ts` if needed.
+  - **Acceptance** Device details stay accurate when offline. Local names preserve group and order. HD/SD and offered paths agree with the control bar and Settings. Only offer Auto quality if it actually clears a saved choice. No RTSP URLs or account details cross IPC.
 
 ### Feature stories
 
 Each feature owns its section under `src/renderer/src/features/camera/settings/`, its command module under `src/core/commands/`, demo behavior, domain fixtures and tests. Use the shared contracts from M8.1. The following stories include real adapters where the evidence is ready. A demo-only outcome must be labelled as such in the PR and review. Record remaining device work using the follow-up rule below.
 
-| ID | After | Scope | Acceptance |
-| --- | --- | --- | --- |
-| M8.9 | 3, 4, 5, 6 | **Detection zone.** Overlay the existing video. Support on/off, paint, erase, undo per stroke, select all, clear, count, Save and Cancel. | Derive grid size, orientation and bit order from the device contract. Round-trip asymmetric masks, including rotation, letterboxing and non-16×9 grids. Arrow keys and Space edit without PTZ or Talk. Disable editing without usable video. Reject empty active masks. Cancel and failed saves preserve confirmed state. |
-| M8.10 | 2, 3, 7 | **Detection controls.** Motion and sound sensitivity, tagging, motion warning and warning sound. | Honor actual bounds and steps. One slider commit sends one change. No audio plays on selection. Enabling an audible warning asks first. The motion master agrees with the overview. |
-| M8.11 | 2, 4, 5, 6 | **Event rules.** Own the Record/Notify matrix, motion and sound recording, All events vs Smart events, per-type recording and notification selections, and scheduling guidance. | Exercise person, friendly faces, pet, vehicle, package, other motion and sound. Filter by account and model. Preserve unknown flags and dormant choices. Apply only verified dependencies between columns. Report partial saves. Never silently turn off notifications or motion detection. |
-| M8.12 | 2, 7 | **Notifications and alarms.** Own push master, active summary, Manage link to the matrix, smoke and CO alarm sound detection. | All entry points reflect one master. Alarm recognition, general sound triggers, recorded audio and siren are distinct. Disabled alerts explain their effect. Integration checks the summary against M8.11. |
-| M8.13 | 3, 4, 5, 6 | **microSD recording.** Card status, capacity, free space, local recording, continuous vs events only. Link to the shared recorded-audio field. | Cover absent, full, unreadable and changing cards. Cloud recording and local mode remain independent. Stopping or narrowing recording asks first. Use `camera.sd.get` for card details when supported. |
-| M8.14 | 13 | **Format card.** Isolate `camera.sd.format` from routine writes. | A readable card alone grants no format permission. Wrong name, camera switch, changed card, cancelled confirm and insufficient access cause zero writes. Show progress and re-read status. Simulate interruption without automatic retry. Default to demo until independently proven safe. |
-| M8.15 | 3, 4, 5, 6 | **Image and audio.** Night vision mode, switch conditions, IR, status LED, rotate 180°, timestamp, logo and Record sound. Own the audio field used by Storage. | Conditional choices follow the reported modes. Rotation invalidates stale zone drafts. Changing recorded audio never unmutes playback or requests the PC microphone. Verify image controls against session availability. |
-| M8.16 | 2, 3, 4, 5, 6 | **Lighting.** Separate lamp output from automatic policy. Cover spotlight and floodlight, brightness, auto/manual, all motion, smart and custom triggers, plus ambient light. | An echo-only lamp fixture cannot qualify a model. No unsupported manual output switch. Test policy changes without firing the lamp. Record separate evidence for actual light, brightness and triggers before enabling each. |
-| M8.17 | 3, 4, 5, 6 | **Pan cameras.** Tracking, speed, home, reset position, Pan Scan and waypoint list. Keep editing waypoints in the mobile app until supported. | Only show supported operations. Preserve D-pad and Home. If scanning conflicts with a zone, explain the loss of coverage, require confirmation and retain the mask where supported. Test this interaction with M8.9 at integration. |
-| M8.18 | 2, 3, 4, 5, 6 | **Doorbells.** Chime type and ring notifications, with guidance for phone calls and quick responses. | Show valid chime choices only. No test ring on opening a page. Confirm disabling alerts. A doorbell without power control never inherits one from the standard camera panel. |
-| M8.19 | 3, 8 | **Advanced feasibility.** Check PC hardware decoding scope and camera clock sync separately. | Show an effective decoder status only if observable. If global or restart-bound, place a supported preference in app Settings and explain its scope. Never simulate a per-camera switch. For Sync time verify clock source, offset and result. Keep unproven operations guidance-only. |
+- [ ] **M8.9 Detection zone** ([#191](https://github.com/pkkid/cam-ui/issues/191))
+  - **After** M8.3, M8.4, M8.5, M8.6
+  - **Scope** Overlay the existing video. Support on/off, paint, erase, undo per stroke, select all, clear, count, Save and Cancel.
+  - **Files** `src/renderer/src/features/camera/settings/zone/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-zone.ts`, `test/fake-wyze/zone.ts`, matching tests and domain docs.
+  - **Acceptance** Derive grid size, orientation and bit order from the device contract. Round-trip asymmetric masks, including rotation, letterboxing and non-16×9 grids. Arrow keys and Space edit without PTZ or Talk. Disable editing without usable video. Reject empty active masks. Cancel and failed saves preserve confirmed state.
+
+- [ ] **M8.10 Detection controls** ([#192](https://github.com/pkkid/cam-ui/issues/192))
+  - **After** M8.2, M8.3, M8.7
+  - **Scope** Motion and sound sensitivity, tagging, motion warning and warning sound.
+  - **Files** `src/renderer/src/features/camera/settings/detection/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-detection.ts`, `test/fake-wyze/detection.ts`, matching tests and domain docs.
+  - **Acceptance** Honor actual bounds and steps. One slider commit sends one change. No audio plays on selection. Enabling an audible warning asks first. The motion master agrees with the overview.
+
+- [ ] **M8.11 Event rules** ([#193](https://github.com/pkkid/cam-ui/issues/193))
+  - **After** M8.2, M8.4, M8.5, M8.6
+  - **Scope** Own the Record/Notify matrix, motion and sound recording, All events vs Smart events, per-type recording and notification selections, and scheduling guidance.
+  - **Files** `src/renderer/src/features/camera/settings/rules/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-rules.ts`, `test/fake-wyze/rules.ts`, matching tests and domain docs.
+  - **Acceptance** Exercise person, friendly faces, pet, vehicle, package, other motion and sound. Filter by account and model. Preserve unknown flags and dormant choices. Apply only verified dependencies between columns. Report partial saves. Never silently turn off notifications or motion detection.
+
+- [ ] **M8.12 Notifications and alarms** ([#194](https://github.com/pkkid/cam-ui/issues/194))
+  - **After** M8.2, M8.7
+  - **Scope** Own push master, active summary, Manage link to the matrix, smoke and CO alarm sound detection.
+  - **Files** `src/renderer/src/features/camera/settings/alerts/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-alerts.ts`, `test/fake-wyze/alerts.ts`, matching tests and domain docs.
+  - **Acceptance** All entry points reflect one master. Alarm recognition, general sound triggers, recorded audio and siren are distinct. Disabled alerts explain their effect. Integration checks the summary against M8.11.
+
+- [ ] **M8.13 microSD recording** ([#195](https://github.com/pkkid/cam-ui/issues/195))
+  - **After** M8.3, M8.4, M8.5, M8.6
+  - **Scope** Card status, capacity, free space, local recording, continuous vs events only. Link to the shared recorded-audio field.
+  - **Files** `src/renderer/src/features/camera/settings/storage/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-storage.ts`, `test/fake-wyze/storage.ts`, matching tests and domain docs.
+  - **Acceptance** Cover absent, full, unreadable and changing cards. Cloud recording and local mode remain independent. Stopping or narrowing recording asks first. Use `camera.sd.get` for card details when supported.
+
+- [ ] **M8.14 Format card** ([#196](https://github.com/pkkid/cam-ui/issues/196))
+  - **After** M8.13
+  - **Scope** Isolate `camera.sd.format` from routine writes.
+  - **Files** `src/renderer/src/features/camera/settings/format/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-format.ts`, `test/fake-wyze/format.ts`, matching tests and domain docs.
+  - **Acceptance** A readable card alone grants no format permission. Wrong name, camera switch, changed card, cancelled confirm and insufficient access cause zero writes. Show progress and re-read status. Simulate interruption without automatic retry. Default to demo until independently proven safe.
+
+- [ ] **M8.15 Image and audio** ([#197](https://github.com/pkkid/cam-ui/issues/197))
+  - **After** M8.3, M8.4, M8.5, M8.6
+  - **Scope** Night vision mode, switch conditions, IR, status LED, rotate 180°, timestamp, logo and Record sound. Own the audio field used by Storage.
+  - **Files** `src/renderer/src/features/camera/settings/image/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-image.ts`, `test/fake-wyze/image.ts`, matching tests and domain docs.
+  - **Acceptance** Conditional choices follow the reported modes. Rotation invalidates stale zone drafts. Changing recorded audio never unmutes playback or requests the PC microphone. Verify image controls against session availability.
+
+- [ ] **M8.16 Lighting** ([#198](https://github.com/pkkid/cam-ui/issues/198))
+  - **After** M8.2, M8.3, M8.4, M8.5, M8.6
+  - **Scope** Separate lamp output from automatic policy. Cover spotlight and floodlight, brightness, auto/manual, all motion, smart and custom triggers, plus ambient light.
+  - **Files** `src/renderer/src/features/camera/settings/lights/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-lights.ts`, `test/fake-wyze/lights.ts`, matching tests and domain docs.
+  - **Acceptance** An echo-only lamp fixture cannot qualify a model. No unsupported manual output switch. Test policy changes without firing the lamp. Record separate evidence for actual light, brightness and triggers before enabling each.
+
+- [ ] **M8.17 Pan cameras** ([#199](https://github.com/pkkid/cam-ui/issues/199))
+  - **After** M8.3, M8.4, M8.5, M8.6
+  - **Scope** Tracking, speed, home, reset position, Pan Scan and waypoint list. Keep editing waypoints in the mobile app until supported.
+  - **Files** `src/renderer/src/features/camera/settings/pan/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-pan.ts`, `test/fake-wyze/pan.ts`, matching tests and domain docs.
+  - **Acceptance** Only show supported operations. Preserve D-pad and Home. If scanning conflicts with a zone, explain the loss of coverage, require confirmation and retain the mask where supported. Test this interaction with M8.9 at integration.
+
+- [ ] **M8.18 Doorbells** ([#200](https://github.com/pkkid/cam-ui/issues/200))
+  - **After** M8.2, M8.3, M8.4, M8.5, M8.6
+  - **Scope** Chime type and ring notifications, with guidance for phone calls and quick responses.
+  - **Files** `src/renderer/src/features/camera/settings/doorbell/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-doorbell.ts`, `test/fake-wyze/doorbell.ts`, matching tests and domain docs.
+  - **Acceptance** Show valid chime choices only. No test ring on opening a page. Confirm disabling alerts. A doorbell without power control never inherits one from the standard camera panel.
+
+- [ ] **M8.19 Advanced feasibility** ([#201](https://github.com/pkkid/cam-ui/issues/201))
+  - **After** M8.3, M8.8
+  - **Scope** Check PC hardware decoding scope and camera clock sync separately.
+  - **Files** Advanced playback section under `src/renderer/src/features/camera/settings/`, `docs/wyze-api/clock-and-decoder.md`, corresponding command and tests if verified.
+  - **Acceptance** Show an effective decoder status only if observable. If global or restart-bound, place a supported preference in app Settings and explain its scope. Never simulate a per-camera switch. For Sync time verify clock source, offset and result. Keep unproven operations guidance-only.
 
 ### Bringing a feature to real cameras
 
@@ -87,10 +176,17 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 
 ### Integration and review
 
-| ID | After | Scope | Acceptance |
-| --- | --- | --- | --- |
-| M8.20 | 7 through 19 | **Integration and regression.** Own cross-section behavior, access tests, final UX documentation and support matrix reconciliation. | All scenarios below pass. Every setting has a recorded disposition per relevant profile. Ship a list of what works directly, what needs the mobile app and what remains unknown. |
-| M8.R | 20 and any device enablement selected for this release | **Maintainer review.** Collect manual checks in `docs/reviews/M8.md` and review evidence against each advertised capability. | Record tested model and firmware ranges without identifiers. Remove or withhold failed mappings. List remaining gaps with owners and evidence needed. Maintainer decides release and merge. |
+- [ ] **M8.20 Integration and regression** ([#202](https://github.com/pkkid/cam-ui/issues/202))
+  - **After** M8.7 through M8.19
+  - **Scope** Own cross-section behavior, access tests, final UX documentation and support matrix reconciliation.
+  - **Files** `test/e2e/settings-*.test.ts`, security and regression tests, `docs/ux/pages/camera.md`, `docs/wyze-api/settings-*.md`, narrowly scoped integration fixes.
+  - **Acceptance** All scenarios below pass. Every setting has a recorded disposition per relevant profile. Ship a list of what works directly, what needs the mobile app and what remains unknown.
+
+- [ ] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203))
+  - **After** M8.20 and any device enablement selected for this release
+  - **Scope** Collect manual checks in `docs/reviews/M8.md` and review evidence against each advertised capability.
+  - **Files** `docs/reviews/M8.md`, `docs/roadmap.md`, `docs/camera-settings.md`.
+  - **Acceptance** Record tested model and firmware ranges without identifiers. Remove or withhold failed mappings. List remaining gaps with owners and evidence needed. Maintainer decides release and merge.
 
 ### How to divide the work
 
@@ -99,7 +195,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 - **Keep shared edits small.** Each feature adds one registration and a small catalogue entry. The contract owner handles changes to shared types and backend interfaces. The shell owner handles shared navigation and player edits. The fixture owner handles fake routing. Place feature logic in separate files. Serialize edits to the same Wyze mapping or worker dispatcher. Avoid concurrent rewrites of shared tables.
 - **Link sections by capability.** Register destinations and fields once. Hide links until their targets land. M8.11 owns per-type notification choices, M8.12 owns the master and M8.15 owns recorded audio. M8.20 checks the combined behavior. No second copy of a setting.
 - **Split out device work when needed.** For a large adapter or one awaiting evidence, create a follow-up per feature and model family. Depend on the relevant evidence and feature stories. Name the missing proof, supported firmware, route, negative fixture and acceptance test. Keep the item blocked until evidence exists. Promote a mapping only after its checks pass. A missing lamp command cannot block unrelated controls.
-- **GitHub handoff.** After approval, create a parent and numbered sub-issues in `pkkid/cam-ui` on [project 7](https://github.com/users/pkkid/projects/7). Include the relevant mockup section, dependencies, file owner, acceptance checks and manual evidence in each. Track blocked-by relationships and board status. Use one PR per story into `milestone/M8`, with the maintainer owning final merge. The plan, roadmap and mockup must be available on the shared base before parallel work starts.
+- **GitHub handoff.** Track dependencies and status under [#182](https://github.com/pkkid/cam-ui/issues/182) on [project 7](https://github.com/users/pkkid/projects/7). Include the relevant mockup section, dependencies, file owner, acceptance checks and manual evidence in each story. Start parallel work once the plan, roadmap and mockup land on the shared base. Only the maintainer merges the final milestone PR into `main`.
 
 ## Acceptance across stories
 
