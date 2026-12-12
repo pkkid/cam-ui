@@ -98,6 +98,18 @@ export async function idKeyOf(ctx: WyzeContext): Promise<string> {
   return made;
 }
 
+// See docs/wyze-api/settings-cloud.md. The companion app checks firmware
+// and service eligibility. An app instruction never enables an operation.
+function guidance(model: string): M.Camera["guidance"] {
+  if (!modelInfo(model).path) return;
+  const topics: M.CameraGuidance[] = ["firmware_updates", "sharing"];
+  if (model === "HL_CAM4") topics.push("access_history");
+  topics.push("reset_services");
+  // Legacy RTSP models and Pan v3 (Wyze firmware notes, 2026-02-02).
+  if (["WYZEC1-JZ", "WYZE_CAKP2JFUS", "WYZECP1_JEF", "HL_PAN3"].includes(model)) topics.push("rtsp");
+  return { app: "Wyze app", topics };
+}
+
 /** One listed device to a Camera, or null when it is not a camera. */
 export function toCamera(d: WyzeDevice, idKey: string): M.Camera | null {
   const mac = str(d.mac);
@@ -119,6 +131,7 @@ export function toCamera(d: WyzeDevice, idKey: string): M.Camera | null {
     lanIp: str(params.ip),
     signalDbm: null,
     capabilities,
+    guidance: guidance(model),
     settings: { motionDetection: null, notifications: null, nightVision: null, statusLight: null, flipped: null },
     path,
     thumbnailAt: typeof thumbTs === "number" && thumbTs > 0 ? new Date(thumbTs).toISOString() : null,

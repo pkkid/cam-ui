@@ -67,9 +67,26 @@ so the player and Today retain their space even in short windows.
   changes leaves without saving. Instant switches keep their own
   confirmation flow.
 - Current categories include Detection, Notifications, Lighting, Pan &
-  tilt, Image and Device details. Each appears only with content. Image
+  tilt, Image, Advanced and Device & access. Each appears only with content. Image
   groups Night vision, Status light, Flip picture and Logo where supported.
   Lighting offers Spotlight or Floodlight.
+- **Device & access** shares Details and Actions with the overview. The
+  camera name is local to this computer. Save changes only the name
+  (`app.cameras.set`), preserving group, order, visibility, path and quality.
+  Clear the field and save to restore the account name. Cancel discards
+  the draft. Offline, the network details are the last report. The stream
+  path can still explain a choice, but route, resolution and bitrate
+  require a live stream.
+- **Advanced** shows this camera's playback preferences on this computer.
+  Stream path offers Auto and the same paths as Settings, Cameras
+  (`stream.path.set`). Video quality shares HD and SD with the control
+  bar (`stream.quality.set`). HD is the default. Choosing HD saves it.
+  These choices describe preferences. Details shows what is playing.
+- **Wyze app** sections contain instructions only. Device & access covers
+  firmware, sharing, Device Access History on Cam v4 and a warning about
+  Reset Services if offered. Advanced points to RTSP on applicable models.
+  The app checks firmware and service availability. Cam UI never requests
+  sharing records, access history or RTSP credentials for these pages.
 
 The unfiltered overview also keeps these sections available directly,
 stacked 24px apart in the usual section cards.
