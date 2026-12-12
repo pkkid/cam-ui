@@ -197,3 +197,35 @@ it("rejects stale post-write verification and discards an earlier read that arri
   expect(await pending).toMatchObject({ ok: false, error: { code: "brand_error" } });
   expect(write).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["cli", chime, silence, { chime: { value: "off" } }],
+  ["mcp", ring, mute, { ringNotifications: { value: false } }],
+] as const)("rechecks the %s host grant while %s waits in the camera queue", async (surface, id, edit, fields) => {
+  const { backend, read, write } = fixture();
+  const settings = memorySettings({ cliAccess: "changes", mcpAccess: "changes" });
+  const authorize = vi.fn(accessControl(settings, surface).authorize);
+  const engine = demoEngine({ backend, settings, surface, authorize });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const action = vi.spyOn(backend, "runAction").mockReturnValueOnce(gate);
+  const first = engine.execute("camera.restart", { camera, confirm: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(action).toHaveBeenCalledOnce();
+
+  const params = { ...edit, confirm: true };
+  const queued = engine.execute(id, params);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(authorize.mock.calls.map(([cmd]) => cmd.spec.id)).toEqual(["camera.restart", id]);
+  await settings.update({ cliAccess: "read", mcpAccess: "read" });
+  release();
+  expect(await first).toMatchObject({ ok: true });
+  expect(await queued).toMatchObject({ ok: false, error: { code: "access_denied" } });
+  expect(read).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+
+  await settings.update({ cliAccess: "changes", mcpAccess: "changes" });
+  expect(await runOk(id, params, engine)).toMatchObject({ camera, fields });
+  expect(read.mock.calls).toEqual(Array(2).fill([camera, { fresh: true, verify: true }]));
+  expect(write).toHaveBeenCalledOnce();
+});

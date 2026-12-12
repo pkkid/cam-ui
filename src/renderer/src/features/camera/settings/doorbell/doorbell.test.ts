@@ -1,12 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup as html } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { runOk } from "../../../../../../core/commands/testkit";
 import { DEMO_IDS } from "../../../../../../core/demo";
 import type { CameraView } from "../../../../../../core/model";
 import { actionRows } from "../../ActionsSection";
 import { cameraCategories, searchCategories } from "../search";
-import { DoorbellPage } from ".";
+import { QuickControls } from "../QuickControls";
+import type { CameraSwitch } from "../useCameraWrite";
+import { DoorbellPage, PausedPush } from ".";
 
 const get = (camera: string) => runOk<CameraView>("camera.get", { camera });
 const hits = (camera: CameraView, query: string) =>
@@ -41,4 +43,18 @@ it("renders app instructions once without a group query, switch, action, or exte
   expect(page).toContain("Wyze app");
   expect(page).toContain("Doorbell calls");
   expect(page).not.toMatch(/Quick responses|Retry|<button|<a |<input|Chime|Ring notifications/);
+});
+
+it("links to Notifications only when the shared push master is confirmed off", () => {
+  const control: CameraSwitch = {
+    hidden: false, saving: false, loading: false, change: vi.fn(), refresh: vi.fn(),
+    field: { availability: "supported", value: true },
+  };
+  const render = (notifications: CameraSwitch) => html(createElement(QuickControls.Provider,
+    { value: { notifications, motionDetection: control } }, createElement(PausedPush, { open: vi.fn() })));
+  const off = { ...control, saving: true, edit: { confirmed: false, draft: true } };
+  expect(render(off)).toContain("Push alerts paused");
+  expect(render({ ...control, saving: true, edit: { confirmed: true, draft: false } })).toBe("");
+  expect(render({ ...off, readError: { code: "brand_error", message: "Unavailable" } })).toBe("");
+  expect(render({ ...off, hidden: true })).toBe("");
 });

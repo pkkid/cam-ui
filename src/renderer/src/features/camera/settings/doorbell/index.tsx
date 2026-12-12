@@ -11,6 +11,7 @@ import type { Doorbell, DoorbellEdit } from "../../../../../../core/settings-gro
 import { useConfirm } from "../../ControlsSection";
 import { useCameraDraft } from "../drafts";
 import { QuickControls } from "../QuickControls";
+import { ruleMasters } from "../rules/choices";
 import { FieldRow, SettingRow, UnavailableRow } from "../Rows";
 import type { Category, SettingsPageProps } from "../search";
 
@@ -59,9 +60,17 @@ export function DoorbellPage({ camera, link }: SettingsPageProps) {
   );
 }
 
+export function PausedPush({ open }: { open: () => void }) {
+  const { notifications } = ruleMasters(use(QuickControls));
+  if (notifications !== false) return null;
+  return (
+    <SettingRow title="Push alerts paused" description="Turn on Notifications to receive ring and event alerts.">
+      <Button size="tool" variant="outline" onClick={open}>Notifications</Button>
+    </SettingRow>
+  );
+}
+
 function DoorbellControls({ camera, alerts }: { camera: CameraView; alerts?: () => void }) {
-  const master = use(QuickControls)?.notifications;
-  const push = master?.edit?.confirmed ?? (master?.field && "value" in master.field ? master.field.value : undefined);
   const { data, error, loading, refetch } = useQuery<Doorbell>("camera.settings.get", { camera: camera.id, group: "doorbell" });
   const { confirm, dialog } = useConfirm();
   const [edit, setEdit] = useState<DoorbellEdit | null>(null);
@@ -156,10 +165,8 @@ function DoorbellControls({ camera, alerts }: { camera: CameraView; alerts?: () 
               {field => <Switch aria-label="Ring notifications" checked={field.value} disabled={disabled}
                 onCheckedChange={value => change({ key: "ringNotifications", expected: field.value, value })} />}
             </FieldRow>}
-            {alerts && "value" in data.fields.ringNotifications && camera.capabilities.includes("ring_notifications") && push === false &&
-              <SettingRow title="Push alerts paused" description="Turn on Notifications to receive ring and event alerts.">
-                <Button size="tool" variant="outline" onClick={alerts}>Notifications</Button>
-              </SettingRow>}
+            {alerts && "value" in data.fields.ringNotifications && camera.capabilities.includes("ring_notifications") &&
+              <PausedPush open={alerts} />}
           </>}
       </Card>
       {dialog}
