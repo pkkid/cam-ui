@@ -135,7 +135,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/format/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-format.ts`, `test/fake-wyze/format.ts`, matching tests and domain docs.
   - **Acceptance** A readable card alone grants no format permission. Wrong name, camera switch, changed card, cancelled confirm and insufficient access cause zero writes. Show progress and re-read status. Simulate interruption without automatic retry. Default to demo until independently proven safe.
 
-- [ ] **M8.15 Image and audio** ([#197](https://github.com/pkkid/cam-ui/issues/197))
+- [x] **M8.15 Image and audio** ([#197](https://github.com/pkkid/cam-ui/issues/197)) ✅ [PR #213](https://github.com/pkkid/cam-ui/pull/213)
   - **After** M8.3, M8.4, M8.5, M8.6
   - **Scope** Night vision mode, switch conditions, IR, status LED, rotate 180°, timestamp, logo and Record sound. Own the audio field used by Storage.
   - **Files** `src/renderer/src/features/camera/settings/image/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-image.ts`, `test/fake-wyze/image.ts`, matching tests and domain docs.

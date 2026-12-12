@@ -1,9 +1,10 @@
-import { Bell, Cctv, Grid3X3, HardDrive, Lightbulb, Moon, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Bell, Cctv, Grid3X3, HardDrive, Lightbulb, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
 import { actionRows } from "../ActionsSection";
 import { controlRows, type ControlRow } from "../ControlsSection";
+import { imageCategory } from "./image/ImagePage";
 import { detailRows } from "../DetailsSection";
 import { Advanced } from "./Advanced";
 import { Device, guidanceRows } from "./Device";
@@ -57,8 +58,8 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
   });
   add("lights", "Lighting", Lightbulb, ["spotlight", "floodlight"], "lamp");
   if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
-  add("image", "Image", Moon, ["nightVision", "statusLight", "flipped", "logo"],
-    [rows.some(r => r.key === "flipped") && "rotate 180 upside down", rows.some(r => r.key === "logo") && "watermark"].filter(Boolean).join(" "));
+  const image = imageCategory(camera);
+  if (image) categories.push(image);
   const { paths, quality } = playbackOptions(camera);
   const services = guidanceRows(camera, "advanced");
   const playback = [paths && "Stream path", quality && "Video quality", ...services.map(([title]) => title)].filter(Boolean);

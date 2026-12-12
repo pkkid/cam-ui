@@ -67,8 +67,7 @@ so the player and Today retain their space even in short windows.
   changes leaves without saving. Instant switches keep their own
   confirmation flow.
 - Current categories include Detection, Notifications, Lighting, Pan &
-  tilt, Image, Advanced and Device & access. Each appears only with content. Image
-  groups Night vision, Status light, Flip picture and Logo where supported.
+  tilt, Image & audio, Advanced and Device & access. Each appears only with content.
   Lighting offers Spotlight or Floodlight.
 - **Device & access** shares Details and Actions with the overview. The
   camera name is local to this computer. Save changes only the name
@@ -108,6 +107,19 @@ Save checks for at least one active square and asks before excluding any
 previously watched square. A failed save keeps the draft. Reload reads
 the camera again and keeps the draft if the saved state is unchanged.
 Moving or rotating the camera invalidates edits based on the old view.
+
+**Image & audio** (demo) shares Night vision with Quick controls. Switch
+at is available on Auto. Dusk starts earlier than Dark. Infrared lights
+use the camera's available choices on Auto or On. Other modes keep the
+saved choices visible but disabled. Picture groups Rotate 180°, Show
+timestamp and Show logo. A disconnected logo control explains that it
+needs a live session. Rotation changes the orientation used to validate
+detection zones. Camera status light is independent of infrared lights.
+
+**Record sound** is the single recording audio setting shared with Storage.
+Turning it off asks first. Listening, Talk, microphone permission and sound
+detection are independent. Demo settings change the saved configuration
+for this session. They do not alter the bundled video or create recordings.
 
 The unfiltered overview also keeps these sections available directly,
 stacked 24px apart in the usual section cards.

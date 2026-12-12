@@ -20,6 +20,7 @@ import { CAPABILITIES } from "../model";
 import { addDemoRules, demoRuleWriter } from "./camera-rules";
 import { createFixtures, type DemoAccount, type DemoCamera, type DemoExtras, type DemoFixtures, DEMO_IDS, findCamera, rng } from "./fixtures";
 import { applyScenario, type ReadMode, type ScenarioName } from "./scenario";
+import { createDemoImage } from "./camera-image";
 import { demoSettings } from "./settings";
 import { demoZones, registerZones } from "./camera-zone";
 import { demoStorage } from "./camera-storage";
@@ -174,6 +175,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
   let nextLive: number;
   let liveSeq: number;
 
+  const image = createDemoImage(opts.readOnlyCamera);
   const reset = (name: ScenarioName) => {
     scenario = name;
     fx = createFixtures(now(), seed);
@@ -181,6 +183,7 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
     const effect = applyScenario(fx, name, now());
     addDemoRules(fx);
     for (const { camera } of fx.cameras) if (camera.capabilities.includes("sd_card")) camera.capabilities.push("sd_recording");
+    image.reset(fx);
     const shared = opts.readOnlyCamera && findCamera(fx, opts.readOnlyCamera);
     if (shared) shared.camera.capabilities = shared.camera.capabilities.filter((c) => ["quality", "stream_path", "events"].includes(c));
     signedIn = effect.signedIn;
@@ -448,10 +451,19 @@ export function createDemoBackend(opts: DemoBackendOptions = {}): DemoBackend {
       return { camera, url: `demo://${dc.scene}`, path };
     },
 
-    settings: { ...demoSettings(world, requireSignedIn, opts.readOnlyCamera), zone: zones.read, storage: storage.storage },
+    settings: {
+      ...demoSettings(world, requireSignedIn, opts.readOnlyCamera, (id) => image.fields(world, backend, id)),
+      zone: zones.read,
+      storage: storage.storage,
+    },
     setDetectionZone: zones.write,
     setRules: demoRuleWriter(world, requireSignedIn),
     setSdRecording: storage.setSdRecording,
+    setImage: async (id, update) => {
+      await gate();
+      requireSignedIn();
+      image.write(world, backend, id, update);
+    },
     setProperty,
     runAction,
 

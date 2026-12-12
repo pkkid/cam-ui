@@ -144,6 +144,7 @@ export interface Backend {
   setDetectionZone?(id: M.CameraId, change: import("./settings-groups/camera-zone").ZoneChange): Promise<void>;
   setRules?(id: M.CameraId, expected: RuleValues, value: RuleValues, assertCurrent: () => void): Promise<void>;
   setSdRecording?(camera: M.CameraId, expected: Baseline, next: Recording): Promise<void>;
+  setImage?(id: M.CameraId, update: import("./settings-groups/camera-image").ImageUpdate): Promise<void>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
@@ -173,7 +174,7 @@ export interface Backend {
   accountInfo?(): Promise<M.AccountInfo>;
 }
 
-export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
+export type OptionalMethod = "setDetectionZone" | "setRules" | "setSdRecording" | "setImage" | "setProperty" | "runAction" | "events" | "eventMedia" | "deleteEvents";
 
 /**
  * The backend method each capability needs, or null when the stream server
@@ -196,6 +197,10 @@ export const CAPABILITY_METHODS: Record<M.Capability, OptionalMethod | null> = {
   detection_zone: "setDetectionZone",
   notifications: "setProperty",
   night_vision: "setProperty",
+  night_switch: "setImage",
+  infrared: "setImage",
+  timestamp: "setImage",
+  record_sound: "setImage",
   status_light: "setProperty",
   flip: "setProperty",
   logo: null,
