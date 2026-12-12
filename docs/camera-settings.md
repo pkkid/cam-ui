@@ -71,7 +71,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **Files** `src/core/{engine,poll}.ts`, `src/core/commands/camera-settings.ts`, `src/core/brands/wyze/{backend,controls,settings}.ts`, query/cache tests, `docs/architecture/wyze-client.md`.
   - **Acceptance** A warm ten-minute cache cannot hide an external change on refresh. An old account cannot repopulate the cache. Tests for old reads, queued edits, partial failure, logout and rate limits pass. Opening a category adds no device reads for unrelated cameras.
 
-- [ ] **M8.5 Camera shell** ([#187](https://github.com/pkkid/cam-ui/issues/187))
+- [x] **M8.5 Camera shell** ([#187](https://github.com/pkkid/cam-ui/issues/187)) ✅ ([#209](https://github.com/pkkid/cam-ui/pull/209))
   - **After** M8.1
   - **Scope** Own `CameraView.tsx`, settings navigation, group composition, shared rows, draft controls and search. Build against typed demo fixtures.
   - **Files** `src/renderer/src/features/camera/{CameraView,VideoPane}.tsx`, `settings/{index,Shell,Navigation,Rows,Overview,drafts,search}.*`, shared settings UI tests and demo shots.
