@@ -135,6 +135,15 @@ const SETTINGS_SECTIONS = ["appearance", "wall", "cameras", "account", "agents",
 
 export const SHOTS: Record<string, Shot[]> = {
   "camera-zone": (["dark", "light"] as const).flatMap(zoneShots),
+  "camera-detection": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const route = "#/camera/wyze%3A02DE00000002";
+    const before = readFileSync(new URL("./detection.js", import.meta.url), "utf8");
+    const crop = '[data-slot="camera-panel"]';
+    return [
+      { out: `detection-wide-${theme}.png`, route, theme, size: "1360x710", before, crop },
+      { out: `detection-narrow-${theme}.png`, route, theme, size: "740x710", before, crop },
+    ];
+  }),
   /** M1.10: each Settings section, dark and light. */
   settings: SETTINGS_SECTIONS.flatMap((s) => [settingsSection("dark", s), settingsSection("light", s)]),
 

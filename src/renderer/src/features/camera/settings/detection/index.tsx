@@ -25,8 +25,8 @@ const sounds = { voice: "Voice message", tone: "Wyze tone" };
 const display = (v: DetectionValue) => typeof v === "string" ? sounds[v] : typeof v === "boolean" ? v ? "On" : "Off" : v;
 
 // The zone feature owns its capability and destination. Both must be present.
-const hasZone = (capabilities: readonly string[]) => capabilities.includes("detection_zone");
-export function zoneLink(capabilities: readonly string[], link: SettingsPageProps["link"]) {
+const hasZone = (capabilities: readonly Capability[]) => capabilities.includes("detection_zone");
+export function zoneLink(capabilities: readonly Capability[], link: SettingsPageProps["link"]) {
   return hasZone(capabilities) ? link("zone") : undefined;
 }
 
