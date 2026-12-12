@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ACCESS_SETTING, accessControl } from "../access";
 import { createDemoBackend, createDemoStreams, DEMO_IDS } from "../demo";
+import { memorySettings } from "../engine";
 import { BackendError } from "../errors";
 import type { SettingsSnapshot } from "../model";
+import { allCommands } from "../registry";
 import { demoEngine, runErr, runOk } from "./testkit";
 
 const camera = DEMO_IDS.driveway;
@@ -140,4 +143,24 @@ describe("verified settings", () => {
     expect(await runErr(set, { camera, enabled: true }, engine)).toMatchObject({ code: "network_error", detail: { setting: { state: "unverified", reason: "timeout" } } });
     expect(write).toHaveBeenCalledTimes(2);
   });
+});
+
+it.each(["cli", "mcp"] as const)("checks every settings command against the current %s grant before validation or I/O", async surface => {
+  const backend = createDemoBackend();
+  const list = vi.spyOn(backend, "cameras");
+  const settings = memorySettings();
+  const { authorize } = accessControl(settings, surface);
+  const engine = demoEngine({ backend, settings, surface, authorize });
+  const commands = allCommands().filter(spec => spec.cameraSettings);
+  expect(commands.map(c => c.id)).toEqual(expect.arrayContaining([get, set, "camera.sd.format", "camera.ptz_scan.set"]));
+  for (const level of ["off", "read", "changes", "full"] as const) {
+    await settings.update({ [ACCESS_SETTING[surface]]: level });
+    for (const command of commands) {
+      const allowed = level === "full" || (level === "changes" && command.id !== "camera.sd.format")
+        || (level === "read" && [get, "camera.sd.get"].includes(command.id));
+      const err = await runErr(command.id, {}, engine);
+      expect(err.code, command.id + " / " + level).toBe(allowed ? "bad_params" : "access_denied");
+    }
+  }
+  expect(list).not.toHaveBeenCalled();
 });

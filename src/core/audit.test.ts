@@ -302,3 +302,17 @@ it.each(["cli", "mcp"] as const)("redacts both masks from rejected %s inputs bef
   expect(JSON.parse(text).params).toEqual({ ...params, mask: "[removed]", expected: { enabled: false, mask: "[removed]" } });
   expect(redactParams({ MASK: "hidden", unmasked: true })).toEqual({ MASK: "[removed]", unmasked: true });
 });
+
+it.each(["cli", "mcp"] as const)("omits private device data from rejected %s settings requests", async surface => {
+  const log = memoryAudit();
+  const engine = createEngine({ backends: [createDemoBackend()], surface, onExecuted: auditHook(log) });
+  const raw = {
+    property_list: [{ pid: "P1047", value: "planted-property" }],
+    faceIdentities: ["planted-person"], access_history: [{ viewer: "planted-viewer" }],
+    token: "planted-key", stream: "rtsp://planted.invalid/live",
+  };
+  const reply = await engine.execute("camera.settings.get", { camera: "Driveway", group: "rules", raw });
+  expect(reply).toMatchObject({ ok: false, error: { code: "bad_params" } });
+  expect(log.entries).toMatchObject([{ surface, code: "bad_params", params: { group: "rules" } }]);
+  expect(JSON.stringify([reply, log.entries])).not.toMatch(/planted|P1047|rtsp:/);
+});

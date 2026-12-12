@@ -32,7 +32,7 @@ import type { Backend } from "../src/core/backend";
 import { createDemoBackend, DEMO_IDS } from "../src/core/demo";
 import { createEngine, type Engine, memorySettings } from "../src/core/engine";
 import { BackendError } from "../src/core/errors";
-import type { CameraId, StreamPath, StreamStatus } from "../src/core/model";
+import type { CameraId, SettingsGroup, StreamPath, StreamStatus } from "../src/core/model";
 import { createLiveStreams, type ListStreamServer } from "../src/core/session";
 import type { StreamCamera } from "../src/core/streams";
 
@@ -175,8 +175,20 @@ const EXTRA: Record<string, Record<string, unknown>> = {
   "stream.quality.set": { quality: "sd" },
   "stream.path.set": { path: "webrtc" },
 };
+// Each group must actually return a typed snapshot on one eligible fixture.
+// Also exercise a source pasted into the camera field on every surface.
+const settingsCameras: Record<SettingsGroup, CameraId> = {
+  alerts: PINNED, detection: PINNED, rules: PINNED, doorbell: PINNED, zone: PINNED,
+  pan: DEMO_IDS.nursery, image: DEMO_IDS.driveway, lights: DEMO_IDS.driveway, storage: DEMO_IDS.driveway,
+};
+const settingsReads = [
+  ...Object.entries(settingsCameras).map(([group, camera]) => ({ group, camera })),
+  { group: "alerts", camera: SIGNAL_URL },
+];
+
 /** Params for each run of `info`: per camera when it takes one, else once. */
 const argsFor = (info: { id: string; params: unknown }, extra: Record<string, unknown> = {}): Record<string, unknown>[] => {
+  if (info.id === "camera.settings.get") return settingsReads;
   const props = (info.params as { properties?: Record<string, unknown> }).properties ?? {};
   if ("camera" in props) return CAMERAS.map((camera) => ({ camera, ...EXTRA[info.id] }));
   if ("cameras" in props) return [{ cameras: CAMERAS }];
@@ -287,7 +299,10 @@ describe("signaling secrets never reach a surface", () => {
     const event = { event: listed.result[0]?.id };
     expect(event.event).toBeTruthy();
     for (const c of commands.filter((c) => c.scope === "camera")) {
-      for (const args of argsFor(c, event)) await ipc(c.id, args);
+      for (const args of argsFor(c, event)) {
+        const reply = await ipc(c.id, args);
+        if (c.id === "camera.settings.get") expect(reply.ok, String(args.group)).toBe(args.camera !== SIGNAL_URL);
+      }
     }
     for (const id of ["app.info", "app.settings.get", "app.audit.list", "account.get", "auth.status"]) await ipc(id);
     expect((await status(PINNED))?.path).toBe("webrtc");
@@ -333,10 +348,15 @@ describe("signaling secrets never reach a surface", () => {
       mcpOut.push(tools);
       const exposed = new Set(tools.map((t) => t.name));
       expect(exposed).toContain("stream_status");
+      expect(exposed).toContain("camera_settings_get");
       for (const c of commands) {
         const name = c.id.replace(/\./g, "_");
         if (!exposed.has(name)) continue;
-        for (const args of c.scope === "camera" ? argsFor(c, event) : [{}]) mcpOut.push(await client.callTool({ name, arguments: args }));
+        for (const args of c.scope === "camera" ? argsFor(c, event) : [{}]) {
+          const answer = await client.callTool({ name, arguments: args });
+          if (c.id === "camera.settings.get") expect(!!answer.isError, String(args.group)).toBe(args.camera === SIGNAL_URL);
+          mcpOut.push(answer);
+        }
       }
       s.state.fail = new BackendError("brand_error", LEAKY_MESSAGE);
       mcpOut.push(await client.callTool({ name: "stream_restart", arguments: { camera: PINNED } }));
@@ -353,6 +373,10 @@ describe("signaling secrets never reach a surface", () => {
     let cliOut = "";
     const io = { stdout: (t: string) => void (cliOut += t), stderr: (t: string) => void (cliOut += t) };
     for (const format of ["json", "table"]) {
+      for (const params of settingsReads) {
+        const code = await runCli(["--no-color", "--format", format, "run", "camera.settings.get", "--params", JSON.stringify(params)], io, host);
+        expect(code === 0, params.group).toBe(params.camera !== SIGNAL_URL);
+      }
       for (const id of ["camera.list", "stream.status"]) await runCli(["--no-color", "--format", format, "run", id], io, host);
       for (const camera of CAMERAS) {
         for (const [id, extra] of [["camera.get", {}], ["stream.status", {}], ["stream.restart", {}], ["stream.quality.set", { quality: "hd" }], ["stream.path.set", { path: "webrtc" }]] as const) {

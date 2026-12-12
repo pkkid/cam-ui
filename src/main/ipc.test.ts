@@ -376,3 +376,24 @@ describe("allowPermission", () => {
     expect(allowPermission({ ...mic, permission: "geolocation" }, ctx)).toBe(false);
   });
 });
+
+it("withholds malformed settings and private data before a group result reaches IPC", async () => {
+  const backend = createDemoBackend();
+  const rules = backend.settings!.rules!;
+  const ipc = fakeIpc();
+  const engine = createEngine({ backends: [backend] });
+  registerIpc(ipc.main, { engine, isAppUrl: url => url === APP_URL, broadcast: ipc.broadcast, setTitlebarColors: vi.fn() });
+  const cam = createCamBridge(ipc.renderer, "linux");
+  const read = () => cam.execute("camera.settings.get", { camera: DEMO_IDS.driveway, group: "rules" });
+  expect(await read()).toMatchObject({ ok: true, result: { fields: { notify: { availability: "supported" } } } });
+  for (const extra of [
+    { accessHistory: ["planted-viewer"] }, { faceIdentities: ["planted-person"] },
+    { property_list: [{ pid: "P1047", value: ACCESS }] }, { url: SOURCE_URL },
+  ]) {
+    backend.settings!.rules = async (...args) => ({ ...await rules(...args), ...extra });
+    expect(await read()).toMatchObject({ ok: false, error: { code: "brand_error" } });
+  }
+  backend.settings!.rules = async () => { throw new Error(SOURCE_URL); };
+  expect(await read()).toMatchObject({ ok: false, error: { code: "brand_error" } });
+  expect(JSON.stringify(ipc.payloads)).not.toMatch(/accessHistory|faceIdentities|planted|P1047|SECRET|wyze:\/\//);
+});
