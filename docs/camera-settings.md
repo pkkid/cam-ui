@@ -159,7 +159,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/doorbell/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-doorbell.ts`, `test/fake-wyze/doorbell.ts`, matching tests and domain docs.
   - **Acceptance** Show valid chime choices only. No test ring on opening a page. Confirm disabling alerts. A doorbell without power control never inherits one from the standard camera panel.
 
-- [ ] **M8.19 Advanced feasibility** ([#201](https://github.com/pkkid/cam-ui/issues/201))
+- [x] **M8.19 Advanced feasibility** ([#201](https://github.com/pkkid/cam-ui/issues/201)) ✅ ([#223](https://github.com/pkkid/cam-ui/pull/223))
   - **After** M8.3, M8.8
   - **Scope** Check PC hardware decoding scope and camera clock sync separately.
   - **Files** Advanced playback section under `src/renderer/src/features/camera/settings/`, `docs/wyze-api/clock-and-decoder.md`, corresponding command and tests if verified.
