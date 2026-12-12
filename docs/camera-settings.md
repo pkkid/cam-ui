@@ -153,7 +153,7 @@ Each feature owns its section under `src/renderer/src/features/camera/settings/`
   - **Files** `src/renderer/src/features/camera/settings/pan/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-pan.ts`, `test/fake-wyze/pan.ts`, matching tests and domain docs.
   - **Acceptance** Only show supported operations. Preserve D-pad and Home. If scanning conflicts with a zone, explain the loss of coverage, require confirmation and retain the mask where supported. Test this interaction with M8.9 at integration.
 
-- [ ] **M8.18 Doorbells** ([#200](https://github.com/pkkid/cam-ui/issues/200))
+- [x] **M8.18 Doorbells** ([#200](https://github.com/pkkid/cam-ui/issues/200)) ✅ ([#222](https://github.com/pkkid/cam-ui/pull/222))
   - **After** M8.2, M8.3, M8.4, M8.5, M8.6
   - **Scope** Chime type and ring notifications, with guidance for phone calls and quick responses.
   - **Files** `src/renderer/src/features/camera/settings/doorbell/`, `src/core/{commands,settings-groups,demo,brands/wyze}/camera-doorbell.ts`, `test/fake-wyze/doorbell.ts`, matching tests and domain docs.
