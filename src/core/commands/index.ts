@@ -16,6 +16,7 @@ export { commands as cameraAlerts } from "./camera-alerts";
 export { commands as cameraDetection } from "./camera-detection";
 export { commands as cameraImage } from "./camera-image";
 export { commands as cameraLights } from "./camera-lights";
+export { commands as cameraPan } from "./camera-pan";
 export { commands as cameraRules } from "./camera-rules";
 export { commands as cameraSettings } from "./camera-settings";
 export { commands as cameraStorage } from "./camera-storage";

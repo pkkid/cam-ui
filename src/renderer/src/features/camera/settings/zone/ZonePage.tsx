@@ -17,7 +17,7 @@ import { usePicture, ZoneGrid } from "./Grid";
 type Snapshot = SettingsSnapshot<"zone">;
 type Draft = { expected: ZoneValue; enabled: boolean; mask: string; history: string[] };
 
-export function ZonePage({ camera, overlay }: SettingsPageProps) {
+export function ZonePage({ camera, overlay, link }: SettingsPageProps) {
   const query = useQuery<Snapshot>("camera.settings.get", { camera: camera.id, group: "zone" });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,6 +50,17 @@ export function ZonePage({ camera, overlay }: SettingsPageProps) {
     setFailure("");
   };
 
+  if (data?.scanning && !query.error) {
+    const pan = camera.capabilities.includes("ptz_scan") && link("pan");
+    return (
+      <Section ref={section} title="Detection zone">
+        <Card><SettingRow title="Pan Scan is on" description="The zone is off. Stop scanning, check the view and turn the zone back on to use your saved squares.">
+          {pan && <Button variant="outline" size="tool" onClick={pan}>Pan &amp; tilt</Button>}
+        </SettingRow></Card>
+      </Section>
+    );
+  }
+
   if (!current || !data) {
     return (
       <Section ref={section} title="Detection zone">
@@ -64,7 +75,7 @@ export function ZonePage({ camera, overlay }: SettingsPageProps) {
   const stale = !sameZone(current, expected) || (camera.settings.flipped === true) !== (data.rotation === 180);
   const problem = failure || (stale ? "The camera view or zone changed. Reload before editing." : query.error ? "Could not refresh the zone." : "");
   const live = !!box && !!overlay && camera.online && camera.on;
-  const ready = live && !problem;
+  const ready = live && !problem && !query.loading;
   const disabled = !ready || saving;
   const undo = () => {
     if (enabled && history.length && !disabled) setDraft({ ...edit, history: history.slice(0, -1), mask: history.at(-1)! });

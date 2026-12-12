@@ -1,4 +1,4 @@
-import { Cctv, Grid3X3, HardDrive, Lightbulb, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Cctv, Grid3X3, HardDrive, Lightbulb, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
@@ -15,9 +15,10 @@ import { playbackOptions } from "./Playback";
 import { StoragePage } from "./storage";
 import type { QuickControlState } from "./QuickControls";
 import { ZonePage } from "./zone/ZonePage";
+import { panCategory } from "./pan";
 import { rulesCategory } from "./rules";
 
-export type Destination = SettingsGroup | "pan" | "device" | "advanced";
+export type Destination = SettingsGroup | "device" | "advanced";
 
 export type SettingsPageProps = {
   camera: CameraView;
@@ -65,7 +66,7 @@ export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Qu
     keywords: ["lamp", policy && "auto manual high low all motion", policy && camera.capabilities.includes("light_smart") && "smart events custom",
       policy && camera.capabilities.includes("ambient_light") && "ambient light"].filter(Boolean).join(" "),
   });
-  if (canPan) categories.push({ id: "pan", title: "Pan & tilt", icon: Move, description: "Direction pad, home position", keywords: "ptz move motor" });
+  categories.push(...panCategory(camera, canPan));
   const image = imageCategory(camera);
   if (image) categories.push(image);
   const { paths, quality } = playbackOptions(camera);

@@ -134,6 +134,13 @@ const signInShot = (theme: "light" | "dark", name: string, before: string): Shot
 const SETTINGS_SECTIONS = ["appearance", "wall", "cameras", "account", "agents", "shortcuts", "about"];
 
 export const SHOTS: Record<string, Shot[]> = {
+  "camera-pan": (["dark", "light"] as const).flatMap((theme): Shot[] => {
+    const shared = { theme, route: "#/camera/wyze%3A02DE00000004", wait: 2600, crop: '[data-slot="camera-panel"]', cropPad: 6 };
+    return [
+      { ...shared, out: `pan-wide-${theme}.png`, size: "1280x1160", before: readFileSync(new URL("./pan.js", import.meta.url), "utf8") },
+      { ...shared, out: `pan-narrow-${theme}.png`, size: "650x1050", before: `document.querySelector('[data-category="pan"]').click();` },
+    ];
+  }),
   "camera-zone": (["dark", "light"] as const).flatMap(zoneShots),
   "camera-detection": (["dark", "light"] as const).flatMap((theme): Shot[] => {
     const route = "#/camera/wyze%3A02DE00000002";

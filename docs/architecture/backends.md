@@ -138,6 +138,24 @@ significant bit first. Zero pad the last byte. A 180° flip reverses both
 axes. [Wyze geometry and retention](../wyze-api/settings-session.md)
 remain unverified, so no real reader, capability or setter is registered.
 
+### Pan settings
+
+Only demo Nursery registers the [Pan settings](commands.md#ptz-commandsptzts-needs-ptz-unless-noted)
+profile. Its tracking flag and Home destination use the existing demo
+camera state and presets. Center is the default. Speed 1 to 9, tracking
+and Pan Scan simulate configuration only. The clip keeps playing unchanged.
+The waypoint list has its own read capability. It confers no movement
+or write permission.
+
+The queued writer and demo backend both check the operation and revision.
+The revision covers settings, waypoints, orientation, virtual pose and zone.
+Pan Scan changes the zone flag in the same operation and keeps the packed
+mask. Verify the scan flag, zone flag and mask revision on a fresh read.
+A scan transition or reset advances the view generation. A single delayed
+read may check an unexpected result again. Never replay a write.
+[Wyze evidence](../wyze-api/settings-session.md#pan-m817) qualifies
+no new route.
+
 ### Event rules
 
 For [event rules](commands.md#event-rules), `Camera.ruleTypes` lists
