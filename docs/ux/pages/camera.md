@@ -111,6 +111,18 @@ so the player and Today retain their space even in short windows.
   keeps the requested change visible with an option to discard and reload.
   Record sound links to Image only when the shared setting is available.
 
+**Notifications** shares its push switch, pending change and confirmed
+value with Quick controls. Turning it off asks first and keeps recording
+and alert choices. Where event rules are available, **Notify for** lists
+active event types from the saved Notify column. **Manage** opens those
+rules. Pausing motion detection leaves sound alerts eligible. A missing
+read shows Unavailable with Retry, distinct from no active types.
+
+On supported demo cameras, Alarm sounds lets the camera
+listen for a smoke or carbon monoxide alarm independently. Stopping either
+requires confirmation. Neither switch triggers the siren, starts recording
+on general sounds or changes whether recordings include audio.
+
 **Detection zone** (demo) overlays the existing live picture. Letterbox
 bars stay outside the grid. Choose Add or Erase and drag, or Tab into the
 grid, move with the arrow keys and toggle with Space. Selected squares

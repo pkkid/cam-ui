@@ -51,6 +51,8 @@ const PROPERTY_VALUES: Record<M.CameraProperty, unknown> = {
   power: true,
   motion_detection: true,
   notifications: true,
+  smoke_alarm: true,
+  co_alarm: true,
   night_vision: "auto",
   status_light: true,
   flip: false,

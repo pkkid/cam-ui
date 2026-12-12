@@ -1,4 +1,4 @@
-import { Bell, Cctv, Grid3X3, HardDrive, Lightbulb, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Cctv, Grid3X3, HardDrive, Lightbulb, Move, ScanLine, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { CameraView, SettingsGroup, StreamStatus } from "../../../../../core/model";
@@ -6,12 +6,14 @@ import { actionRows } from "../ActionsSection";
 import { controlRows, type ControlRow } from "../ControlsSection";
 import { imageCategory } from "./image/ImagePage";
 import { detailRows } from "../DetailsSection";
+import { alertsCategory } from "./alerts/category";
 import { Advanced } from "./Advanced";
 import { detectionCategory } from "./detection";
 import { Device, guidanceRows } from "./Device";
 import { Lighting } from "./lights/Lighting";
 import { playbackOptions } from "./Playback";
 import { StoragePage } from "./storage";
+import type { QuickControlState } from "./QuickControls";
 import { ZonePage } from "./zone/ZonePage";
 import { rulesCategory } from "./rules";
 
@@ -38,15 +40,9 @@ export type Category = {
 
 // Register only what this camera actually offers. Search uses the same
 // filtered rows as the pages, so hidden features cannot leave hits behind.
-export function cameraCategories(camera: CameraView, canPan: boolean): Category[] {
+export function cameraCategories(camera: CameraView, canPan: boolean, quick?: QuickControlState): Category[] {
   const rows = controlRows(camera);
   const categories: Category[] = [];
-  function add(id: SettingsGroup, title: string, icon: LucideIcon, keys: ControlRow["key"][], keywords: string) {
-    const controls = rows.filter(row => keys.includes(row.key));
-    if (!controls.length) return;
-    const description = id === "alerts" ? "Push alerts on your phone" : controls.map(row => row.title).join(", ");
-    categories.push({ id, title, icon, description, keywords, controls });
-  }
   const detection = detectionCategory(camera, rows, ScanLine);
   if (detection) categories.push(detection);
   if (camera.capabilities.includes("detection_zone")) categories.push({
@@ -54,7 +50,7 @@ export function cameraCategories(camera: CameraView, canPan: boolean): Category[
     description: "Choose where motion is detected", keywords: "area grid squares mask",
   });
   categories.push(...rulesCategory(camera));
-  add("alerts", "Notifications", Bell, ["notifications"], "notify");
+  categories.push(...alertsCategory(camera, rows, quick));
   if (camera.capabilities.includes("sd_card")) categories.push({
     id: "storage", title: "microSD card", icon: HardDrive, Page: StoragePage,
     description: "Storage and local recording", keywords: "sd card space capacity free status recording mode continuous events only",

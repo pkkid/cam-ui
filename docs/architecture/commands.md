@@ -110,7 +110,8 @@ purpose (turn off, motion detection off) is `disruptive` or a
   "Turns off Nursery. It stops streaming, recording and detecting motion
   until you turn it back on."
 - **`confirmWhen` writes** ask only when this run reduces monitoring:
-  `camera.motion_detection.set` and `camera.notifications.set` with
+  `camera.motion_detection.set`, `camera.notifications.set`,
+  `camera.smoke_alarm.set` and `camera.co_alarm.set` with
   `enabled: false`, and `camera.detection_zone.set` when any previously
   watched square is excluded. `camera.ptz.tracking.set` never asks.
 - The UI confirms in its dialog, the CLI needs `--confirm`, MCP agents pass
@@ -196,6 +197,8 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
 | `camera.rules.set` | write, `confirmWhen` on reductions | `camera`, `expected`, `value` | `event_rules` | Save an event recording and alert draft. Returns the verified rules snapshot. Demo only | M8 |
 | `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
+| `camera.smoke_alarm.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected` | `smoke_alarm` | Listen for a smoke alarm sound. Demo only | M8 |
+| `camera.co_alarm.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected` | `co_alarm` | Listen for a carbon monoxide alarm sound. Demo only | M8 |
 | `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off`, `expected?` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
 | `camera.night_switch.set` | write | `camera`, `mode: dusk\|dark`, `expected?` | `night_switch` | Automatic night vision only. Dusk switches earlier | M8 |
 | `camera.infrared.set` | write | `camera`, `mode: far\|near\|off`, `expected?` | `infrared` | Use the reported subset when night vision is Auto or On | M8 |
@@ -304,6 +307,16 @@ Refresh to read again after a failure. No new Wyze route is verified.
   Send once and verify with fresh data. Narrowing coverage, recording or
   alerts requires confirmation. Destructive actions need independent
   permission even when status is readable.
+
+### Notifications and alarm sounds
+
+The `alerts` group can also report `fields.smokeAlarm` and `fields.coAlarm`.
+For each recognition setter, pass that field's supported value as
+`expected`. A missing field grants no access. Disabling recognition needs
+confirmation even when push is off. The engine checks a fresh baseline,
+sends one property and verifies that same field before returning
+`CameraChange`. Neither alarm changes the push master, event types,
+sound-triggered recording, recorded audio or siren.
 
 ### Detection zone
 

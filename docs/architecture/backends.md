@@ -92,6 +92,13 @@ type SetupField = { name: string; label: string; secret: boolean; hint?: string 
 
 ## Settings groups
 
+The `alerts` reader serves Notifications and both optional alarm sound
+fields together. Demo Driveway and Backyard offer both, Nursery offers
+smoke only and Front door offers push alone. Each alarm has its own
+write capability. [Wyze evidence](../wyze-api/settings-cloud.md) supports
+no recognition mapping yet, so its reader omits both fields and the
+backend advertises neither capability.
+
 Each backend can register individual readers in `Backend.settings`, for
 example `settings.alerts`. A missing reader or a group with no applicable
 fields answers `not_supported`. A reader checks the camera and account,
