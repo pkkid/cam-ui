@@ -9,6 +9,7 @@
  * See docs/architecture/commands.md.
  */
 
+import { accessControl } from "./access";
 import type { Backend } from "./backend";
 import { CommandError, type ExecuteError, type ExecuteResult, toExecuteError } from "./errors";
 import type { AppSettings, Camera, CameraId, Effect, HostEvent } from "./model";
@@ -57,10 +58,15 @@ export type ExecuteOptions = {
   fresh?: boolean;
 };
 
+/** Host-only restriction on a pending operation. Never accepted from renderer options. */
+type DispatchGuard = (camera: CameraId | undefined) => boolean | Promise<boolean>;
+
 export interface Engine {
   readonly backends: readonly Backend[];
   readonly surface: Surface;
-  execute<R = unknown>(id: string, params?: unknown, options?: ExecuteOptions): Promise<ExecuteResult<R>>;
+  execute<R = unknown>(id: string, params?: unknown, options?: ExecuteOptions, guard?: DispatchGuard): Promise<ExecuteResult<R>>;
+  /** For listing commands whose explicit access requirement also applies in demo. */
+  canExecute(id: string): Promise<boolean>;
   /** The registry as JSON for this engine's surface: window.cam.commands(), `cam-ui commands` and MCP. */
   commands(): CommandInfo[];
   /** Host events (session.changed, demo.changed). Returns an unsubscribe. */
@@ -261,7 +267,23 @@ export function createEngine(opts: EngineOptions): Engine {
     }
   };
 
-  const makeContext = (camera: Camera | null, reader: Reader): CommandContext => ({
+  const access = accessControl(settings, surface);
+  async function authorize(cmd: RegisteredCommand) {
+    const denied = await opts.authorize?.(cmd, surface);
+    if (denied) return denied;
+    // Explicit Full-only commands honor settings even on an otherwise unrestricted demo host.
+    return cmd.spec.access === "full" ? access.authorize(cmd, surface) : null;
+  }
+
+  const makeContext = (camera: Camera | null, reader: Reader, cmd: RegisteredCommand, cameraRef: unknown, guard?: DispatchGuard): CommandContext => ({
+    cameraRef: typeof cameraRef === "string" ? cameraRef : undefined,
+    reauthorize: async () => {
+      const denied = await authorize(cmd);
+      if (denied || (guard && !await guard(camera?.id))) {
+        throw new CommandError("access_denied", denied || "The request is no longer authorized. Check the target and access.");
+      }
+      reader.assertCurrent?.();
+    },
     backends,
     streams,
     settings,
@@ -288,7 +310,7 @@ export function createEngine(opts: EngineOptions): Engine {
     emit,
   });
 
-  const runCommand = async (cmd: RegisteredCommand, params: Record<string, unknown>, fresh: boolean): Promise<unknown> => {
+  const runCommand = async (cmd: RegisteredCommand, params: Record<string, unknown>, fresh: boolean, guard?: DispatchGuard): Promise<unknown> => {
     const { spec, scope } = cmd;
     const { confirm, ...rest } = params as { confirm?: boolean } & Record<string, unknown>;
 
@@ -321,7 +343,7 @@ export function createEngine(opts: EngineOptions): Engine {
       rest.camera = camera.id;
       if (spec.needs) requireCapability(camera, spec.needs);
     }
-    const ctx = makeContext(camera, reader);
+    const ctx = makeContext(camera, reader, cmd, params.camera, guard);
     if (spec.cameraSettings) assertSession();
 
     if (needsConfirm(spec.effect) && confirm !== true) {
@@ -371,8 +393,14 @@ export function createEngine(opts: EngineOptions): Engine {
         throw new CommandError("bad_params", "The camera changed. Reload camera settings.");
       }
       if (spec.needs) requireCapability(current, spec.needs);
+      // A host can revoke access while this setting waits behind another write.
+      if (opts.authorize) {
+        const denied = await authorize(cmd);
+        assertSession();
+        if (denied) throw new CommandError("access_denied", denied);
+      }
       changed(current.id);
-      return spec.run(makeContext(current, reader), rest);
+      return spec.run(makeContext(current, reader, cmd, params.camera, guard), rest);
     });
     writeQueues.set(
       queueKey,
@@ -401,14 +429,14 @@ export function createEngine(opts: EngineOptions): Engine {
     }
   };
 
-  async function executeOnce<R>(id: string, params: unknown, fresh: boolean): Promise<ExecuteResult<R>> {
+  async function executeOnce<R>(id: string, params: unknown, fresh: boolean, guard?: DispatchGuard): Promise<ExecuteResult<R>> {
     const started = session;
     const cmd = registry.get(id);
     if (!cmd || !cmd.surfaces.includes(surface)) return { ok: false, error: { code: "unknown_command", message: `Unknown command "${id}".` } };
 
-    if (opts.authorize) {
+    if (opts.authorize || cmd.spec.access === "full") {
       try {
-        const refused = await opts.authorize(cmd, surface);
+        const refused = await authorize(cmd);
         if (refused) return { ok: false, error: { code: "access_denied", message: refused } };
       } catch (err) {
         return { ok: false, error: toExecuteError(err) };
@@ -427,7 +455,7 @@ export function createEngine(opts: EngineOptions): Engine {
       return { ok: false, error: { code: "not_signed_in", message: "The account changed. Reload camera settings." } };
     }
     try {
-      const result = (await runCommand(cmd, parsed.data as Record<string, unknown>, fresh)) as R;
+      const result = (await runCommand(cmd, parsed.data as Record<string, unknown>, fresh, guard)) as R;
       return { ok: true, result };
     } catch (err) {
       const error: ExecuteError = toExecuteError(err);
@@ -446,14 +474,18 @@ export function createEngine(opts: EngineOptions): Engine {
     backends,
     surface,
     commands: () => registry.describe(surface),
+    async canExecute(id) {
+      const command = registry.get(id);
+      return !!command?.surfaces.includes(surface) && !(await authorize(command));
+    },
     onEvent(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    async execute<R>(id: string, params?: unknown, options?: ExecuteOptions): Promise<ExecuteResult<R>> {
+    async execute<R>(id: string, params?: unknown, options?: ExecuteOptions, guard?: DispatchGuard): Promise<ExecuteResult<R>> {
       let outcome: ExecuteResult<R>;
       try {
-        outcome = await executeOnce<R>(id, params, options?.fresh === true);
+        outcome = await executeOnce<R>(id, params, options?.fresh === true, guard);
       } catch (err) {
         // Belt and braces: execute never throws to a surface.
         outcome = { ok: false, error: toExecuteError(err) };

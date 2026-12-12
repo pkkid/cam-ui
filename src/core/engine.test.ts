@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { Backend } from "./backend";
 import { createEngine, type ExecutedRecord, memorySettings } from "./engine";
 import { demoEngine, runErr, runOk } from "./commands/testkit";
+import { createDemoBackend, DEMO_IDS } from "./demo";
 import { BackendError } from "./errors";
 import type { Camera, Capability, HostEvent } from "./model";
 import { createRegistry } from "./registry";
@@ -314,6 +315,46 @@ describe("engine.execute", () => {
     expect(!res.ok && res.error.code).toBe("not_signed_in");
     expect(calls.cameras).toBe(2);
     expect(events).toContainEqual({ type: "session.changed", brand: "test", state: "signed_out", storage: "memory" });
+  });
+
+  it.each([
+    ["camera.sd_recording.set", "setSdRecording", "storage", DEMO_IDS.driveway],
+    ["camera.ptz_speed.set", "setPan", "pan", DEMO_IDS.nursery],
+    ["camera.motion_sensitivity.set", "setDetection", "detection", DEMO_IDS.driveway],
+  ] as const)("rechecks the host grant after %s waits in the camera queue", async (id, setter, group, camera) => {
+    const backend = createDemoBackend();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const action = vi.spyOn(backend, "runAction").mockReturnValueOnce(gate);
+    const write = vi.spyOn(backend, setter);
+    const grants: string[] = [];
+    let revoked = false;
+    const engine = demoEngine({ backend, surface: "cli", authorize: async cmd => {
+      grants.push(cmd.spec.id);
+      return revoked ? "Changes revoked." : null;
+    } });
+    const first = engine.execute("camera.restart", { camera, confirm: true });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(action).toHaveBeenCalledOnce();
+    const snapshot = await runOk<{ revision?: string }>("camera.settings.get", { camera, group }, engine);
+    const edits = {
+      storage: { enabled: false, mode: "continuous", confirm: true, expected: { cardRevision: 1, enabled: true, mode: "continuous" } },
+      pan: { speed: 7, expected: snapshot.revision },
+      detection: { value: 70, expected: 64 },
+    };
+    const params = { camera, ...edits[group] };
+    const queued = engine.execute(id, params);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(grants).toEqual(["camera.restart", "camera.settings.get", id]);
+    revoked = true;
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    expect(await queued).toMatchObject({ ok: false, error: { code: "access_denied", message: "Changes revoked." } });
+    expect(grants.slice(3)).toEqual([id]);
+    expect(write).not.toHaveBeenCalled();
+    revoked = false;
+    await runOk(id, params, engine);
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it("answers access_denied when the host's authorize hook refuses", async () => {

@@ -71,6 +71,7 @@ export const CAPABILITIES = [
   "ptz_waypoints",
   "sd_card",
   "sd_recording",
+  "sd_format",
   "events",
   "event_rules",
   "event_clips",
@@ -299,7 +300,6 @@ export type CameraAction =
   | { kind: "restart" }
   | { kind: "siren"; on: boolean }
   | { kind: "firmware_update" }
-  | { kind: "sd_format" }
   | { kind: "ptz_move"; direction: PtzDirection; steps: number }
   | { kind: "ptz_goto"; pan: number; tilt: number }
   | { kind: "ptz_home" }
