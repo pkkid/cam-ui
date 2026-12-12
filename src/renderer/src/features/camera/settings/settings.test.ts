@@ -8,6 +8,7 @@ import type { CameraView, SettingsSnapshot } from "../../../../../core/model";
 import { ControlsSection } from "../ControlsSection";
 import { DraftActions, leaveSettings } from "./drafts";
 import { Overview } from "./Overview";
+import { QuickControls } from "./QuickControls";
 import { FieldRow } from "./Rows";
 import { cameraCategories, searchCategories } from "./search";
 
@@ -43,12 +44,18 @@ describe("the current camera's categories", () => {
   it("renders only the selected controls and gives missing values a read-only retry", async () => {
     const camera = await get(DEMO_IDS.driveway);
     const group = cameraCategories(camera, false).find(c => c.id === "alerts")!;
-    const render = () => html(createElement(ControlsSection, { camera, rows: group.controls, retry: vi.fn() }));
+    const render = (available = true) => {
+      const state = {
+        hidden: false, saving: false, loading: false, change: vi.fn(), refresh: vi.fn(),
+        field: available ? { availability: "supported" as const, value: false } : undefined,
+      };
+      return html(createElement(QuickControls.Provider, { value: { notifications: state, motionDetection: state } },
+        createElement(ControlsSection, { camera, rows: group.controls, retry: vi.fn() })));
+    };
     expect(render()).toContain('aria-labelledby="control-notifications"');
     expect(render()).not.toContain("control-motionDetection");
-    camera.settings.notifications = null;
-    expect(render()).toContain('aria-label="Retry Notifications"');
-    expect(render()).not.toContain('data-slot="switch"');
+    expect(render(false)).toContain('aria-label="Retry Notifications"');
+    expect(render(false)).not.toContain('data-slot="switch"');
   });
 });
 
