@@ -476,6 +476,23 @@ describe("token refresh", () => {
     expect(await failure(pending)).toMatchObject({ code: "not_signed_in", message: MESSAGES.sessionEnded });
   });
 
+  it("binds writes to the initiating session while waiting for a slot and behind other writes", async () => {
+    const limiter = new RateLimiter({ clock, maxInFlight: 1 });
+    const c = await signedIn({ limiter });
+    const release = await limiter.acquire();
+    const write = () => c.app({ path: PATHS.setProperty, body: { device_mac: KITCHEN, pid: "P1", pvalue: "1" } });
+    const waiting = write();
+    const queued = write();
+    await Promise.resolve();
+    await c.logout();
+    await c.setTokens({ accessToken: "other", refreshToken: "other" });
+    release();
+    expect(await failure(waiting)).toMatchObject({ code: "not_signed_in" });
+    expect(await failure(queued)).toMatchObject({ code: "not_signed_in" });
+    expect(wyze.count(PATHS.setProperty)).toBe(0);
+    expect(c.signedIn).toBe(true);
+  });
+
   it("logout forgets the tokens", async () => {
     const c = await signedIn();
     await c.logout();

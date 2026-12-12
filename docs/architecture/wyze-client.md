@@ -74,19 +74,48 @@ checked against the live API by us yet.
   these models in the public clients; some may come as local K-commands
   over the camera session (when both exist, prefer the local path and keep
   the cloud one as the fallback).
-- Writes go one at a time and are never retried; a refusal is
-  `brand_error`. Settings (`Camera.settings`) come from each camera's
-  `get_device_Info` `property_list` (motion detection, notifications,
-  floodlight and spotlight), one query per camera inside the limiter.
-  Cache for ten minutes, or one minute on cameras with a spotlight.
-  Writes drop the cached state. Spotlight also reads the property back,
-  allowing one more read after 800 ms if it has not changed yet. A missing
-  or mismatched confirmation returns an error without repeating the write. Lists that run together (sign-in starts several) share one
-  query per camera, so sign-in stays well inside the budget. `on` stays
-  the list's `power_switch`. A refused or limited read leaves settings
-  unknown; the list still answers.
+- Writes go one at a time. A refusal is `brand_error`. Bind each request
+  to its session before it queues and check again when the limiter grants
+  a slot. A normal token refresh keeps the same session.
+- The camera list still reads `power_switch` directly. It shares a
+  ten-minute device summary cache with settings. A refused or limited
+  property read leaves unknown values and the list still answers.
 - **Pan and tilt** go through the stream server (local K-commands), not
   the cloud.
+
+### Targeted settings and verification
+
+The [group command and setters](commands.md#per-camera-settings-contracts-m8)
+resolve the camera through `cameras({ connectionsOnly: true })`. This
+loads account membership without requesting properties for every device.
+It leaves the playback index alone. The engine caches no group results.
+Each Wyze reader checks its model mapping and projects one shared
+`get_device_Info` response into typed fields. Check the returned MAC and
+model before using the values. Keep only the mapped readings and their
+original time in memory.
+
+- On entry, reuse a device read less than 50 seconds old. Concurrent
+  groups share one request. `fresh: true` skips cached values and can
+  share another deliberate refresh. No background polling.
+- Replacing the account, losing the session, signing out or removing a
+  camera detaches its cached and pending readings. Writes also detach
+  the target's readings. A late answer cannot populate the new slot.
+- The engine rechecks the camera, owner, model and capability in the
+  per-camera queue. Read the baseline and compare any supplied
+  `expected` before dispatch. Both this read and the read after the write
+  use internal `{ fresh: true, verify: true }` to start a new request,
+  independent of any earlier one. Never expose `verify` as a parameter.
+- Compare Notifications against `P1`. Motion changes `P1047` then
+  `P1001`. Both must be present, known and equal before editing and both
+  must match to confirm. A split may predate the edit. Show unavailable
+  (null in the camera summary) and refuse to overwrite it. Never replay
+  or undo a partial change.
+- For a readable mismatch, allow one more read after the two-second
+  settle time. Check the shared limiter before waiting and again before
+  reading. Skip optional work if paused, queued, out of slots or unable
+  to leave two requests for other activity. Preserve reset times on 429.
+  Configuration readback cannot establish alert delivery or physical output.
+  See the [cloud evidence](../wyze-api/settings-cloud.md).
 
 ## Signed requests (app-core)
 

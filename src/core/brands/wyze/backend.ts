@@ -115,7 +115,7 @@ export type WyzeContext = {
   reset(): Promise<void>;
 };
 
-export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
+export function createWyzeContext(deps: WyzeBackendDeps, reconcile?: (connections?: WyzeStored["cameras"]) => void): WyzeContext {
   const clock = deps.clock ?? Date.now;
   let cache: WyzeStored | null = null;
   const load = async (): Promise<WyzeStored> => {
@@ -125,6 +125,7 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
   const save = async (patch: Partial<WyzeStored>): Promise<M.SessionStorageKind> => {
     const next = { ...(await load()), ...patch };
     for (const key of Object.keys(next) as (keyof WyzeStored)[]) if (next[key] === undefined) delete next[key];
+    if ("cameras" in patch) reconcile?.(patch.cameras);
     cache = next;
     return deps.secrets.save(next);
   };
@@ -147,7 +148,7 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
         ...(deps.onLog ? { onLog: deps.onLog } : {}),
         tokens: stored.tokens ?? null,
         onTokens: async (tokens) => {
-          await save({ tokens: tokens ?? undefined });
+          await save(tokens ? { tokens } : { tokens: undefined, cameras: undefined });
         },
       });
     })();
@@ -157,20 +158,21 @@ export function createWyzeContext(deps: WyzeBackendDeps): WyzeContext {
     return built;
   };
   const reset = async (): Promise<void> => {
-    const current = built;
-    built = null;
-    cache = null;
+    reconcile?.();
+    // Keep handing out the ending client until the old credentials are gone.
+    // A concurrent read must never build a second client from those tokens.
     const idKey = (await load()).idKey;
-    if (current) await (await current.catch(() => null))?.logout();
-    cache = null;
+    if (built) await (await built.catch(() => null))?.logout();
+    cache = idKey ? { idKey } : {};
     await deps.secrets.clear();
     if (idKey) await save({ idKey });
+    built = null;
   };
   return { client, deps, clock, load, save, reset };
 }
 
 export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
-  const ctx = createWyzeContext(deps);
+  const ctx = createWyzeContext(deps, (connections) => controls.settings.reconcile(connections));
   const auth = createWyzeAuth(ctx);
   const controls = createWyzeControls(ctx);
   const streamSource = createWyzeStreamSource(ctx);
@@ -195,6 +197,8 @@ export function createWyzeBackend(deps: WyzeBackendDeps): Backend {
     streamSource,
     // camera.snapshot's fallback: the latest cloud thumbnail from the list (thumbnails.ts).
     thumbnail: (id) => wyzeThumbnail(ctx, id),
+    settings: controls.settings.readers,
+    canRecheckSettings: async () => (await ctx.client()).limiter.hasSpareBudget(),
     // set_property and run_action as the property map says; writes are never retried.
     setProperty: (id, prop, value) => controls.setProperty(id, prop, value),
     runAction: (id, action) => controls.runAction(id, action),

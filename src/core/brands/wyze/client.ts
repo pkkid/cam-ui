@@ -285,8 +285,10 @@ export class WyzeClient {
    */
   async app<T = unknown>(req: AppRequest): Promise<T> {
     const effect = req.effect ?? "write";
-    if (effect === "write") return this.limiter.serial(() => this.appWithRetries<T>(req, effect));
-    return this.appWithRetries<T>(req, effect);
+    // Bind before waiting behind another write, including a sign-in.
+    const session = this.session;
+    const run = () => this.appWithRetries<T>(req, effect, session);
+    return effect === "write" ? this.limiter.serial(run) : run();
   }
 
   /** Forgets the tokens locally. Wyze has no sign-out call the apps rely on. */
@@ -297,10 +299,9 @@ export class WyzeClient {
   // -------------------------------------------------------------------------
   // Pipeline
 
-  private async appWithRetries<T>(req: AppRequest, effect: RequestEffect): Promise<T> {
+  private async appWithRetries<T>(req: AppRequest, effect: RequestEffect, session: number): Promise<T> {
     let retries = 0;
     let refreshed = false;
-    const session = this.session;
     const host = req.host ?? "app";
     for (;;) {
       // Signed out or in again since this request started: never replay it under another session.
@@ -314,7 +315,7 @@ export class WyzeClient {
       let answer: Answer;
       try {
         const out = this.build(host, req, tokens.accessToken);
-        answer = await this.send(new URL(req.path, this.hosts[host]), out.headers, out.body);
+        answer = await this.send(new URL(req.path, this.hosts[host]), out.headers, out.body, session);
       } catch (err) {
         const canRetry = effect === "query" && retries < this.backoff.length && err instanceof BackendError && err.code === "network_error";
         log(null, null, canRetry ? "retry" : "error", err);
@@ -389,6 +390,7 @@ export class WyzeClient {
         new URL(path, this.hosts.app),
         this.appHeaders(),
         JSON.stringify({ ...this.appBody(path, {}, ""), access_token: undefined, refresh_token: used.refreshToken }),
+        this.session,
       );
     } catch (err) {
       this.log("app", path, null, null, started, "error", err);
@@ -422,8 +424,8 @@ export class WyzeClient {
     await this.setTokens(null);
   }
 
-  /** One HTTP attempt: limiter slot, timeout, size cap, JSON. Throws only `network_error`, `rate_limited` or `brand_error`. */
-  private async send(url: URL, headers: Record<string, string>, body: string): Promise<Answer> {
+  /** One HTTP attempt: limiter slot, session guard, timeout, size cap, JSON. */
+  private async send(url: URL, headers: Record<string, string>, body: string, session?: number): Promise<Answer> {
     const release = await this.limiter.acquire();
     const controller = new AbortController();
     let timedOut = false;
@@ -432,6 +434,8 @@ export class WyzeClient {
       controller.abort();
     }, this.timeoutMs);
     try {
+      // The limiter may have waited through a logout. Never dispatch that request.
+      if (session !== undefined && session !== this.session) throw notSignedIn(MESSAGES.sessionEnded);
       let response: Response;
       try {
         response = await this.fetchFn(url.href, { method: "POST", headers, body, redirect: "error", signal: controller.signal });

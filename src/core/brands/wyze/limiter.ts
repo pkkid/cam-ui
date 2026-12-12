@@ -81,6 +81,13 @@ export class RateLimiter {
     return Math.max(0, this.pausedUntil - this.clock());
   }
 
+  /** Optional work must fit immediately and leave room for playback and events. */
+  hasSpareBudget(): boolean {
+    const cutoff = this.clock() - this.windowMs;
+    return this.pausedFor() === 0 && this.queue.length === 0 && this.inFlight < this.maxInFlight &&
+      this.started.filter((time) => time > cutoff).length + 2 < this.perWindow;
+  }
+
   private pump(): void {
     const now = this.clock();
     while (this.started.length && (this.started[0] ?? 0) <= now - this.windowMs) this.started.shift();

@@ -184,14 +184,15 @@ never MCP, and emit `session.changed` when the session starts or ends.
 | --- | --- | --- | --- | --- | --- |
 | `camera.list` | query | `group?` | - | Every camera from every signed-in brand, in wall order, with brand, state, model, capabilities, stream path and the local name, group and hidden flag (`CameraView`). An unknown group is `bad_params`. Poll 60s | v1 |
 | `camera.get` | query | `camera` | - | One camera, with firmware, IP, signal, settings | v1 |
+| `camera.settings.get` | query | `camera`, `group`, `fresh?` | group reader | One typed group on demand. No polling. See below | M8 |
 | `camera.import` | write | `brand?` | - | Re-reads cameras and their stream sources from the brand (Wyze: connection keys) and stores them locally. Runs after sign-in and on `stream_error` auth failures. Answers each camera "Ready, local" (a stream source exists) or "Not supported", never a key | v1 |
 | `camera.snapshot` | query | `camera`, `out?` | `snapshot` | A live frame from the Cam UI window's `<video>` when it plays the camera, else the brand's cloud thumbnail (`Backend.thumbnail`); `source` and `ageSec` say which. `sensitive: "image"`. The window saves to the snapshot folder; the CLI writes a file (`out`, CLI only); MCP returns an image. Neither: `not_supported`. In `commands/snapshot.ts` | v1 |
 | `camera.rename` | write | `camera`, `name` | `rename` | Renames in the brand's account (the Wyze app shows it too). Cameras without `rename` are renamed locally with `app.cameras.set` | v1 |
 | `camera.on` | write | `camera` | `power` | Turns a camera back on. Works on a camera that is off; an offline one answers `camera_offline` | v1 |
 | `camera.off` | disruptive | `camera` | `power` | Privacy mode: stops streaming, recording and detection (and a sounding siren) | v1 |
 | `camera.restart` | disruptive | `camera` | `restart` | Offline for about a minute | v1 |
-| `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
-| `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
+| `camera.motion_detection.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `motion_detection` | Off stops motion events and alerts, so it asks | v1 |
+| `camera.notifications.set` | write, `confirmWhen` off | `camera`, `enabled`, `expected?` | `notifications` | The brand's push notifications for this camera; off asks | v1 |
 | `camera.night_vision.set` | write | `camera`, `mode: auto\|on\|off` | `night_vision` | Over the camera session (`StreamServer.setting`) when the backend lists it in `sessionSettings`, else `setProperty` | v1 |
 | `camera.status_light.set` | write | `camera`, `enabled` | `status_light` | Routed as night vision | v1 |
 | `camera.flip.set` | write | `camera`, `flipped` | `flip` | Rotates the picture 180 degrees. Routed as night vision | v1 |
@@ -218,12 +219,33 @@ brand's account; in the demo one that is off also does, except to
 
 ### Per-camera settings contracts (M8)
 
-The planned `camera.settings.get` query reads one `group` for one
-`camera`, with optional `fresh` for a deliberate refresh. It is not
-registered yet. Use the `settingsGroup` enum for the input schema and
-return a [typed snapshot](data-model.md#per-camera-settings). Check the
-[reader](backends.md#settings-groups) and the requested group's availability
-for this camera. Never load these groups as part of `camera.list`.
+Call `camera.settings.get` with `{ camera, group: "alerts" }`. The
+[typed snapshot](data-model.md#per-camera-settings) carries
+`fields.notifications`. For `group: "detection"` use
+`fields.motionDetection`. The registered groups also include `image` and
+`lights`. A missing [reader](backends.md#settings-groups) or no visible
+fields returns `not_supported`. Pass `fresh: true` in the params for
+Refresh or Retry. The engine's third argument `{ fresh: true }` does the
+same. No device properties for other cameras are needed.
+
+For a draft, pass the camera **id** from the snapshot, the new boolean
+`enabled` and the previous supported boolean `expected` (including false)
+to `camera.notifications.set` or `camera.motion_detection.set`. Keep the
+draft while confirming. Disabling needs `confirm: true` after approval
+(`--confirm` in the CLI). Omitting `expected` preserves direct setters.
+Use one pending edit per camera and field across views. Discard replies
+after a navigation, camera or account change.
+
+- On success use the unchanged `CameraChange.value` as confirmed.
+- On `brand_error` with `error.detail.setting.state` equal to `conflict`
+  (before sending) or `mismatch` (after sending), show `setting.actual`,
+  retain the draft and offer reload.
+- For `state: "unverified"` preserve the prior confirmed value and draft.
+  The reason is `timeout`, `partial` or `read_failed`. Offer a read-only
+  refresh. Respect `rate_limited` and `detail.retryAfterSec`. Never
+  resubmit automatically. Session loss clears the edit.
+- A disabled or hidden field grants no write access. An unavailable
+  value never means off. A matching read confirms configuration only.
 
 - Define a group's fields in `src/core/settings-groups/camera-<feature>.ts`.
   Register its schema once in `settingsSnapshot` in that directory's

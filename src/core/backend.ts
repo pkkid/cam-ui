@@ -132,10 +132,13 @@ export interface Backend {
   streamSource?(camera: M.CameraId, path: M.StreamPath): Promise<M.StreamSource | null>;
 
   // Optional: only what the brand really supports, matched by capabilities
-  /** One reader per implemented group. A reader grants no write or action capability. */
+  /** One reader per implemented group. Fresh reads may share a request.
+   * A verification read must start a new request after the preceding operation. */
   settings?: {
-    [G in M.SettingsGroup]?: (camera: M.CameraId, options: { fresh: boolean }) => Promise<M.SettingsSnapshot<G>>;
+    [G in M.SettingsGroup]?: (camera: M.CameraId, options: { fresh: boolean; verify?: true }) => Promise<M.SettingsSnapshot<G>>;
   };
+  /** Skip the optional delayed settings read when the shared request budget is tight. */
+  canRecheckSettings?(): Promise<boolean>;
   setProperty?(id: M.CameraId, prop: M.CameraProperty, value: unknown): Promise<void>;
   runAction?(id: M.CameraId, action: M.CameraAction): Promise<void>;
   events?(query: M.EventQuery): Promise<M.CameraEvent[]>;
