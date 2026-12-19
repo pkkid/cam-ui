@@ -345,7 +345,30 @@ export type CameraPrefs = {
   quality?: Quality;
 };
 
+export type InstallKind = "dev" | "mac" | "nsis" | "portable" | "appimage" | "deb" | "rpm";
+
+export type UpdateChannel = "latest" | "beta";
+
+/** `available`: a newer version exists but this copy cannot install it itself (an unsigned macOS build); download it by hand. */
+export type UpdateState = "off" | "idle" | "checking" | "available" | "downloading" | "ready" | "error" | "unsupported";
+
+/** The auto-updater's state (docs/platform/build-and-release.md#auto-update). */
+export type UpdateStatus = {
+  /** `unsupported`: this install kind or host does not update itself (deb, rpm, portable, dev, the CLI). */
+  state: UpdateState;
+  /** The version found or downloaded; null when none. */
+  version: string | null;
+  channel: UpdateChannel;
+  checkedAt: Iso | null;
+  /** Download progress 0..1 while `downloading`, else null. */
+  progress: number | null;
+  /** One line when `state` is `error`. */
+  error: string | null;
+};
+
 export type AppSettings = {
+  autoUpdate: boolean;
+  updateChannel: UpdateChannel;
   /** Group names, in order. */
   groups: string[];
   cameras: Record<CameraId, CameraPrefs>;
@@ -365,6 +388,7 @@ export type AppSettings = {
 // Host events (engine to the window). Never brand data, a token or a key.
 
 export type HostEvent =
+  | { type: "update.changed"; status: UpdateStatus }
   | { type: "transport.changed"; reason: "suspend" | "resume" | "network" }
   | { type: "session.changed"; brand: BrandId; state: "signed_out" | "signed_in"; storage: SessionStorageKind }
   | { type: "demo.changed"; demo: boolean };
@@ -456,6 +480,8 @@ export type AuthStatus = {
 
 /** `app.info`: this copy of Cam UI, for Settings, About. Never a path, token or key. */
 export type AppInfo = {
+  install: InstallKind;
+  update: UpdateStatus;
   version: string;
   /** null under a plain Node host (the CLI without Electron, tests). */
   electron: string | null;

@@ -11,10 +11,18 @@ import { z } from "zod";
 import { ACCESS_LEVELS } from "../access";
 import { type AuditList, readAudit } from "../audit";
 import { CommandError } from "../errors";
-import type { AccessLevel, AppInfo, AppSettings, CameraPrefs, CameraView } from "../model";
+import type { AccessLevel, AppInfo, AppSettings, CameraPrefs, CameraView, UpdateStatus } from "../model";
 import { POLL } from "../poll";
-import { type AnyCommand, cameraParam, defineCommand, HOST_ONLY } from "../spec";
+import { type AnyCommand, type CommandContext, cameraParam, defineCommand, HOST_ONLY } from "../spec";
 import { cameraView } from "./camera";
+
+/** The updater's state, or `unsupported` where the host has no updater (CLI, MCP, tests). */
+async function updateStatus(ctx: CommandContext): Promise<UpdateStatus> {
+  const updater = ctx.host.actions?.update;
+  if (updater) return updater.status();
+  const { updateChannel } = await ctx.settings.get();
+  return { state: "unsupported", version: null, channel: updateChannel, checkedAt: null, progress: null, error: null };
+}
 
 /** Longest group or local camera name. */
 export const NAME_MAX = 64;
@@ -36,6 +44,12 @@ function tidy(prefs: CameraPrefs): CameraPrefs | null {
   return Object.keys(out).length ? out : null;
 }
 
+function windowUpdater(ctx: CommandContext) {
+  const updater = ctx.host.actions?.update;
+  if (ctx.surface !== "ui" || !updater) throw new CommandError("bad_params", HOST_ONLY);
+  return updater;
+}
+
 export const commands: AnyCommand[] = [
   defineCommand({
     id: "app.settings.get",
@@ -52,6 +66,51 @@ export const commands: AnyCommand[] = [
   }),
 
   defineCommand({
+    id: "app.settings.set",
+    label: "Update preferences",
+    description: "Set automatic app update checks and the release channel.",
+    icon: "settings",
+    params: z.object({ autoUpdate: z.boolean().optional(), updateChannel: z.enum(["latest", "beta"]).optional() }),
+    effect: "write",
+    scope: "app",
+    invalidates: ["settings"],
+    run: async (ctx, patch): Promise<AppSettings> => {
+      if (patch.autoUpdate === undefined && !patch.updateChannel) throw new CommandError("bad_params", "Give autoUpdate or updateChannel.");
+      return ctx.settings.update(patch);
+    },
+  }),
+
+  defineCommand({
+    id: "app.update.check",
+    label: "Check for updates",
+    description: "Checks for a new version of Cam UI now. Only in the Cam UI window.",
+    icon: "refresh-cw",
+    params: z.object({}),
+    effect: "write",
+    surfaces: ["ui", "cli"],
+    scope: "app",
+    run: (ctx): Promise<UpdateStatus> => windowUpdater(ctx).check(),
+  }),
+
+  defineCommand({
+    id: "app.update.install",
+    label: "Restart to update",
+    description: "Restarts Cam UI to install the update it downloaded. Camera settings stay unchanged. Only in the Cam UI window.",
+    icon: "download",
+    params: z.object({}),
+    effect: "write",
+    surfaces: ["ui", "cli"],
+    scope: "app",
+    run: async (ctx): Promise<{ restarting: true; version: string | null }> => {
+      const updater = windowUpdater(ctx);
+      const status = await updater.status();
+      if (status.state !== "ready") throw new CommandError("bad_params", "No update is ready to install.");
+      await updater.install();
+      return { restarting: true, version: status.version };
+    },
+  }),
+
+  defineCommand({
     id: "app.info",
     label: "About Cam UI",
     description: "This copy of Cam UI: its version, the Electron version, the operating system and whether it runs on demo cameras. Never a path or secret.",
@@ -61,6 +120,8 @@ export const commands: AnyCommand[] = [
     scope: "app",
     run: async (ctx): Promise<AppInfo> => ({
       version: ctx.host.version,
+      install: ctx.host.install ?? "dev",
+      update: await updateStatus(ctx),
       electron: ctx.host.electron,
       os: process.platform,
       arch: process.arch,

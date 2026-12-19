@@ -510,7 +510,10 @@ and ignores replies from the previous session.
 | Id | Effect | Params | Notes | Status |
 | --- | --- | --- | --- | --- |
 | `app.settings.get` | query | | Settings the CLI also needs | v1 |
-| `app.info` | query | | Version, Electron version, OS and architecture, and demo or not, for Settings, About. Never a path or secret | v1 |
+| `app.info` | query | | Version, Electron, OS, architecture, install kind, update status and demo flag | v1 |
+| `app.settings.set` | write | `autoUpdate?`, `updateChannel?` | Set at least one preference. Automatic checks default on. Channel is `latest` (default) or `beta` | v1 |
+| `app.update.check` | write | | Check GitHub Releases now, even with automatic checks off. Window only | v1 |
+| `app.update.install` | write | | Restart the app to install a ready update. Window only | v1 |
 | `app.cameras.order` | write | `positions` | Saves an array of unique camera and order pairs in one local settings change. Validates the entire list first. Invalidates `cameras` and `settings` | v1 |
 | `app.cameras.set` | write | `camera`, `hidden?`, `group?`, `order?`, `name?` | Wall membership, order and a local display name (local, never sent to the brand). `null` clears a field; the group must exist; an unknown camera is `bad_params`. Invalidates `cameras`, `settings` and `events` (a local name shows in `event.list`) | v1 |
 | `app.groups.set` | write | `groups: string[]` | Group names, in order (at most 20, no duplicates). Cameras in a group left out move to no group | v1 |

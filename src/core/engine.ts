@@ -78,6 +78,8 @@ export interface Engine {
 // Settings
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  autoUpdate: true,
+  updateChannel: "latest",
   groups: [],
   cameras: {},
   snapshotDir: null,

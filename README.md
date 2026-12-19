@@ -6,15 +6,15 @@ camera live in a single window, straight from the cameras on your network
 where it can. It also has a command line and an MCP server, so scripts and
 AI agents can check on your cameras too.
 
-> **Status: design.** There is no app to download yet. The architecture,
-> UX and design docs are in [docs/](docs/README.md), and the screens are in
-> [docs/mockups/](docs/mockups/index.html).
+[Download Cam UI for Linux, Windows and macOS](https://camui.pkarma.com/#download)
+or browse [GitHub Releases](https://github.com/pkkid/cam-ui/releases).
+Try demo mode without a Wyze account.
 
 > Cam UI is an independent app and is not made by Wyze. It uses Wyze's
 > unofficial cloud API (the one the mobile app uses) and is not affiliated
 > with or endorsed by Wyze.
 
-## Planned features
+## Features
 
 - **A camera wall:** every camera live at once, laid out to fit the window
   (Auto, 2 x 2, 3 x 3, 1 + 5, ...), with groups such as Outside and Inside,
@@ -31,7 +31,7 @@ AI agents can check on your cameras too.
   (siren, turning a camera off) always ask first, and agents can only see
   camera pictures if you allow it.
 - **Themes:** light, dark and system appearance with Classic, Rose, Grove,
-  Ocean, Ember and Iris built in, plus any VS Code colour theme.
+  Ocean, Ember, Iris and Gruvbox built in. Import, download or edit themes.
 - **macOS, Windows and Linux.**
 
 ## What you will need

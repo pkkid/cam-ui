@@ -2,8 +2,7 @@
 # Mesh UI. `pnpm dist` builds the packages for the current OS, `pnpm dist:dir`
 # only the unpacked app in dist/<os>-unpacked. Builds are unsigned (macOS
 # gets an ad-hoc signature when built on a Mac). Every script passes
-# --publish never; publishing, the icon, the CLI launchers and auto-update
-# come with the release work in M6.
+# --publish never. The release workflow uploads the installers and update files.
 
 # Never change after the first release: it keys the macOS keychain item, the
 # Windows AppUserModelID (src/main/index.ts) and the auto-update identity.
@@ -18,6 +17,7 @@ directories:
 # and come from production dependencies.
 files:
   - out/**
+  - src/renderer/src/lib/builtInThemes/*.LICENSE.txt
   - package.json
   - "!**/*.map"
 asar: true
@@ -40,8 +40,16 @@ extraResources:
       - "*.h264"
       - "events/*.mp4"
 
+icon: build/icon.png
+publish:
+  provider: github
+  owner: pkkid
+  repo: cam-ui
+generateUpdatesFilesForAllChannels: true
+
 mac:
   extendInfo:
+    NSLocalNetworkUsageDescription: Cam UI connects directly to your cameras on your network.
     NSMicrophoneUsageDescription: "Cam UI uses the microphone while you hold Talk to speak through a camera."
   extraResources:
     - from: resources/bin/mac-universal
@@ -59,8 +67,6 @@ mac:
   identity: "-"
   hardenedRuntime: false
   notarize: false
-  extendInfo:
-    NSLocalNetworkUsageDescription: Cam UI connects directly to your cameras on your network.
 
 dmg:
   artifactName: Cam-UI-${version}-${arch}.${ext}
@@ -87,6 +93,7 @@ linux:
     - from: resources/bin/linux-${arch}
       to: bin
   executableName: cam-ui
+  icon: build/icons
   category: Video
   synopsis: Every Wyze camera on one screen
   target:

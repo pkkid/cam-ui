@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import type { Backend, Picture } from "./backend";
-import type { AppSettings, BrandId, Camera, CameraId, Capability, Effect, HostEvent } from "./model";
+import type { AppSettings, BrandId, Camera, CameraId, Capability, Effect, HostEvent, InstallKind, UpdateStatus } from "./model";
 import type { Topic } from "./poll";
 import type { StreamServer } from "./streams";
 
@@ -39,6 +39,11 @@ export interface SettingsStore {
  * them answer `bad_params` there (`HOST_ONLY`).
  */
 export type HostActions = {
+  update?: {
+    status(): Promise<UpdateStatus>;
+    check(): Promise<UpdateStatus>;
+    install(): Promise<void>;
+  };
   relaunch?: {
     /** Restarts Cam UI in or out of demo mode. */
     demo(enabled: boolean): Promise<void>;
@@ -61,6 +66,7 @@ export type HostImages = {
 
 /** What the host tells the engine about itself, for About and `cam-ui status`. */
 export type HostInfo = {
+  install?: InstallKind;
   version: string;
   /** null under a plain Node host (tests). */
   electron: string | null;

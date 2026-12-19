@@ -79,6 +79,7 @@ export function followHostEvents(): () => void {
   const cam = bridge();
   if (typeof cam.on !== "function") return () => {};
   return cam.on((event) => {
+    if (event.type === "update.changed") return invalidate(["app.info"]);
     if (event.type !== "session.changed") return;
     // A slow account query belongs to the previous session. Never wait
     // for it on logout or let it restore signed-in data later.

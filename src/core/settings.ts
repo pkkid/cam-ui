@@ -51,6 +51,8 @@ export function cleanSettings(raw: unknown, base: AppSettings = DEFAULT_SETTINGS
       if (clean) out.cameras[id] = clean;
     }
   }
+  if (typeof raw.autoUpdate === "boolean") out.autoUpdate = raw.autoUpdate;
+  if (raw.updateChannel === "latest" || raw.updateChannel === "beta") out.updateChannel = raw.updateChannel;
   if (typeof raw.snapshotDir === "string" || raw.snapshotDir === null) out.snapshotDir = raw.snapshotDir;
   out.cliAccess = levelOf(raw.cliAccess, base.cliAccess);
   out.mcpAccess = levelOf(raw.mcpAccess, base.mcpAccess);

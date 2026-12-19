@@ -45,7 +45,10 @@ index it.
    setup snippets (Claude Code, Codex), and This week's audit list.
 6. **Keyboard shortcuts**: the rebindable rows, as Mesh UI.
 7. **About**: version, update status, links (website, GitHub, license),
-   and the third-party notice for go2rtc.
+   and the third-party notice for go2rtc. Automatic updates and Beta
+   updates follow Mesh UI. Check for updates, download on unsigned macOS,
+   and Restart to update on supported installs live here. The topbar links
+   to About when an update is available or ready.
 
 ## Built in M1
 
@@ -66,5 +69,5 @@ index it.
   `THIRD_PARTY_NOTICES.md` in a dialog.
 - Disabled until later milestones, each with a tooltip saying when:
   Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
-  cameras (M3), Install CLI and Check for updates (M7). Sign in… and Sign
+  cameras (M3), Install CLI (M7). Sign in… and Sign
   out… arrived in M3.

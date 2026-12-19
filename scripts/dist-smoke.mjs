@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Local smoke tests for built apps (docs/testing.md, docs/platform/build-and-release.md).
- * Not run in CI.
+ * Also run in release builds.
  *
  *   pnpm dist:dir && pnpm dist:smoke     # the packaged app in dist/<os>-unpacked
  *   pnpm test:keychainless               # Linux: out/ build with --password-store=basic

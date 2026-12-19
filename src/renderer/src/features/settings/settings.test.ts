@@ -189,7 +189,7 @@ describe("Keyboard shortcuts and About", () => {
   });
 
   it("describes the platform", () => {
-    const info: AppInfo = { version: "0.1.0", electron: "45.3.1", os: "linux", arch: "x64", demo: true };
+    const info: AppInfo = { install: "dev", update: { state: "unsupported", version: null, channel: "latest", checkedAt: null, progress: null, error: null }, version: "0.1.0", electron: "45.3.1", os: "linux", arch: "x64", demo: true };
     expect(platformLine(info)).toBe("Electron 45.3.1 · Linux x64 · demo cameras");
     expect(platformLine({ ...info, electron: null, os: "darwin", arch: "arm64", demo: false })).toBe("macOS arm64");
   });

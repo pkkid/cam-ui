@@ -33,7 +33,31 @@ on the desktop. Run `pnpm streamd:all` before packaging: each platform's
 and reads its ready line, then closes its stdin and expects exit 0. The
 demo clips (`test/fixtures/demo/*.h264`) ship as `<resources>/demo/` in
 every package, and `pnpm dist:smoke` checks each one is there.
-Icons, CLI launchers, publishing and auto-update come with the release work.
+Run `pnpm icons` after editing the SVG camera mark. Commit the rendered
+icons so the packaging jobs need no image tools.
+
+## Auto-update
+
+Cam UI uses the Mesh UI updater with the GitHub provider for
+`pkkid/cam-ui`. Under Settings > About, automatic checks default on and
+the beta channel defaults off. The first check runs after ten seconds,
+then every six hours with up to fifteen minutes of jitter. Check for
+updates also works with automatic checks off.
+
+Windows NSIS and Linux AppImage download in the background. The user
+chooses Restart to update. A normal quit never installs an update.
+Ad-hoc signed macOS builds check and link to the release for replacement.
+Portable Windows, unpacked, deb, rpm and development copies do not check.
+The CLI and MCP never run the updater. AppImages also carry zsync metadata.
+
+## Publish a release
+
+Set the package version, add `docs/releases/<version>.md` and push a
+matching `v<version>` tag. The Release workflow builds and smoke-tests
+each platform, produces update manifests and SHA256SUMS.txt and creates
+a draft GitHub Release. A dispatch with dry_run builds only artifacts.
+Publish the draft after automated checks pass, then deploy the matching
+website with the new download links.
 
 ## CI
 
@@ -66,8 +90,8 @@ PR. No secrets, no packaging, UI or keychain-less jobs; those run locally.
   universal file as it is.
 - `pnpm streamd:smoke` runs the host's `resources/bin/<os>-<arch>/` binary
   and checks its ready line.
-- The release workflow builds all binaries once, uploads them as an
-  artifact, and each packaging job pulls its own into `extraResources`.
+- Each release job builds and checks the worker before packaging its
+  target binaries through `extraResources`.
 - macOS: the binary is signed with the app (hardened runtime, no extra
   entitlements beyond network client and server on loopback). Windows: the
   same signing step covers it once signing is added.

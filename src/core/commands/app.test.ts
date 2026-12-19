@@ -24,7 +24,7 @@ describe("app.info", () => {
     const info = await runOk<AppInfo>("app.info");
     expect(info).toMatchObject({ demo: true, os: process.platform, arch: process.arch });
     expect(typeof info.version).toBe("string");
-    expect(Object.keys(info).sort()).toEqual(["arch", "demo", "electron", "os", "version"]);
+    expect(Object.keys(info).sort()).toEqual(["arch", "demo", "electron", "install", "os", "update", "version"]);
   });
 
   it("answers bad_params for any param", async () => {
@@ -229,5 +229,24 @@ describe("demo.scenario.set", () => {
     const live = createEngine({ backends: [], surface: "ui" });
     expect(live.commands().some((c) => c.id === "demo.scenario.set")).toBe(false);
     expect((await run("demo.scenario.set", { scenario: "empty" }, live)).ok).toBe(false);
+  });
+});
+
+describe("desktop updates", () => {
+  it("persists the two preferences independently and rejects unrelated settings", async () => {
+    const engine = demoEngine();
+    const set = (p: object) => runOk<AppSettings>("app.settings.set", p, engine);
+    expect(await set({ autoUpdate: false })).toMatchObject({ autoUpdate: false, updateChannel: "latest" });
+    expect(await set({ updateChannel: "beta" })).toMatchObject({ autoUpdate: false, updateChannel: "beta" });
+    expect((await runOk<AppInfo>("app.info", {}, engine)).update).toMatchObject({ channel: "beta", state: "unsupported" });
+    for (const p of [{}, { updateChannel: "next" }, { autoUpdate: true, allowImages: true }]) {
+      expect((await runErr("app.settings.set", p, engine)).code).toBe("bad_params");
+    }
+  });
+
+  it.each(["app.update.check", "app.update.install"])("%s requires the window and takes no arguments", async (id) => {
+    expect((await runErr(id, { extra: true })).code).toBe("bad_params");
+    expect((await runErr(id, {}, demoEngine({ surface: "cli" }))).message).toBe("Only in the Cam UI window.");
+    expect(demoEngine({ surface: "mcp" }).commands().some(c => c.id === id)).toBe(false);
   });
 });

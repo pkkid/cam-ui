@@ -20,13 +20,13 @@
  * second line (`useTopBarPollEvery(seconds)` when it is not every minute).
  */
 import { comboKeys } from "@shared/shortcuts";
-import { ArrowLeft, ArrowRight, Bell, Moon, RefreshCw, Search, Settings, Sun } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, Download, Moon, RefreshCw, Search, Settings, Sun } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { type HistoryDirection, Link, navigateHistory, pathFor, useCanNavigateHistory, useLocation } from "~/app/router";
 import { routeById } from "~/app/routes";
-import { refreshAll, useRefresh, useUpdating } from "~/app/useCommand";
+import { refreshAll, useQuery, useRefresh, useUpdating } from "~/app/useCommand";
 import { AppIcon, AppWordmark } from "~/components/cam/AppIcon";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -36,6 +36,7 @@ import { isMac, runShortcut, useBinding, useShortcut, useShortcutText, withKeys 
 import { toggleAppearance, useResolvedAppearance } from "~/lib/themes";
 import { cn } from "~/lib/utils";
 import { formatRelative } from "../../../../core/format";
+import type { AppInfo } from "../../../../core/model";
 import { POLL } from "../../../../core/poll";
 import { Crumbs } from "./Crumbs";
 import { WindowControls } from "./WindowControls";
@@ -111,6 +112,7 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
 
       <div className="ms-auto flex shrink-0 items-center gap-1">
         <WaitingHint />
+        <UpdateChip />
         <SearchButton />
         <EventsButton />
         <RefreshButton />
@@ -123,6 +125,19 @@ export function TopBar({ demo = false }: { demo?: boolean }) {
       </div>
       <WindowControls />
     </header>
+  );
+}
+
+/** Mesh UI's update notice lives in our topbar because Cam UI has no sidebar. */
+function UpdateChip() {
+  const update = useQuery<AppInfo>("app.info").data?.update;
+  if (update?.state !== "ready" && update?.state !== "available") return null;
+  const label = update.state === "ready" ? "Restart to update" : "Update available";
+  return (
+    <Link to="/settings/about" title={label} aria-label={label} className="no-drag flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs hover:bg-muted">
+      <Download className="size-3.5" />
+      <span className="max-[1200px]:sr-only">{label} {update.version}</span>
+    </Link>
   );
 }
 

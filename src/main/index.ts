@@ -40,6 +40,9 @@
 
 import { spawn as spawnProcess } from "node:child_process";
 import path from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { detectInstallKind } from "./install-kind";
+import { createUpdater, loadElectronUpdater, macSignedForUpdates, previewUpdate } from "./updater";
 import { writeFile } from "node:fs/promises";
 import { createOpenVsx } from "./open-vsx";
 import { pathToFileURL } from "node:url";
@@ -161,8 +164,27 @@ function devHandOff(args: string[]): void {
 }
 
 /** What only the window can do. */
-function windowActions(): HostActions {
-  return { relaunch: createDemoSwitch({ app, argv: process.argv, env: process.env, handOff: devHandOff }) };
+const updatePreview = previewUpdate(process.env, app.isPackaged);
+const install = updatePreview?.install ?? detectInstallKind({
+  packaged: app.isPackaged, platform: process.platform, env: process.env,
+  resourcesPath: process.resourcesPath, exePath: process.execPath,
+  readText(file) { try { return readFileSync(file, "utf8"); } catch { return null; } },
+  list(dir) { try { return readdirSync(dir); } catch { return []; } },
+});
+
+function windowActions(settings: ReturnType<typeof fileSettings>): HostActions {
+  const update = createUpdater({
+    install,
+    settings: () => settings.get(),
+    load: loadElectronUpdater,
+    selfInstall: () => install === "mac" ? macSignedForUpdates(process.execPath) : Promise.resolve(true),
+    preview: updatePreview?.status ?? null,
+    onChange(status) {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.event, { type: "update.changed", status });
+    },
+  });
+  app.once("will-quit", () => update.stop());
+  return { update, relaunch: createDemoSwitch({ app, argv: process.argv, env: process.env, handOff: devHandOff }) };
 }
 
 type EngineMode = "demo" | "live";
@@ -221,11 +243,12 @@ function buildEngine(mode: EngineMode, surface: Surface, dir: string): HostEngin
     surface,
     host: {
       version: appVersion,
+      install,
       electron: process.versions.electron ?? null,
       configDir: dir,
       keychainName: mode === "demo" ? null : keychainName(safeStorage, process.platform),
       demo: mode === "demo",
-      ...(surface === "ui" ? { actions: windowActions() } : {}),
+      ...(surface === "ui" ? { actions: windowActions(settings) } : {}),
       images: {
         live: surface === "ui" ? windowFrames : frameClient({ file: framesFile(dir), demo: mode === "demo" }),
         defaultDir: defaultSnapshotDir(),
