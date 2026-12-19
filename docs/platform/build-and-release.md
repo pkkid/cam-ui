@@ -57,7 +57,7 @@ matching `v<version>` tag. The Release workflow builds and smoke-tests
 each platform, produces update manifests and SHA256SUMS.txt and creates
 a draft GitHub Release. A dispatch with dry_run builds only artifacts.
 Publish the draft after automated checks pass, then deploy the matching
-website with the new download links.
+[website](../../website/README.md) with the new download links.
 
 ## CI
 

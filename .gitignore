@@ -37,3 +37,6 @@ notes/
 streamd/bin/
 resources/bin/*
 !resources/bin/.gitkeep
+
+# Cloudflare Workers local state
+.wrangler/
