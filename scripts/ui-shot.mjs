@@ -25,6 +25,7 @@
  *   --scenario <name>    demo scenario for demo.scenario.set, when the engine has it (default "default")
  *   --before <js>        JS run in the page before the shot, awaited (click, open a popover)
  *   --hover <selector>   move the pointer to the centre of this element before the shot (real :hover)
+ *   --drag-from <selector>  hold a drag from this element to --hover during capture (demo only)
  *   --wait <ms>          settle time after load and after --before (default 600)
  *   --out <file.png>     output path (default ui-shot.png)
  * Run options:
@@ -59,7 +60,7 @@ const CUSTOM_THEMES_KEY = "cam-ui:themes:v1";
 const DEFAULT_THEME_FILE = "test/ui-shots/themes/gruvbox-hard.json";
 const LIMITS_NOTE =
   "Headless shots cannot show the native window controls (Linux and Windows overlay, macOS traffic lights) " +
-  "or native popups such as an open <select> list. Capture the in-page equivalent or add a MANUAL line.";
+  "or native popups such as an open <select> list. Capture the in-page equivalent or document the limitation.";
 
 function log(msg) {
   process.stdout.write(`[ui-shot] ${msg}\n`);
@@ -80,6 +81,7 @@ const SHOT_KEYS = {
   scenario: "scenario",
   before: "before",
   hover: "hover",
+  "drag-from": "dragFrom",
   wait: "wait",
   out: "out",
 };
@@ -374,6 +376,7 @@ async function cropClip(session, shot, errors) {
 }
 
 async function takeShot(session, shot, { live, errors, commands }) {
+  if (shot.dragFrom && (live || !shot.hover)) throw new Error("--drag-from needs --hover and demo mode");
   const mark = errors.length;
   await session.send("Emulation.setDeviceMetricsOverride", { width: shot.width, height: shot.height, deviceScaleFactor: shot.scale, mobile: false });
   await session.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: shot.theme }] });
@@ -399,15 +402,23 @@ async function takeShot(session, shot, { live, errors, commands }) {
     }
     await sleep(shot.wait);
   }
+  let dragStart;
   if (shot.hover) {
-    const box = await evaluate(session, `(() => { const r = document.querySelector(${JSON.stringify(shot.hover)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+    const centre = selector => evaluate(session, `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`);
+    const box = await centre(shot.hover);
     if (box) {
-      await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+      if (shot.dragFrom) {
+        dragStart = await centre(shot.dragFrom);
+        if (!dragStart) throw new Error(`--drag-from found no element for ${shot.dragFrom}`);
+        await session.send("Input.dispatchMouseEvent", { type: "mousePressed", ...dragStart, button: "left", buttons: 1, clickCount: 1 });
+      }
+      await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...box, buttons: dragStart ? 1 : 0 });
       await sleep(150);
     } else errors.push(`--hover found no element for ${shot.hover} in ${shot.out}`);
   }
   const clip = await cropClip(session, shot, errors);
   const { data } = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, ...(clip ? { clip } : {}) });
+  if (dragStart) await session.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...dragStart, button: "left", buttons: 0, clickCount: 1 });
   mkdirSync(dirname(shot.out), { recursive: true });
   writeFileSync(shot.out, Buffer.from(data, "base64"));
   const failed = errors.length > mark ? ` (${errors.length - mark} error(s))` : "";

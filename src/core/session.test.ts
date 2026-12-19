@@ -7,7 +7,7 @@ import { createWyzeBackend } from "./brands/wyze/backend";
 import { cameraId } from "./brands/wyze/cameras";
 import { hashPassword, WyzeClient } from "./brands/wyze/client";
 import { memorySettings } from "./engine";
-import type { CameraId, StreamSource, StreamStatus } from "./model";
+import type { CameraId, StreamErrorCause, StreamSource, StreamStatus } from "./model";
 import { createLiveStreams, DHCP_HINT, type ListStreamServer, REIMPORT_MS } from "./session";
 import type { StreamCamera } from "./streams";
 
@@ -54,7 +54,7 @@ function memory(): BrandSecrets & { data: Record<string, unknown> | null } {
 /** A stream server that lists what it was sent, with failures the test injects. */
 function fakeServer() {
   const lists: StreamCamera[][] = [];
-  const errors = new Map<CameraId, { code: string; at: string }>();
+  const errors = new Map<CameraId, { code: string; at: string; cause?: StreamErrorCause }>();
   const calls: string[] = [];
   /** Stream calls that reached the server (a stopped one starts again on any of them). */
   let reached = 0;
@@ -79,7 +79,7 @@ function fakeServer() {
           kbps: null,
           viewers: 0,
           since: null,
-          lastError: e ? { code: e.code, message: "The stream failed.", at: e.at } : null,
+          lastError: e ? { ...e, message: "The stream failed." } : null,
         };
       })
     ),
@@ -94,6 +94,32 @@ function fakeServer() {
 }
 
 describe("createLiveStreams", () => {
+  it("rearms a cached session without brand reads and keeps only six distinct recent transitions", async () => {
+    const a = fakeBackend([src("wyze:A", "192.0.2.10")]);
+    const { server, calls, errors } = fakeServer();
+    const live = createLiveStreams({ backends: [a.backend], server, listWaitMs: 50 });
+    await live.status();
+    await live.restart("wyze:A", true);
+    expect(calls).toEqual(["revive", "restart wyze:A"]);
+    expect(a.state.camerasCalls).toBe(0);
+    expect(a.state.sourcesCalls).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      const at = new Date(10000 * i).toISOString();
+      errors.set("wyze:A", { code: "stream_error", cause: "video_stopped", at });
+      await live.status();
+      const s = (await live.status())[0]!;
+      expect(s.history?.[0]).toEqual({ at, event: "video_stopped" });
+      errors.clear();
+      await live.status();
+    }
+    expect((await live.status())[0]?.history?.map(e => e.event)).toEqual(Array(3).fill(["recovered", "video_stopped"]).flat());
+    a.state.signedIn = false;
+    await live.resync();
+    a.state.signedIn = true;
+    await live.resync();
+    expect((await live.status())[0]?.history).toBeUndefined();
+  });
+
   it("sends nothing until a stream call, then every signed-in backend's sources with saved path and quality", async () => {
     const a = fakeBackend([src("wyze:A", "192.0.2.10"), src("wyze:B", "192.0.2.11")]);
     const off = fakeBackend([src("other:C", "192.0.2.12")], "other");
@@ -581,13 +607,13 @@ describe("fallback and signaling refresh", () => {
     return { ...fake, asked, hold: (p: Promise<void> | null) => void (gate = p) };
   }
 
-  function setup(opts: { autoRetry?: boolean; offered?: string[]; pin?: string; sources?: StreamSource[]; ttl?: number } = {}) {
+  function setup(opts: { onDemand?: boolean; autoRetry?: boolean; offered?: string[]; pin?: string; sources?: StreamSource[]; ttl?: number } = {}) {
     let clock = Date.parse("2026-12-09T12:00:00Z");
     const b = pathBackend(opts.sources ?? [src("wyze:A", "192.0.2.10")], { offered: opts.offered, clock: () => clock, ttl: opts.ttl });
     const s = fakeServer();
     const settings = memorySettings(opts.pin ? { cameras: { "wyze:A": { path: opts.pin } } } : {});
     const lines: string[] = [];
-    const live = createLiveStreams({ backends: [b.backend], server: s.server, autoRetry: opts.autoRetry, settings: () => settings.get(), clock: () => clock, log: (l) => lines.push(l), listWaitMs: 50 });
+    const live = createLiveStreams({ backends: [b.backend], server: s.server, autoRetry: opts.autoRetry, onDemand: opts.onDemand, settings: () => settings.get(), clock: () => clock, log: (l) => lines.push(l), listWaitMs: 50 });
     let at = 0;
     /** The stream server reports a new failure on wyze:A; the engine reads status and finishes what it started. */
     const fail = async (code = "timeout", camera = "wyze:A") => {
@@ -598,6 +624,74 @@ describe("fallback and signaling refresh", () => {
     const sent = (camera = "wyze:A") => s.lists.at(-1)?.find((c) => c.id === camera);
     return { b, s, live, fail, sent, settings, lines, tick: (ms: number) => void (clock += ms), now: () => clock };
   }
+
+  const visible = [{ id: "wyze:A", on: true, path: { preferred: "tutk", override: null, offered: ["tutk", "webrtc"] } }];
+  const windowOpts = { autoRetry: true, onDemand: true };
+
+  it("prepares one signaling source without delaying the LAN retry or opening a cloud viewer", async () => {
+    const { b, s, live, sent } = setup(windowOpts);
+    await live.connect("wyze:A", "offer");
+    let release!: () => void;
+    b.hold(new Promise<void>(resolve => { release = resolve; }));
+    s.errors.set("wyze:A", { code: "timeout", at: "first" });
+    await live.status(undefined, visible);
+    await vi.waitFor(() => expect(b.asked).toHaveLength(1));
+    try {
+      // No clock advance. The next poll after the address check re-arms
+      // LAN even with the optional signaling request held.
+      await vi.waitFor(async () => {
+        const [status] = await live.status(undefined, visible);
+        expect(status?.lastError?.cause).toBe("stale_ip");
+        expect(s.calls).toEqual(["connect wyze:A", "restart wyze:A"]);
+      });
+      expect(sent()?.path).toBe("tutk");
+    } finally {
+      release();
+    }
+    await live.idle();
+    s.errors.set("wyze:A", { code: "timeout", at: "second" });
+    await live.status(undefined, visible);
+    await live.idle();
+    expect(sent()?.path).toBe("webrtc");
+    expect(b.asked).toHaveLength(1);
+    expect(b.state.camerasCalls).toBe(1);
+  });
+
+  it.each(["hidden", "off", "pinned", "idle", "unsupported", "headless"])("skips optional signaling when %s", async reason => {
+    const { b, s, live, settings } = setup({ ...windowOpts, onDemand: reason !== "headless", pin: reason === "pinned" ? "tutk" : undefined });
+    if (reason === "hidden") await settings.update({ cameras: { "wyze:A": { hidden: true } } });
+    if (reason !== "idle") await live.connect("wyze:A", "offer");
+    s.errors.set("wyze:A", { code: "timeout", at: "first" });
+    await live.status(undefined, [{ id: "wyze:A", on: reason !== "off", path: reason === "unsupported" ? undefined : visible[0]!.path }]);
+    await live.idle();
+    expect(b.asked).toEqual([]);
+  });
+
+  it("discards a prepared source on recovery and ignores one near expiry", async () => {
+    const { b, live, s, sent, tick } = setup({ ...windowOpts, ttl: 65_000 });
+    await live.connect("wyze:A", "offer");
+    for (const at of ["initial", "again", "second"]) {
+      if (at === "again") {
+        s.errors.clear();
+        await live.status(undefined, visible);
+      }
+      tick(6000);
+      s.errors.set("wyze:A", { at, code: "stream_error" });
+      await live.status(undefined, visible);
+      await live.idle();
+    }
+    expect(b.asked).toHaveLength(3);
+    expect(sent()?.source).toContain("viewer-3");
+  });
+
+  it("redials a stopped video source once immediately after the worker watchdog", async () => {
+    const { s, live } = setup(windowOpts);
+    s.errors.set("wyze:A", { at: "stopped", code: "timeout", cause: "video_stopped" });
+    await live.status();
+    await live.idle();
+    await live.status();
+    expect(s.calls).toEqual(["restart wyze:A"]);
+  });
 
   it("starts dense walls in SD without overriding a saved quality", async () => {
     const s = fakeServer();

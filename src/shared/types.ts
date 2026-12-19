@@ -7,6 +7,7 @@
  * Hotspot: small additive edits by anyone.
  */
 
+import type { ThemeDownloadResult, ThemeSearchResult, ThemeSearchSort } from "./vscode-theme";
 import type { ExecuteOptions } from "../core/engine";
 import type { ExecuteError, ExecuteResult } from "../core/errors";
 import type { HostEvent, SessionStorageKind } from "../core/model";
@@ -16,6 +17,9 @@ export type { CommandInfo, ExecuteError, ExecuteOptions, ExecuteResult, HostEven
 
 /** IPC channel names: one per bridge call, plus the outbound channels. */
 export const IPC = {
+  themeSearch: "cam:theme-search",
+  themeDownload: "cam:theme-download",
+  saveFile: "cam:save-file",
   execute: "cam:execute",
   commands: "cam:commands",
   /** Host events, main to renderer. */
@@ -24,6 +28,11 @@ export const IPC = {
   /** Keys main caught before the page (Ctrl+R, Cmd+R, F5), main to renderer. */
   caughtKey: "cam:caught-key",
 } as const;
+
+export type SaveFileResult =
+  | { status: "saved"; name: string }
+  | { status: "canceled" }
+  | { status: "failed"; message: string };
 
 export type TitlebarColors = {
   color: string;
@@ -35,6 +44,9 @@ export type SessionStorage = SessionStorageKind;
 
 /** The API the preload script exposes to the renderer as `window.cam`. */
 export type CamApi = {
+  searchThemes(query: string, sort: ThemeSearchSort): Promise<ThemeSearchResult>;
+  downloadThemes(extensionId: string): Promise<ThemeDownloadResult>;
+  saveFile(name: string, text: string): Promise<SaveFileResult>;
   platform: "darwin" | "linux" | "win32" | (string & {});
   /**
    * The only data path. Never throws; IPC failures come back as `network_error`.

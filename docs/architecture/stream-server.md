@@ -90,9 +90,16 @@ reaches the stream server, on any path:
   its pin (`stream.path.set`, set or cleared), and the app restarting.
   Retry (`stream.restart`, which since #146 reads the camera afresh and
   always redials) does not reset it: a Retry that fails again counts.
-- **When it moves:** on the second, the engine asks the brand for a
-  `webrtc` source with `Backend.streamSource` outside the shared list rebuild.
-  It checks the pin and failure count again after signaling returns.
+- **Preparation.** On the first failure the window can request signaling
+  metadata through `Backend.streamSource` while LAN retries. It requires
+  viewer demand within 30 seconds, both paths, automatic selection, a
+  powered, unhidden camera and spare request budget. Only one optional
+  lookup runs at once. The engine holds the result in memory for reuse
+  within 30 seconds. It opens no cloud media connection at this stage.
+- **When it moves.** After the second failure the engine uses prepared
+  signaling if still fresh or requests a source outside the list rebuild.
+  It rechecks the pin, owner, failure count and worker failure timestamp
+  before applying the result. LAN recovery discards the prepared source.
   `stream.status` then reports `path: "webrtc", reason: "fallback"`.
   With no `webrtc` source the camera stays on TUTK and failed.
 - **Recovery:** a working fallback stays on WebRTC. If it fails, the
@@ -161,10 +168,11 @@ on the LAN using TUTK with DTLS. These sources have no relay.
   subnet or VLAN still needs the WebRTC path.
 - **Window demand.** For a LAN camera with `onDemand: true` the first
   viewer offer opens the camera. Concurrent offers share that dial. The
-  session stays open through navigation, then closes 30 seconds after the
-  last viewer leaves. A pending offer prevents expiry. Closed cameras
-  report `connecting` with null media fields. The worker leaves failures
-  intact until the engine requests a retry. Removal and logout release
+  renderer keeps healthy players muted for up to 45 seconds when moving
+  between the wall and Camera. On both paths the worker closes the source
+  15 seconds after its last viewer leaves. A pending offer prevents expiry.
+  Closed cameras report `connecting` with null media fields. The worker
+  leaves failures intact until the engine requests a retry. Removal and logout release
   the session immediately. Headless LAN controls retain eager connection.
 - **Playing:** the dial runs off the server lock, and connections to
   one camera id never overlap (a new dial waits until the last connection
@@ -174,8 +182,16 @@ on the LAN using TUTK with DTLS. These sources have no relay.
   each second. Frames go into the same receiver and WebRTC path as demo,
   with RTP timestamps carried on across restarts. See [Listening](#listening) for audio.
 - **Video startup.** The first H.264 frame with a valid size completes the
-  probe. It is retained for delivery to the video feed. Audio can arrive
-  later or remain absent. Only supported intercom formats enable Talk.
+  probe. A local viewer may still be negotiating when that frame arrives.
+  The worker can start it with a keyframe and consecutive compressed frames
+  up to 350 ms old, capped at seven frames and 2 MiB per LAN source.
+  A gap, expiry or overflow makes the viewer wait for the next keyframe.
+  Audio can arrive later or remain absent. Only supported intercom formats
+  enable Talk.
+- **LAN fragments.** The receiver accepts fragments up to 64 places ahead
+  of the next missing fragment in each video channel. It ignores duplicates
+  and late packets from older frames. A newer frame replaces an incomplete
+  one. The assembly limit is 8 MiB including out-of-order data.
 - **Brief packet gaps.** The Wyze producer exits its read loop at a
   five-second packet deadline while the DTLS session remains open. After
   video progress, streamd resumes the same reader on that deadline.
@@ -203,8 +219,12 @@ on the LAN using TUTK with DTLS. These sources have no relay.
   is `stream.restart`, which refreshes the camera from its brand first.
 
   The window retries transient offline failures while polling status.
-  It waits two seconds before the first retry and four seconds between
-  subsequent retries, up to five attempts per path including the initial dial. A fresh live status resets the delay. Repeated TUTK
+  Normally it waits two seconds before the first retry and four seconds
+  between subsequent retries, up to five attempts per path including the
+  initial dial. If the worker has already timed out a stopped video feed,
+  the first retry starts on detection. While preparing a fallback, a
+  confirmed unchanged LAN address allows the second attempt on the next
+  poll without the remaining backoff. A fresh live status resets the delay. Repeated TUTK
   timeouts during the same outage share one address check per minute.
   Automatic retries still count towards fallback. Off, unsupported and
   server gave-up states wait for intervention. Headless queries do not
@@ -260,9 +280,8 @@ Streams (KVS) signaling. The worker owns the camera peer and its secrets.
   renderer leg stays loopback only. `route` is `lan`, `direct` or `relay`
   from the selected candidate pair.
 - **Lazy connect:** a `kvs:` camera dials on its first viewer and closes
-  30 s after its last one leaves. While closed it reports `connecting`
-  with no codec or size, `since: null`. A TUTK camera keeps its connection
-  open as today.
+  15 s after its last one leaves. While closed it reports `connecting`
+  with no codec or size, `since: null`.
 - **Expiry:** a dial at or after `expires` fails with `expired` (below);
   signaling refusing the URL or credentials before then fails with
   `auth`. streamd never redials an expired source.
@@ -298,7 +317,7 @@ the short-lived WebSocket and buffers early candidates until the answer.
   failing, ends the session with `timeout`. Signaling closes once the
   peer connection is up. If the WebSocket closes after a valid answer,
   the worker still lets ICE finish.
-- **Closed** (before the first viewer, 30 s after the last, or after
+- **Closed** (before the first viewer, 15 s after the last, or after
   `restart`) reports `connecting` with no error: `restart` clears a
   failed camera so the next viewer dials again. A quality switch
   changes nothing on the camera leg (KVS offers one stream).
@@ -444,6 +463,13 @@ Overflow discards its backlog and dependent frames until another keyframe
 arrives. On KVS the worker can request one upstream. A slow viewer never
 holds the camera feed lock during a network write.
 
+After three seconds without a displayed frame, the renderer checks for
+complete incoming video frames. Two consecutive samples with progress
+and no new packet loss allow the player to rebuild its own peer after
+five seconds of stalled display. The source stays open during the retry.
+A gap without incoming frames keeps the normal worker watchdog and
+12-second player deadline. Healthy wall tiles skip statistics polling.
+
 `POST /cameras/{id}/webrtc` takes the offer as `Content-Type:
 application/sdp` (at most 64 KB) and answers 201 with the answer SDP as the
 body (WHEP-style, the one non-JSON response). The answer is complete: all
@@ -480,6 +506,18 @@ playing). A camera that cannot play is `offline` with `lastError`
 [Wyze source](#wyze-source) and [kvs source](#kvs-source)). The engine
 reads any other code as `stream_error`, and any other route as `null`.
 Source URLs never appear.
+
+The optional `input` reports numeric counters for one source session.
+LAN counts missing fragments on advancing to the next frame on that
+channel, fragments buffered ahead of a gap and incomplete frames. The
+next delivered video frame carries those totals. Cloud counts late RTP
+packets, gaps still missing after 64 packets and estimated damaged frames
+from sequence numbers, timestamps and marker bits. The accounting window
+does not delay video. Fully lost frames and trailing losses can escape
+detection. Both paths count H.264 keyframes and measure the last interval
+in milliseconds. The engine records the last six observed failures and
+recoveries per camera in memory, with timestamps and codes only. Removing
+a camera or signing out clears its history.
 
 ```json
 {"cameras":[{"id":"front","state":"connecting","path":"demo","route":null,
@@ -527,8 +565,8 @@ answers 501 `not_supported` (before the body is checked); an unknown id
 The authenticated client sends the frame through `Client.WriteIOCtrl`.
 K11000 matches go2rtc's open PR
 #2761, tested there on a Pan v3. The 11018 field and scale and the 11004
-argument are read from how other clients behave and are unverified: a
-real Pan camera is a manual check (open question 4).
+argument are read from how other clients behave and remain
+unverified on hardware (open question 4).
 
 ### Settings
 

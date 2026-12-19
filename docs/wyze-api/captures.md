@@ -272,8 +272,8 @@ The run of 2026-12-10 is committed (#175), and the Wyze backend now calls
   `X-Amz-Date` plus `X-Amz-Expires` (1800 seconds in the capture).
 - Five ICE servers per camera: three STUN, two TURN.
 
-Still uncaptured, as `MANUAL:` checks: what `get-streams` answers for an
-offline camera, and how long the TURN credentials last.
+The capture does not establish the `get-streams` response for an offline
+camera or how long the TURN credentials last.
 
 ## Unverified
 

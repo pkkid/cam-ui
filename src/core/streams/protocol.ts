@@ -66,6 +66,7 @@ export function encodeMessage(msg: StdinMessage): string {
 
 /** One camera in `GET /status`: `{"cameras":[...]}`. */
 export type WireCameraStatus = {
+  input?: StreamStatus["input"];
   onDemand?: boolean;
   id: CameraId;
   state: CameraState;
@@ -108,8 +109,10 @@ export function parseStatus(body: unknown): StreamStatus[] {
         ? { ...(e.cause === "media_probe" || e.cause === "video_stopped" ? { cause: e.cause as "media_probe" | "video_stopped" } : {}),
             code: oneOf(e.code, STREAM_ERROR_CODES) ?? "stream_error", message: e.message as string, at: e.at as string }
         : null;
+    const input = parseInput(c.input);
     out.push({
       camera: id,
+      ...(input && state === "live" ? { input } : {}),
       ...(c.onDemand === true ? { onDemand: true } : {}),
       ...(c.talk === true ? { talk: true } : {}),
       state,
@@ -126,4 +129,13 @@ export function parseStatus(body: unknown): StreamStatus[] {
     });
   }
   return out;
+}
+
+function parseInput(raw: unknown): StreamStatus["input"] {
+  if (!raw || typeof raw !== "object") return;
+  const { missing, reordered, incomplete, keyframes, intervalMs } = raw as Record<string, unknown>;
+  const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (count(missing) && count(reordered) && count(incomplete) && count(keyframes) && (intervalMs === null || count(intervalMs))) {
+    return { missing, reordered, incomplete, keyframes, intervalMs };
+  }
 }

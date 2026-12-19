@@ -78,9 +78,14 @@ account, home network cameras or the Wyze mobile app.
 
 - `pnpm test:streaming:cold` started 30 of 30 sessions on each path.
   The 95th percentile to receive an H.264 parameter set and keyframe was
-  1.10 seconds on simulated LAN and 2.04 seconds on loopback KVS. This
-  measures transport readiness. A desktop cold-start presentation
-  distribution still needs to be measured.
+  1.10 seconds on simulated LAN and 2.04 seconds on loopback KVS in
+  the original run. With the opening keyframe retained during negotiation,
+  a repeat measured 0.105 seconds on simulated LAN and 2.04 seconds on
+  loopback KVS. These figures measure transport readiness. A desktop
+  cold-start presentation distribution still needs to be measured.
+- In headless Electron, a 37-second visit to Camera preserved the playing
+  wall streams. In one demo run, all retained tiles decoded at least three
+  frames within 303 ms of pressing Back.
 - `pnpm test:streaming` verified 1, 4 and 12 visible cameras with exactly
   one dial each and continued playback on existing tiles. Headless Linux
   Electron presented three new frames after a 6.3-second outage. Two runs
@@ -88,32 +93,40 @@ account, home network cameras or the Wyze mobile app.
   and zero camera redials. The separate silent-peer
   test detected missing playback. A path pin survived five failures.
   Automatic selection switched after two failed LAN attempts in the fixture.
-  That took about 16 seconds, separate from the short-outage result.
+  The original run took about 16 seconds. A repeat with signaling
+  prepared and the checked-address retry took 14.1 seconds from clearing
+  the pin to selecting WebRTC. This excludes first-picture time. The
+  worker reported two failed dials and the fake account saw one signaling
+  lookup during the switch.
 - `pnpm check`, `go test -race ./...` and cross-compilation of the worker
   for macOS, Windows and Linux on amd64 and arm64 passed. The installed
   dependency graph and built worker contain no go2rtc module.
 - Remaining release work includes sustained load, resource measurements,
-  packaged playback on each OS and verification on approved test hardware.
+  automated playback checks on packaged builds for each OS.
   Simulated timing cannot establish a mobile app comparison.
 
-## Next reliability decision
+## Playback diagnostics and recovery
 
-The largest measured wait is an unreachable LAN camera. Instrument time
-from the initial viewer request through the first displayed frame,
-including discovery and account budget waits. Compare the current two
-attempts with preparing signaling after the first confirmed failure on a
-camera that offers both paths. Keep LAN preferred and skip speculation
-for pinned, powered-off, hidden or unsupported cameras. Count extra
-account calls, canceled requests and duplicate logins as well as time
-saved. Keep the current policy if the alternative causes a login burst,
-skips an available LAN path or exceeds the request budget.
+Camera Details measures time to first picture, incoming and displayed
+frame activity, local packet loss, dropped frames and reconnects. Only
+numeric samples live in the renderer. The app stores no video, raw WebRTC
+reports or playback history. A visible stall with continued frame receipt
+can rebuild the local player before the general timeout. The worker
+independently detects sources that have stopped sending video.
 
-Reproduce a field report using a bounded in-memory timeline of stage,
-elapsed time, packet gaps, decoded frames and retry counts. Exclude camera
-names, addresses, URLs, credentials, audio and pictures. Use elapsed times
-to drive the fake peers. Keep the instrumentation local and opt-in.
-This can distinguish a slow camera handshake from a healthy stream that
-Chromium stopped presenting, without observing the mobile app.
+Window sessions can prepare cloud signaling after the first LAN failure.
+The second attempt still uses LAN. See the [fallback rules](architecture/stream-server.md#wyze-paths-per-camera)
+for request limits and expiry. Both paths remain subject to the account
+budget. Preparing signaling can cost one unused request when LAN recovers.
+
+The endurance test found detached video elements retaining entire views
+while their streams played elsewhere. The renderer now clears each
+element's media source during cleanup and hands the stream to its next
+viewer. The [test](testing.md#streaming-reliability) checks retained
+objects after repeated navigation. The 100-return run held steady at 1,277
+DOM nodes and 815 listeners from the tenth through the final checkpoint.
+The renderer JavaScript heap grew by about 1.4 MiB after collection.
+These counts describe the demo fixture on headless Linux.
 
 ## Stages and acceptance
 
@@ -127,8 +140,9 @@ Chromium stopped presenting, without observing the mobile app.
    cancellation and delayed replies with two simultaneous cameras.
 2. **M7.2 | Viewer demand.** Stop opening every LAN camera at launch.
    A first visible viewer starts a single dial. Joining viewers share it.
-   Keep a healthy connection warm for 30 seconds after the last viewer
-   leaves. Reopening cancels expiry. Drop idle audio, intercom state and
+   Reuse a healthy player for up to 45 seconds during video navigation.
+   Close the camera session 15 seconds after its last viewer leaves.
+   Reopening cancels expiry. Drop idle audio, intercom state and
    sessions on expiry. Invalidate immediately on removal or sign-out.
    Keep manual retry, bounded recovery, explicit route pins, headless
    controls and demo semantics intact. Test zero viewers, rapid navigation,
@@ -169,9 +183,22 @@ Chromium stopped presenting, without observing the mobile app.
    Package the host and matching worker together. Never fall back silently
    to an old binary, a weaker security policy or synthetic video.
 
+## Playback recovery checks
+
+The [streaming suites](testing.md#streaming-reliability) include a separate
+eight-hour mode. A shortened local run covered 18 wall returns with three
+network interruptions, four camera restarts and three paused players.
+The 100-return test kept a single viewer per retained camera. The fake
+peer resumed the original stream after a 6.3-second interruption with no
+camera redial and returned to LAN after a prolonged cloud outage. These
+runs use synthetic inputs. Full overnight stability, physical network
+switches and native sleep remain unverified.
+
 ## Release measurements
 
-These are proposed thresholds, not measured hardware performance.
+Use [automated release tests](testing.md#release-testing) with synthetic
+sources only. These proposed thresholds include scenarios still to automate.
+Report missing measurements as coverage gaps.
 
 | Scenario | Gate |
 | --- | --- |
@@ -182,20 +209,14 @@ These are proposed thresholds, not measured hardware performance.
 | Authentication or signaling stalls | Known local status and playback stay responsive, no repeated sign-in or account burst |
 | 100 wall and detail switches, 8 h soak | No accumulating peers, timers or queues, no repeated login on warm return, record memory and frame gaps |
 | Worker termination and logout | Bounded restart, requests settle once, no replayed writes, no orphan process or old-session frames |
-| Packaged builds | Run playback and privacy checks on supported macOS, Windows and Linux targets before replacing the viewer |
+| Packaged builds | Automate offscreen demo playback and privacy checks on macOS, Windows and Linux before replacing the viewer |
 
 Run tests with a throwaway profile. Never print camera identifiers, signed
 URLs, SDP, credentials, images or audio. Never use a real feed for automation.
-The Android emulator adds little to packet-level fault injection. Use it
-only if a specific unresolved interaction can be tested without exposing
-real media. See [testing](testing.md) and [privacy boundaries](architecture/security.md).
+See [testing](testing.md) and [privacy boundaries](architecture/security.md).
 
 ## Hardware boundary
 
 Simulations prove behavior under the injected failures. They cannot prove
 firmware interoperability, real Wi-Fi performance, lamp actuation, or parity
-with Wyze's proprietary client. Keep device checks together for release review.
-
-MANUAL: Playback | On approved test hardware compare cold start and warm return on LAN and WebRTC | Picture resumes, other cameras keep playing | Operator sees live video
-
-MANUAL: Sound and controls | Check listen, hold Talk, release, then exercise supported controls on a dedicated bench camera | Correct direction, immediate microphone release and physical response | Audible sound or camera movement
+with Wyze's proprietary client. Track these limits separately from releases.

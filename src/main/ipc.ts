@@ -7,8 +7,8 @@
  *   own pages are refused.
  * - `createCamBridge` (preload): the `window.cam` object.
  *
- * Only engine results, the registry listing and host events cross this
- * boundary. The engine never returns a token, key or `StreamSource`; as a
+ * Theme data and text exports have dedicated channels. Camera data crosses this
+ * boundary through the engine. The engine never returns a token, key or `StreamSource`; as a
  * second line, main checks every result and event before it leaves and
  * withholds any that holds a secret field (`secretField`), so a bug in a
  * command can never hand one to the renderer
@@ -19,6 +19,8 @@
  * policy). No Electron values are imported, so tests can drive both halves.
  */
 
+import type { ThemeDownloadResult, ThemeSearchResult } from "../shared/vscode-theme";
+import type { SaveFileResult } from "../shared/types";
 import type { Engine, ExecuteOptions } from "../core/engine";
 import type { ExecuteResult } from "../core/errors";
 import { type HostEvent, STREAM_SOURCE_FIELDS } from "../core/model";
@@ -97,6 +99,11 @@ export interface IpcMainLike {
 }
 
 export type IpcOptions = {
+  themes?: Pick<ReturnType<typeof import("./open-vsx").createOpenVsx>, "search" | "download">;
+  saveFile?: {
+    choosePath(name: string): Promise<string | null>;
+    write(path: string, text: string): Promise<void>;
+  };
   engine: Engine;
   microphone?: ReturnType<typeof microphoneGate>;
   /** True for URLs of the app's own pages. */
@@ -170,6 +177,33 @@ export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void 
 
   ipcMain.handle(IPC.commands, (e) => (trusted(e) ? opts.engine.commands() : []));
 
+  const saver = opts.saveFile;
+  ipcMain.handle(IPC.saveFile, async (e, name, text): Promise<SaveFileResult> => {
+    if (!trusted(e) || !saver || typeof name !== "string" || !/^[a-z0-9-]{1,64}\.json$/.test(name)
+        || typeof text !== "string" || text.length > 512 * 1024) {
+      return { status: "failed", message: "Expected a theme JSON file up to 512 KB." };
+    }
+    try {
+      const chosen = await saver.choosePath(name);
+      if (!chosen) return { status: "canceled" };
+      await saver.write(chosen, text);
+      return { status: "saved", name: chosen.split(/[\\/]/).pop() ?? name };
+    } catch {
+      return { status: "failed", message: "The file could not be saved." };
+    }
+  });
+
+  const themes = opts.themes;
+  const unavailable = { ok: false, message: "Theme search is not available here." } as const;
+  ipcMain.handle(IPC.themeSearch, async (e, query, sort): Promise<ThemeSearchResult> => {
+    if (!trusted(e)) return { ok: false, message: "Request refused: not from the app window." };
+    return themes ? themes.search(query, sort) : unavailable;
+  });
+  ipcMain.handle(IPC.themeDownload, async (e, id): Promise<ThemeDownloadResult> => {
+    if (!trusted(e)) return { ok: false, message: "Request refused: not from the app window." };
+    return themes ? themes.download(id) : unavailable;
+  });
+
   ipcMain.on(IPC.titlebar, (e, colors) => {
     if (!trusted(e) || !colors || typeof colors !== "object") return;
     const { color, symbolColor } = colors as Partial<TitlebarColors>;
@@ -187,6 +221,9 @@ export function registerIpc(ipcMain: IpcMainLike, opts: IpcOptions): () => void 
 
   return () => {
     unsubscribe();
+    ipcMain.removeHandler(IPC.themeSearch);
+    ipcMain.removeHandler(IPC.themeDownload);
+    ipcMain.removeHandler(IPC.saveFile);
     ipcMain.removeHandler(IPC.execute);
     ipcMain.removeHandler(IPC.commands);
     ipcMain.removeAllListeners(IPC.titlebar);
@@ -292,6 +329,31 @@ export function createCamBridge(ipc: IpcRendererLike, platform: string): CamApi 
       return () => void ipc.removeListener(IPC.event, wrapped);
     },
     setTitlebarColors: (colors) => ipc.send(IPC.titlebar, { color: colors.color, symbolColor: colors.symbolColor }),
+    saveFile: async (name, text) => {
+      // Refuse non-text here too, so nothing else is ever sent.
+      if (typeof name !== "string" || typeof text !== "string") return { status: "failed", message: "Only text can be saved." };
+      try {
+        return (await ipc.invoke(IPC.saveFile, name, text)) as SaveFileResult;
+      } catch {
+        return { status: "failed", message: "Lost contact with the app." };
+      }
+    },
+    searchThemes: async (query, sort) => {
+      if (typeof query !== "string" || typeof sort !== "string") return { ok: false, message: "Bad search." };
+      try {
+        return (await ipc.invoke(IPC.themeSearch, query, sort)) as ThemeSearchResult;
+      } catch {
+        return { ok: false, message: "Lost contact with the app." };
+      }
+    },
+    downloadThemes: async (extensionId) => {
+      if (typeof extensionId !== "string") return { ok: false, message: "That is not an extension id." };
+      try {
+        return (await ipc.invoke(IPC.themeDownload, extensionId)) as ThemeDownloadResult;
+      } catch {
+        return { ok: false, message: "Lost contact with the app." };
+      }
+    },
     onCaughtKey(listener) {
       const wrapped = (_e: unknown, combo: unknown) => {
         if (typeof combo === "string") listener(combo);

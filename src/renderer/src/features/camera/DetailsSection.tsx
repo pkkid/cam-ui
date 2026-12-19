@@ -7,12 +7,13 @@
  * camera does not report shows "-". `detailRows` is pure, so it is tested in node.
  */
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { Card, Section } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
 import { formatDbm, formatFps, formatKbps, formatResolution, MISSING } from "../../../../core/format";
 import type { CameraView, StreamStatus } from "../../../../core/model";
+import { PlaybackContext, type Playback } from "~/features/wall/playback";
 import { pathReason, pathRouteText } from "~/features/wall/cameraState";
 
 /** Wi-Fi bars, 0 to 4, from dBm: -55 and up 4, -65 3, -72 2, -80 1, below 0. */
@@ -59,6 +60,84 @@ export function detailRows(camera: CameraView, stream: StreamStatus | undefined)
   ];
 }
 
+export function playbackRows(player: Playback, now: number): DetailRow[] {
+  const age = (at: number | null) => at === null ? MISSING : now - at < 1000 ? "Under 1 s ago" : `${Math.floor((now - at) / 1000)} s ago`;
+  return [
+    { label: "First picture", value: player.first === null ? MISSING : `${player.first} ms` },
+    { label: "Displayed", value: player.fps === null ? MISSING : formatFps(player.fps) },
+    { label: "Last received", value: age(player.receivedAt) },
+    { label: "Last displayed", value: age(player.last) },
+    { label: "Player packets lost", value: String(player.sample?.lost ?? MISSING) },
+    { label: "Frames dropped", value: String(player.sample?.dropped ?? MISSING) },
+    { label: "Player reconnects", value: String(player.reconnects) },
+  ];
+}
+
+export function inputRows(stream?: StreamStatus): DetailRow[] {
+  const input = stream?.input;
+  const interval = input?.intervalMs;
+  return [
+    { label: "Incoming", value: [formatFps(stream?.fps ?? null), formatKbps(stream?.kbps ?? null)].filter(v => v !== MISSING).join(", ") || MISSING },
+    { label: "Packets missing", value: String(input?.missing ?? MISSING) },
+    { label: "Out of order", value: String(input?.reordered ?? MISSING) },
+    { label: "Incomplete frames", value: String(input?.incomplete ?? MISSING) },
+    { label: "Keyframes", value: String(input?.keyframes ?? MISSING) },
+    { label: "Last keyframe interval", value: interval == null ? MISSING : (interval / 1000).toFixed(1) + " s" },
+  ];
+}
+
+function PlaybackDetails({ stream }: { stream?: StreamStatus }) {
+  const playback = useContext(PlaybackContext);
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (!playback) return;
+    const timer = setInterval(() => {
+      const time = performance.now();
+      playback.tick(time);
+      setNow(time);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [playback]);
+  if (!playback) return null;
+  return (
+    <div data-playback className="mt-4 border-t border-border pt-3">
+      <h4 className="mb-2.5 text-sm font-medium">Camera feed</h4>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-[13px]">
+        {inputRows(stream).map(row => (
+          <div className="contents" key={row.label}>
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="text-right tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">Estimates for this connection from the camera to the stream worker. Out-of-order packets can still arrive in time.</p>
+      {!!stream?.history?.length && (
+        <>
+          <h4 className="mb-2.5 mt-4 text-sm font-medium">Recent connections</h4>
+          <ul className="space-y-1 text-xs">
+            {stream.history.map(({ at, event }) => (
+              <li key={at + event} className="flex justify-between gap-2">
+                <span className="capitalize">{event.replaceAll("_", " ")}</span>
+                <time className="tabular-nums text-muted-foreground" dateTime={at}>{new Date(at).toLocaleTimeString()}</time>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h4 className="mb-2.5 mt-4 border-t border-border pt-3 text-sm font-medium">Playback</h4>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-[13px]">
+        {playbackRows(playback, now).map(row => (
+          <div className="contents" key={row.label}>
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="text-right tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">Loss and drops cover the current connection from the stream worker to this player.</p>
+    </div>
+  );
+}
+
 export function DetailsSection({ camera, stream }: { camera: CameraView; stream: StreamStatus | undefined }) {
   const offline = (stream?.state ?? camera.state) === "offline";
   return (
@@ -76,6 +155,7 @@ export function DetailsSection({ camera, stream }: { camera: CameraView; stream:
             </div>
           ))}
         </dl>
+        <PlaybackDetails stream={stream} />
       </Card>
     </Section>
   );

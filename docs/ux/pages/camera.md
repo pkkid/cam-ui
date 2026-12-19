@@ -23,8 +23,12 @@ that needs name resolution still uses `camera.get`.
 
 - The stream at the largest 16:9 size the column allows, the card radius,
   letterboxed on `bg-muted` only inside the video box (the video chip rules
-  forbid literal black). A camera on the WebRTC path starts its player
-  while Connecting, as on the wall ([wall.md](wall.md), Video).
+  forbid literal black). Camera and the [wall](wall.md) hand off the
+  same healthy player in both directions. Listening and Talk stop on exit.
+  On-demand cameras start their player while Connecting. As on the wall,
+  keep a held picture clear until the last frame reaches 30 seconds old.
+  Then the picture dims under “Reconnecting…”. In full screen a warning
+  dot at bottom left marks short stalls while the control bar is hidden.
 - **Control bar** under the video, one 32px row: state dot and "Live"
   (no latency figure: the stream server does not report one); then Mute
   and a volume slider. Unmute or `M` listens without microphone access.
@@ -101,7 +105,8 @@ so the player and Today retain their space even in short windows.
 - **Advanced** shows this camera's playback preferences on this computer.
   Stream path offers Auto and the same paths as Settings, Cameras
   (`stream.path.set`). Video quality shares HD and SD with the control
-  bar (`stream.quality.set`). HD is the default. Choosing HD saves it.
+  bar (`stream.quality.set`). HD is the default. Choosing HD saves it. Unsaved LAN playback can
+  [temporarily use SD](wall.md#performance) after repeated source damage.
   These choices describe preferences. Details shows what is playing.
   Where playback choices appear, Hardware decoding explains automatic
   selection. Cam UI cannot verify which decoder is active, so the row
@@ -197,7 +202,17 @@ stacked 24px apart in the usual section cards.
    relay", "Wyze cloud, direct"), Why (the path's reason, kept while the
    camera is not playing: "The usual path for Cam v3", "Chosen in Settings,
    Cameras", "Switched to Wyze cloud after 2 failed LAN tries."), Resolution, Bitrate. No MAC: the camera model has
-   none.
+   none. **Camera feed** shows incoming frame rate, bitrate, estimated
+   missing and out-of-order packets, incomplete frames, keyframe count
+   and the last keyframe interval for this connection. **Recent
+   connections** appears after a source failure and lists the latest six
+   failures and recoveries, newest first. **Playback** reports this visit's time to first picture,
+   displayed frames per second, time since the player last received and
+   displayed frames, packets lost, frames dropped and player reconnects.
+   The player samples incoming frames about once a second. Loss and drops
+   cover the current local connection from the worker to Electron. They
+   cannot measure loss on the camera's Wi-Fi. A new visit resets the
+   counters. All measurements stay in memory.
 4. **Actions**, at the bottom, apart from the rest (Mesh UI's "disruptive
    actions sit apart"; on a wide window it sits at the foot of the panel):
    Sound siren… (when it has one), Restart camera… (`restart`), Turn off

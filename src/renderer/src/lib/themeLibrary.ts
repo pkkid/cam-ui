@@ -1,11 +1,13 @@
 /**
  * Every theme the picker offers: the palettes in themePalettes.ts and themes
- * the user added (VS Code themes from files or Open VSX, such as Gruvbox),
+ * the user added (from files or Open VSX),
  * which live in localStorage on this computer only. Pure view state, not a
  * command.
  */
 import { useSyncExternalStore } from "react";
 
+import { themeNamespace } from "./themeHost";
+import { themesFromFiles } from "./vscodeTheme";
 import { parseColor } from "./themeColor";
 import {
   CLASSIC_THEME,
@@ -17,7 +19,17 @@ import {
   type ThemeDefinition,
 } from "./themePalettes";
 
-export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = PALETTE_THEMES;
+// Drop an exported theme or collection here to ship it in every build.
+// Keep ids separate from existing custom imports of the same palettes.
+const bundled = import.meta.glob<string>("./builtInThemes/*.json", { eager: true, query: "?raw", import: "default" });
+export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
+  ...PALETTE_THEMES,
+  ...Object.entries(bundled).flatMap(([path, text]) =>
+    themesFromFiles([{ name: path.split("/").pop()!, text }]).map(theme => ({
+      ...theme, id: theme.id.startsWith("builtin-") ? theme.id : "builtin-" + theme.id.slice(0, 56),
+    })),
+  ),
+];
 /** Classic, T3 Code's own default. */
 export const DEFAULT_THEME: ThemeDefinition = CLASSIC_THEME;
 
@@ -53,7 +65,7 @@ export function parseThemeSettings(raw: string | null, exists: (id: string) => b
 }
 
 const BUILT_IN_IDS = new Set(BUILT_IN_THEMES.map((theme) => theme.id));
-const CUSTOM_KEY = "cam-ui:themes:v1";
+const CUSTOM_KEY = themeNamespace + ":themes:v1";
 const MAX_CUSTOM_THEMES = 200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -150,7 +162,7 @@ export function useAllThemes(): ReadonlyArray<ThemeDefinition> {
 export function installThemes(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<ThemeDefinition> {
   const installed = themes.map((theme) => {
     let id = theme.id;
-    for (let n = 2; BUILT_IN_IDS.has(id); n += 1) id = `${theme.id}-${n}`;
+    for (let n = 2; BUILT_IN_IDS.has(id); n += 1) id = `${theme.id.slice(0, 60)}-${n}`;
     return { ...theme, id };
   });
   const ids = new Set(installed.map((theme) => theme.id));
@@ -187,7 +199,7 @@ export function removeThemes(ids: ReadonlyArray<string>): void {
 export function groupThemes(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<ReadonlyArray<ThemeDefinition>> {
   const groups = new Map<string, ThemeDefinition[]>();
   for (const theme of themes) {
-    const key = theme.collection ? `collection:${theme.collection.id}` : `theme:${theme.id}`;
+    const key = theme.collection ? `collection:${isBuiltInTheme(theme.id)}:${theme.collection.id}` : `theme:${theme.id}`;
     const group = groups.get(key);
     if (group) group.push(theme);
     else groups.set(key, [theme]);

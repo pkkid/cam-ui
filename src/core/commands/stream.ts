@@ -34,7 +34,7 @@ export const commands: AnyCommand[] = [
     id: "stream.status",
     label: "Stream status",
     description:
-      "Each camera's stream from the local stream server: state, path and why (model, override, or fallback after repeated failures), route (lan, direct or relay), codec, resolution, fps, bitrate, viewers, since when, and the last error. Pass camera for one camera. Local only, cheap to poll.",
+      "Each camera's stream from the local stream server: state, path and why (model, override, or fallback after repeated failures), route (lan, direct or relay), codec, resolution, fps, bitrate, source packet and keyframe counts, viewers, since when, recent connection history and the last error. Pass camera for one camera. Local only, cheap to poll.",
     icon: "activity",
     params: z.object({ camera: ref("camera").optional() }),
     effect: "query",
@@ -90,15 +90,15 @@ export const commands: AnyCommand[] = [
     id: "stream.restart",
     label: "Reconnect stream",
     description:
-      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. Retry starts again on the preferred path unless a path is pinned. The camera itself keeps running.",
+      "Reconnects one camera's stream (Retry): reads its address and keys afresh from its brand, then always redials it on the local stream server, also after the stream server gave up. Retry starts again on the preferred path unless a path is pinned. The camera itself keeps running. With cached, rearm the current path without refreshing account details.",
     icon: "refresh-cw",
-    params: z.object({ camera: cameraParam }),
+    params: z.object({ camera: cameraParam, cached: z.boolean().optional() }),
     effect: "write",
     needs: null,
     invalidates: ["streams"],
     run: async (ctx, p): Promise<{ camera: CameraId }> => {
       const camera = ctx.camera ?? (await ctx.resolve(p.camera));
-      await ctx.streams.restart(camera.id);
+      await ctx.streams.restart(camera.id, p.cached);
       return { camera: camera.id };
     },
   }),

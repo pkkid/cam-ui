@@ -21,9 +21,9 @@
  *
  * The tile is focusable; Enter or a double-click opens Camera, right-click
  * opens the tile menu, M mutes or unmutes, S takes a snapshot, and dragging it onto another tile swaps them. Hover
- * never changes the border; focus and a drop target show the ring outside it.
+ * never changes the border. A drop target shows an inset outline and Swap.
  */
-import { Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeftRight, Camera, Lightbulb, LightbulbOff, Maximize2, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { affectedBy, execute, invalidate } from "~/app/useCommand";
@@ -38,7 +38,8 @@ import { CameraVideo } from "./CameraVideo";
 import { MOTION_MS, motionTimes, streamBadge, type TileLook, withMotion } from "./cameraState";
 import { TileState } from "./TileState";
 import { useCameraAudio } from "~/features/wall/useCameraAudio";
-import { dialsOnViewer, playerWanted, playingQuality, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
+import { useReducedQuality } from "./adaptiveQuality";
+import { connectionStage, dialsOnViewer, playerWanted, playingQuality, qualityDelay, qualityFor, useHiddenTooLong, useInView, useWebRtc, withConnection } from "./useWebRtc";
 import type { WallSettings } from "./useWallPrefs";
 
 type Props = {
@@ -76,9 +77,6 @@ async function switchLight(camera: CameraView, light: TileActions["light"]): Pro
   if (!res.ok) toast.error(w.failure, { detail: res.error.message });
 }
 
-/** Waits this long after a resize before switching quality. */
-const QUALITY_SETTLE_MS = 800;
-
 export function CameraTile(props: Props) {
   const { camera, stream, width, height, fill, style, onOpen, onRetry, retrying, onTurnOn, turnOnTitle, wall, savedQuality, muted, onToggleMute, epoch, actions, onSnapshot } = props;
   const [switching, setSwitching] = useState(false);
@@ -89,13 +87,19 @@ export function CameraTile(props: Props) {
   const playable = playerWanted(props.look.picture, stream);
   const keepFrame = useRef<(() => void) | null>(null);
   const [playerRetry, setPlayerRetry] = useState(0);
-  const rtc = useWebRtc(camera.id, playable && inView && !hidden, epoch + playerRetry, keepFrame, dialsOnViewer(stream));
+  const visible = inView && !hidden;
+  const rtc = useWebRtc(camera.id, playable && visible, {
+    epoch: epoch + playerRetry,
+    beforeStop: keepFrame,
+    dialing: dialsOnViewer(stream),
+    visibleOffline: visible && stream?.state === "offline" && camera.on,
+  });
   const motion = useMotion(camera.id);
   // "Missing connection details" on its state as on its watermark.
   useCameraAudio(rtc.listen, rtc.state === "live" && !muted, 1);
   const look = withMissingDetails(withConnection(withMotion(props.look, camera.displayName, motion.at, motion.now), rtc.state, camera.displayName));
   const status = cameraStatus(look.look);
-  const badge = wall.showBadge ? streamBadge(stream) : null;
+  const badge = wall.showBadge && !look.overlay ? streamBadge(stream) : null;
   useTileQuality(camera, stream, width, savedQuality, wall.smallQuality, rtc.state === "live");
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -118,6 +122,7 @@ export function CameraTile(props: Props) {
       tabIndex={0}
       aria-label={look.label}
       data-camera={camera.id}
+      data-camera-name={wall.showNames ? camera.displayName : undefined}
       data-state={look.look}
       data-rtc={rtc.state}
       onDoubleClick={(e) => { if (!(e.target as Element).closest("button")) onOpen(); }}
@@ -126,21 +131,25 @@ export function CameraTile(props: Props) {
       className={cn(
         "group/tile relative cursor-grab select-none overflow-hidden rounded-xl border border-border/60 bg-muted outline-none",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        "data-[dragging]:cursor-grabbing data-[dragging]:opacity-60 data-[dropping]:ring-2 data-[dropping]:ring-ring data-[dropping]:ring-offset-2 data-[dropping]:ring-offset-background",
+        "data-[dragging]:cursor-grabbing data-[dragging]:opacity-40",
       )}
     >
       {(look.picture !== "none" || look.state === "offline") && (
-        <CameraVideo key={camera.id} offline={look.state === "offline"} camera={camera} stream={rtc.stream} onFrame={rtc.frame} muted={muted} fit={fill ? "contain" : "cover"} dim={look.picture === "dim"} keepFrame={keepFrame} />
+        <CameraVideo
+          key={camera.id} camera={camera} stream={rtc.stream} onFrame={rtc.frame} keepFrame={keepFrame}
+          muted={muted} fit={fill ? "contain" : "cover"} offline={look.state === "offline"}
+          overlay={look.overlay} stage={connectionStage(rtc, props.look.state)} standaloneDot={!wall.showNames}
+        />
       )}
-      <TileState stage={rtc.state === "waiting" ? 3 : props.look.state === "live" ? 2 : 1} look={look} width={width} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
+      <TileState look={look} width={width} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
 
       {badge && (
-        <VideoChip mono className="absolute top-2.5 left-2.5 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">
+        <VideoChip mono className="absolute top-2.5 left-2.5 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 group-data-[dragging]/tile:invisible group-data-[dropping]/tile:invisible">
           {badge}
         </VideoChip>
       )}
 
-      <div className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100">
+      <div className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100 group-data-[dragging]/tile:invisible group-data-[dropping]/tile:invisible">
         <VideoChipButton aria-label={muted ? "Unmute" : "Mute"} aria-pressed={!muted} title={muted ? "Unmute (M)" : "Mute (M)"} onClick={onToggleMute} disabled={look.picture !== "live"}>
           {muted ? <VolumeX /> : <Volume2 />}
         </VideoChipButton>
@@ -175,6 +184,11 @@ export function CameraTile(props: Props) {
           {look.motion && <span className="font-medium text-warning">Motion</span>}
         </VideoChip>
       )}
+      <div aria-hidden className="pointer-events-none absolute inset-0 hidden place-items-center rounded-[inherit] border-[3px] border-foreground bg-background/25 inset-ring inset-ring-background/70 group-data-[dropping]/tile:grid">
+        <VideoChip className="h-8 gap-2 px-3 text-sm [&_svg]:size-4 [&_svg]:text-foreground">
+          <ArrowLeftRight /> Swap
+        </VideoChip>
+      </div>
     </div>
   );
 }
@@ -206,12 +220,13 @@ function useMotion(id: string): { at: Iso | null; now: number } {
  * (`stream.quality.set` with `save: false`). Waits for resizes to settle.
  */
 function useTileQuality(camera: CameraView, stream: StreamStatus | undefined, width: number, saved: Quality | undefined, small: Quality, playing: boolean): void {
-  const want = qualityFor(width, saved, small);
+  const reduced = useReducedQuality(camera, stream, saved, playing);
+  const want = reduced ? "sd" : qualityFor(width, saved, small);
   const current = stream?.state === "live" ? playingQuality(stream.height) : null;
   const switchable = stream?.path !== "webrtc" && !saved && playing && width > 0 && camera.capabilities.includes("quality");
   useEffect(() => {
     if (!switchable || current === null || current === want) return;
-    const t = setTimeout(() => void execute("stream.quality.set", { camera: camera.id, quality: want, save: false }), QUALITY_SETTLE_MS);
+    const t = setTimeout(() => void execute("stream.quality.set", { camera: camera.id, quality: want, save: false }), reduced ? 0 : qualityDelay(want));
     return () => clearTimeout(t);
-  }, [switchable, current, want, camera.id]);
+  }, [switchable, current, want, camera.id, reduced]);
 }

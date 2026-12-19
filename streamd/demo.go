@@ -165,6 +165,9 @@ func (cam *camera) play(c *clip, stop <-chan struct{}, done chan<- struct{}) {
 	var sent int64
 	for n := 0; ; n++ {
 		frame := c.frames[n%len(c.frames)]
+		if h264.IsKeyframe(frame) {
+			cam.input.key(time.Now())
+		}
 		cam.feed.Lock()
 		cam.recv.WriteRTP(&rtp.Packet{Header: rtp.Header{Timestamp: cam.ts}, Payload: frame})
 		cam.feed.Unlock()

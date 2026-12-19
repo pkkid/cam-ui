@@ -7,21 +7,23 @@
  */
 
 import { BackendError } from "./errors";
-import type { CameraId, Quality, StreamStatus, VoiceFormat } from "./model";
+import type { Camera, CameraId, Quality, StreamStatus, VoiceFormat } from "./model";
 import type { CameraSetting, PtzAction } from "./streams/client";
 import type { StreamCamera } from "./streams/protocol";
 
 export type { CameraSetting, PtzAction } from "./streams/client";
 export type { StreamCamera } from "./streams/protocol";
 
+export type StreamCameraInfo = Pick<Camera, "id" | "on"> & Partial<Pick<Camera, "path">>;
+
 export interface StreamServer {
   /** Every camera's stream status, or just one. Local only, cheap to poll. */
-  status(camera?: CameraId, power?: readonly {id: CameraId; on: boolean}[]): Promise<StreamStatus[]>;
+  status(camera?: CameraId, power?: readonly StreamCameraInfo[]): Promise<StreamStatus[]>;
   /** WebRTC signaling: an SDP offer in, the stream server's SDP answer out. */
   connect(camera: CameraId, offer: string): Promise<string>;
   talk?(camera: CameraId, viewer: string, action: "start" | "stop"): Promise<VoiceFormat | null>;
-  /** Reconnects one camera's stream. */
-  restart(camera: CameraId): Promise<void>;
+  /** Reconnects one camera's stream. Cached retries reuse the current path and credentials. */
+  restart(camera: CameraId, cached?: boolean): Promise<void>;
   /**
    * Starts a stream server that gave up after repeated crashes again, so a
    * Retry can redial. Optional: stream servers that never give up skip it.

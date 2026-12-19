@@ -78,7 +78,7 @@ feature. Only the instructions listed above appear on real camera pages.
 Before enabling any row, record model, firmware, date, role and service
 eligibility. Establish a permitted route and a sanitized read, a separate
 write and a fresh result. Test the wrong model, revoked grant, missing
-session and stale baseline with zero sends. See the [manual checks](settings-session.md#verification-before-enablement).
+session and stale baseline with zero sends. See the [requirements for enabling a feature](settings-session.md#verification-before-enablement).
 
 ## Demo profiles
 

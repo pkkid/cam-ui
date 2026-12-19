@@ -46,6 +46,8 @@ describe("local playback during a cloud outage", () => {
       engine.execute("stream.status"),
       engine.execute("stream.status", { camera }),
       engine.execute("stream.connect", { camera, offer: "offer" }),
+      engine.execute("stream.restart", { camera, cached: true }),
+      engine.execute("stream.quality.set", { camera, quality: "sd", save: false }),
     ]);
     try {
       // Even one slow account read must not stall all the local players.
@@ -269,6 +271,8 @@ describe("stream.restart", () => {
   });
 
   it("answers bad_params without a known camera", async () => {
+    expect(await runOk("stream.restart", { camera: "Driveway", cached: true })).toEqual({ camera: DEMO_IDS.driveway });
+    expect((await runErr("stream.restart", { camera: "Driveway", cached: "yes" })).code).toBe("bad_params");
     expect((await runErr("stream.restart", {})).code).toBe("bad_params");
     expect((await runErr("stream.restart", { camera: "Attic" })).code).toBe("bad_params");
   });

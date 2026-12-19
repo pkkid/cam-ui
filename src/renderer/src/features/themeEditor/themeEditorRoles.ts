@@ -10,7 +10,7 @@ export type Family = { id: string; label: string; role: ThemeColorRole; roles: R
 /**
  * The colors the advanced mode shows, grouped by area. Each family is one
  * field: its first role is the one edited, the rest follow it
- * (`updateThemeColorFamily`). Roles Cam UI does not paint (T3 Code's
+ * (`updateThemeColorFamily`). Roles the app does not paint (T3 Code's
  * terminal, search matches, message bubbles) are left out and keep their values.
  */
 export const ROLE_GROUPS: ReadonlyArray<{ id: string; title: string; families: ReadonlyArray<Family> }> = [

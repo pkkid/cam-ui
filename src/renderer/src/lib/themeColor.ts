@@ -4,7 +4,7 @@
  * (https://github.com/pingdotgg/t3code, apps/web/src/themePalette.ts and
  * vscodeThemeImport.ts), MIT License, Copyright (c) 2026 T3 Tools Inc.
  *
- * T3 parses CSS colours with culori; Cam UI only needs the forms its own
+ * T3 parses CSS colours with culori; the app only needs the forms its own
  * palettes and VS Code themes use (hex, rgb(), oklch(), color()), so the
  * parser is hand-written and there is no dependency.
  */
@@ -431,7 +431,7 @@ export function createVividThemeColors(appearance: ThemeAppearance, canvasValue:
  * Sets one color in the theme editor's advanced mode and re-derives the
  * roles that go with it (a surface's text, a status color's text and
  * wash), as T3 Code's `updateThemeColorFamily`. Trimmed to the families
- * Cam UI paints.
+ * the app paints.
  */
 export function updateThemeColorFamily(
   appearance: ThemeAppearance,

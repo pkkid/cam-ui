@@ -132,7 +132,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     return `demo:${DEMO_CLIPS[dc.scene]}${query.length ? `?${query.join("&")}` : ""}`;
   };
 
-  /** The stream server's cameras: every demo camera that is online and on. */
+  /** A demo camera restart removes the producer until the simulated camera returns. */
   let synced: string | null = null;
   let syncing: { key: string; done: Promise<void> } | null = null;
   /** Cameras whose path is pinned in settings (`stream.path.set`), as of the last sync. */
@@ -142,7 +142,7 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
     pinned = new Set(Object.keys(prefs).filter((id) => prefs[id]?.path));
     const cameras: StreamCamera[] = world
       .fixtures()
-      .cameras.filter((dc) => dc.camera.online && dc.camera.on)
+      .cameras.filter((dc) => dc.camera.online && dc.camera.on && world.restartingUntil(dc.camera.id) === null)
       .map((dc) => ({
         id: dc.camera.id,
         source: demoSource(dc),
@@ -234,10 +234,10 @@ export function createDemoStreams(backend: DemoBackend = createDemoBackend(), op
       playable(camera);
       return { codec: "aac", rate: 16_000 };
     },
-    restart: async (camera) => {
+    restart: async (camera, cached) => {
       await world.gate();
       const dc = playable(camera);
-      if (dc.stream.reason === "fallback") {
+      if (!cached && dc.stream.reason === "fallback") {
         dc.stream.path = dc.camera.path.preferred;
         dc.stream.reason = "model";
       }

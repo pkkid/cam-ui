@@ -163,7 +163,7 @@ func (s *Server) answer(offer string, cam *camera, recv *videoFeed) (*localViewe
 	if err != nil {
 		return nil, nil, "", errors.New("webrtc is not available")
 	}
-	conn := &localViewer{pc: pc, frames: make(chan *rtp.Packet, queueFrames)}
+	conn := &localViewer{pc: pc, pending: cam.wyze != nil, frames: make(chan *rtp.Packet, queueFrames)}
 	fail := func(msg string) (*localViewer, *pion.PeerConnection, string, error) {
 		cam.detach(conn)
 		return nil, nil, "", errors.New(msg)
@@ -177,6 +177,11 @@ func (s *Server) answer(offer string, cam *camera, recv *videoFeed) (*localViewe
 	})
 	pc.OnConnectionStateChange(func(st pion.PeerConnectionState) {
 		if st == pion.PeerConnectionStateConnected {
+			cam.feed.Lock()
+			if _, attached := recv.subscribers[conn]; attached && conn.pending {
+				cam.startup.join(conn, time.Now())
+			}
+			cam.feed.Unlock()
 			recv.RequestKeyframe()
 		} else if ended(st) {
 			s.dropViewer(cam, conn)
@@ -277,7 +282,7 @@ func (s *Server) dropViewer(cam *camera, conn *localViewer) {
 	delete(cam.viewers, conn)
 	n := len(cam.viewers)
 	if had && n == 0 && cam.onDemand() && s.cameras[cam.cfg.ID] == cam {
-		s.armIdle(cam) // close the session 30 s after the last viewer
+		s.armIdle(cam) // close the session 15 s after the last viewer
 	}
 	s.mu.Unlock()
 	if had {

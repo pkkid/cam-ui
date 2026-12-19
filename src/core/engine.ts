@@ -334,6 +334,8 @@ export function createEngine(opts: EngineOptions): Engine {
     // must keep working while account reads wait for a cloud budget slot.
     // Names, unknown IDs, explicit refreshes and cloud writes resolve normally.
     const localSession = spec.id === "stream.status" || spec.id === "stream.connect" ||
+      (spec.id === "stream.restart" && rest.cached === true) ||
+      (spec.id === "stream.quality.set" && rest.save === false) ||
       spec.id.startsWith("camera.ptz.") || spec.id.startsWith("stream.talk.");
     if (!fresh && playbackIndex && localSession &&
         (rest.camera === undefined || (typeof rest.camera === "string" && playbackIndex.owner.has(rest.camera)))) {

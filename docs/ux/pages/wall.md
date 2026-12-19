@@ -25,7 +25,10 @@ it gets the whole window: no hero, no sections, no 1000px column.
   radius (12px) and a 1px `border-border/60` edge; the video fills them
   edge to edge (`object-fit: cover`, letterboxed in "1 x 1").
 - Order comes from Settings, Cameras (`app.cameras.order`). Drag the
-  picture onto another tile to swap them in one save. Escape cancels.
+  picture onto another tile to swap them in one save. The original dims
+  and a small preview follows the pointer. It uses one visible frame, or
+  just a label when there is no picture, and respects Show names. The
+  destination gets an inset outline and a Swap chip. Escape cancels.
   Controls on the picture do not initiate drags.
 - Hidden cameras (`hidden: true`) never appear on the wall but stay in the
   palette and on Camera.
@@ -53,14 +56,20 @@ it gets the whole window: no hero, no sections, no 1000px column.
 - **Video:** a live tile plays its camera over WebRTC (`features/wall/useWebRtc.ts`):
   the SDP goes through `stream.connect`, so the window never sees the stream
   worker's pipe or token. Until the first frame the tile is blank.
-  Only a real frame from this camera can appear behind a reconnecting chip.
+  After 3 seconds without a new frame, the dot beside the camera name
+  turns yellow. With names hidden, the dot appears alone at bottom left.
+  Keep the last picture at normal brightness without a banner until it is
+  30 seconds old. Then dim it and show “Reconnecting…” in the centre.
+  Only a new frame from this camera resets the timer.
   Failed players show No video and Retry. No illustrated fallback is used.
 - Visible tiles offer while Connecting for on-demand LAN and WebRTC
-  cameras. They share one camera connection across viewers. Returning
-  within 30 seconds reuses a warm source. Once all viewers are gone for
-  30 seconds the worker releases it. Pending offers wait up to 10 seconds
-  at a time, then retry after 1 second for the first 25 seconds before
-  counting failed offers. See [stream worker](../../architecture/stream-server.md).
+  cameras. They share one camera connection across viewers. Opening Camera
+  reuses the selected player and keeps other healthy players muted for up
+  to 45 seconds. Returning within that time reuses them. Hiding the window,
+  leaving the video views or changing sessions clears the unused players.
+  The worker releases each source 15 seconds after its last viewer leaves.
+  Pending offers wait up to 10 seconds at a time, then retry after 1 second
+  for the first 25 seconds before counting failed offers. See [stream worker](../../architecture/stream-server.md).
 - Audio is muted on every tile by default. Unmuting one tile mutes the rest
   (the Mute tool, the tile menu, or `M` on a focused tile). View state.
 - Double-click or `Enter` opens Camera. Right-click opens the tile menu:
@@ -94,8 +103,8 @@ it gets the whole window: no hero, no sections, no 1000px column.
   control bar; both read `tryPath` from `cameraState.ts`. It is hidden
   while Retry runs.
 - Settings, Wall applies here: Default layout (until a layout is picked for
-  the group), Show camera names (off: the name chip shows only for Motion),
-  and Show stream badge on hover.
+  the group), Show camera names (when off, Motion and the stall warning
+  dot can still appear), and Show stream badge on hover.
 - Which tools and items a tile shows is `tileActions` in
   `features/wall/TileMenu.tsx`: Snapshot, the light (Spotlight or
   Floodlight) and Restart camera… are hidden on a camera without the
@@ -130,6 +139,20 @@ freed height. A wall left running this way is the "kiosk" use.
 
 ## Performance
 
+- New wall offers start at least 120 ms apart, with up to three in flight.
+  The open camera gets priority and a fourth slot. Healthy retained
+  players return immediately. Leaving the view cancels queued offers.
+- Suspend closes players and drops retained views. Resume, browser network
+  events and changes to the host's network interfaces trigger recovery
+  after one second of quiet. Only visible cameras restart initially.
+  Others rearm when viewed. The window uses `stream.restart` with
+  `cached: true` to preserve the current path and avoid account refreshes.
+- For automatic quality, two reports of new packet loss, incomplete frames
+  or distinct source failures within 12 seconds request SD. Thirty seconds
+  of steady SD playback restore the size-based target. The same rule
+  applies in Camera, where the usual target is HD. Out-of-order arrivals
+  alone do not lower quality.
+
 - With more than four sources from a backend, the window initially
   requests SD on unsaved LAN cameras to reduce simultaneous HD starts.
   A saved quality always wins. Cloud has one stream and skips automatic
@@ -137,9 +160,12 @@ freed height. A wall left running this way is the "kiosk" use.
 - Tiles under about 480px wide ask for SD by default (Settings, Quality for
   small tiles), larger ones HD. A camera with a saved quality
   (`stream.quality.set`) keeps it; otherwise the tile switches the stream
-  with `stream.quality.set` and `save: false`, once a resize has settled, so
-  its choice never counts as saved. The stream server has one quality per
-  camera, so the tile that asked last wins. Supported live LAN sessions
+  with `stream.quality.set` and `save: false`. Automatic HD upgrades wait
+  800 ms for layout to settle. SD downgrades wait 10 seconds so a short
+  visit to the wall does not switch quality twice. Leaving the wall,
+  changing the target or stopping playback cancels the pending change.
+  The worker has one quality per camera, so the tile that asked last wins.
+  Supported live LAN sessions
   change resolution in place when moving between the wall and Camera.
   The stream badge follows the received resolution.
 - A tile scrolled out of view, or in a hidden window for 30s (unless

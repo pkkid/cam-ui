@@ -149,7 +149,7 @@ function fakeSignaling(ctx: WyzeContext): boolean {
  * camera's `wyze://` source from the stored details. Null for any other
  * path, a camera that does not offer it, or one not in the account.
  */
-export function createWyzeStreamSource(ctx: WyzeContext): (camera: M.CameraId, path: M.StreamPath) => Promise<M.StreamSource | null> {
+export function createWyzeStreamSource(ctx: WyzeContext): (camera: M.CameraId, path: M.StreamPath, options?: { ifSpare: boolean }) => Promise<M.StreamSource | null> {
   const inFlight = new Map<M.CameraId, Promise<M.StreamSource | null>>();
   const webrtc = (camera: M.CameraId): Promise<M.StreamSource | null> => {
     const running = inFlight.get(camera);
@@ -166,7 +166,8 @@ export function createWyzeStreamSource(ctx: WyzeContext): (camera: M.CameraId, p
     inFlight.set(camera, p);
     return p;
   };
-  return async (camera, path) => {
+  return async (camera, path, options) => {
+    if (options?.ifSpare && !(await ctx.client()).limiter.hasSpareBudget()) return null;
     if (path === "webrtc") return webrtc(camera);
     if (path !== "tutk") return null;
     return (await listSources(ctx)).find((s) => s.camera === camera && s.path === "tutk") ?? null;

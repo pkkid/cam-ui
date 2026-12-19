@@ -125,8 +125,7 @@ listed in `streamd/PATCHES.md`):
 IOTC discovery, whether it answers with the auth key field empty, and what
 its answer carries. The runbook step below shows only that Wyze's own
 client searches this way and that the camera answers it; the empty auth
-field and the handshake after a search are MANUAL lines of M6.9 itself,
-run on the built feature.
+field and the handshake after a search remain unverified on hardware.
 
 **Maintainer runbook step:** on the router (or any host that sees the LAN
 bridge, OpenWrt or similar), set `CAM` to the camera's LAN IP in the shell
@@ -275,10 +274,7 @@ plan c.**
   same cameras for most models with a protocol go2rtc already implements.
 - c has no source at all and puts video through a third party's relay.
 
-For M6.9 under this recommendation, its done-when line "a MANUAL line
-covers a camera on another VLAN" becomes "a MANUAL line covers a camera
-whose Wyze-reported IP is stale on the same subnet", and the route stays
-`lan`.
+M6.9 covers a stale IP on the same subnet. The route stays `lan`.
 
 ## Maintainer's choice
 
@@ -287,7 +283,7 @@ M6.9 (#156): the fork branch `cam-ui/lan-search` in `streamd/PATCHES.md`,
 and [stream-server.md](stream-server.md#wyze-source). As built, the
 search never sends the auth key (no camera has yet been shown to need
 it, so security.md has nothing new to say); the empty auth field and the
-handshake after a search are M6.9's MANUAL lines.
+handshake after a search remain unverified on hardware.
 
 **Option b** moves to M7, to start only if the M6.1 capture shows a TUTK
 model that plays remotely in the Wyze app but has no `get-streams`

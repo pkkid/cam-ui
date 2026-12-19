@@ -61,6 +61,9 @@ type Camera = {
 };
 
 type StreamStatus = {
+  input?: { missing: number; reordered: number; incomplete: number; keyframes: number; intervalMs: number | null };
+  history?: { at: string; event: string }[]; // newest first, up to six
+  recovery?: { failures: number; next: string | null };
   onDemand?: boolean; // a viewer offer can open a closed source
   camera: CameraId;
   state: CameraState;

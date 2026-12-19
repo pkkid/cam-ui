@@ -381,6 +381,7 @@ func (s *Server) startWyze(cam *camera) {
 	if cam.onDemand() {
 		cam.lanReady = newLatch()
 	}
+	cam.input = &inputMeter{}
 	cam.bytesPerSec.Store(-1)
 	cam.framesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
@@ -500,6 +501,7 @@ func (s *Server) playWyze(cam *camera, src, quality string, gen uint64, prev <-c
 		return
 	}
 	if lan, ok := prod.(*lanProducer); ok {
+		lan.meter = cam.input
 		lan.audio = cam.audio.send
 		lan.onVoice = func() { report <- func() { cam.status.Talk = true } }
 	} else {
@@ -625,6 +627,7 @@ func (cam *camera) wyzeFeed(codec *core.Codec) func(*core.Packet) {
 	ps := h264.JoinNALU(h264.GetParameterSet(codec.FmtpLine))
 	var first uint32
 	started := false
+	meter := cam.input
 	base := cam.ts
 	window := time.Now()
 	var size, frames int64
@@ -646,9 +649,15 @@ func (cam *camera) wyzeFeed(codec *core.Codec) func(*core.Packet) {
 			}
 		}
 		payload := withParams(p.Payload, ps)
+		if h264.IsKeyframe(payload) {
+			meter.key(time.Now())
+		}
 		cam.feed.Lock()
+		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: p.SequenceNumber, Timestamp: ts}, Payload: payload}
+		// The probe's IDR can precede even the first receiver's creation.
+		cam.startup.push(packet, time.Now())
 		if cam.recv != nil {
-			cam.recv.WriteRTP(&rtp.Packet{Header: rtp.Header{SequenceNumber: p.SequenceNumber, Timestamp: ts}, Payload: payload})
+			cam.recv.WriteRTP(packet)
 		}
 		cam.feed.Unlock()
 		cam.ts = ts + 90000/20 // the next player starts a frame later

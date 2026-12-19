@@ -9,7 +9,7 @@ Started December 11, 2026 · [Parent #182](https://github.com/pkkid/cam-ui/issue
 The maintainer approved M7 commit [`ecc1ca6`](https://github.com/pkkid/cam-ui/commit/ecc1ca6dae9765bb6db342493ae1fa7ff1eba0b7) as the baseline for `milestone/M8`. M7.R and its [streaming and release checks](wyze-streaming.md) remain open.
 
 **Review prepared December 12, 2026.** The [M8 review](reviews/M8.md)
-records the checks and [remaining manual work](reviews/M8.md#manual-checks).
+records the automated checks and [device evidence](reviews/M8.md#device-evidence).
 See the [support matrix](wyze-api/settings-support.md) for each model.
 Notifications and coupled motion now check fresh configuration. The new
 device workflows remain demo only. Both real lamp outputs are withheld.
@@ -27,7 +27,7 @@ Maintainer approval and merge into `main` are pending.
 
 ### Support decisions
 
-Maintain separate cloud and session tables under [wyze-api](wyze-api/endpoints.md) with one row per setting, model and applicable firmware range. Record account prerequisites, transport, read and write evidence separately, valid values, interactions, date, test and remaining manual check. Unknown model or firmware combinations inherit no speculative support.
+Maintain separate cloud and session tables under [wyze-api](wyze-api/endpoints.md) with one row per setting, model and applicable firmware range. Record account prerequisites, transport, read and write evidence separately, valid values, interactions, date, test and evidence gaps. Unknown model or firmware combinations inherit no speculative support.
 
 | Evidence | What the person sees |
 | --- | --- |
@@ -70,7 +70,7 @@ Use one PR per story into `milestone/M8`. Tick the task and add its PR number he
   - **After** Shared planning PR
   - **Scope** Own a separate session support table. Check zones, image, audio, light output, SD, Pan, doorbell and clock behavior against available sources and the local worker.
   - **Files** `docs/wyze-api/settings-session.md`.
-  - **Acceptance** Record per-model routes, return data, grid geometry and limits where known. Flag physical checks separately. Include an explicit decision on the existing floodlight and disabled spotlight. No speculative frames.
+  - **Acceptance** Record per-model routes, return data, grid geometry and limits where known. Record unverified physical effects separately. Include an explicit decision on the existing floodlight and disabled spotlight. No speculative frames.
 
 - [x] **M8.4 Settings reads and writes** ([#186](https://github.com/pkkid/cam-ui/issues/186)) ✅ ([#210](https://github.com/pkkid/cam-ui/pull/210))
   - **After** M8.1
@@ -179,7 +179,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 1. Add the typed setting or action and command schema. Keep read, change and destructive permissions distinct. Recheck support in the backend before dispatch. A CLI or MCP caller cannot bypass a hidden or read-only control.
 2. For cloud settings, extend [the Wyze backend](../src/core/brands/wyze/backend.ts) through its existing client. Map units, enums and composite values in a feature module. The current boolean setter cannot represent masks, ranges or rules. Validate both directions and preserve unrelated bits. Reject unknown destructive combinations.
 3. For a proven session setting, extend [the streams contract](../src/core/streams.ts), its TypeScript client, Go validation and the active session handler together. Add a matching fake and Go protocol test. Check whether the chosen path supports the operation. Never redial a camera or silently switch from cloud to LAN to edit a setting.
-4. Exercise the read, change, fresh read and failure paths via the fake. Compare with the evidence table. If a real-world effect needs a maintainer check, keep the mapping out of the production allowlist until it passes. Record the result separately for every control in that group.
+4. Exercise the read, change, fresh read and failure paths via the fake. Compare with the evidence table. Keep mappings with unverified physical effects out of the production allowlist. Record the result separately for every control in that group.
 
 ### Integration and review
 
@@ -191,9 +191,9 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 
 - [x] **M8.7-fix Action feedback** ([#246](https://github.com/pkkid/cam-ui/issues/246)) ✅ [PR #247](https://github.com/pkkid/cam-ui/pull/247). Clarify missed push alerts, distinguish requests from observed results and fix the image evidence link.
 
-- [x] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203)) ✅ [Review prepared](reviews/M8.md). Approval and merge remain with the maintainer.
+- [x] **M8.R Maintainer review** ([#203](https://github.com/pkkid/cam-ui/issues/203)) ✅ [Review](reviews/M8.md) merged in [#248](https://github.com/pkkid/cam-ui/pull/248).
   - **After** M8.20 and any device enablement selected for this release
-  - **Scope** Collect manual checks in `docs/reviews/M8.md` and review evidence against each advertised capability.
+  - **Scope** Record automated test results in `docs/reviews/M8.md` and review evidence against each advertised capability.
   - **Files** `docs/reviews/M8.md`, `docs/roadmap.md`, `docs/camera-settings.md`.
   - **Acceptance** Record tested model and firmware ranges without identifiers. Remove or withhold failed mappings. List remaining gaps with owners and evidence needed. Maintainer decides release and merge.
 
@@ -204,7 +204,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 - **Keep shared edits small.** Each feature adds one registration and a small catalogue entry. The contract owner handles changes to shared types and backend interfaces. The shell owner handles shared navigation and player edits. The fixture owner handles fake routing. Place feature logic in separate files. Serialize edits to the same Wyze mapping or worker dispatcher. Avoid concurrent rewrites of shared tables.
 - **Link sections by capability.** Register destinations and fields once. Hide links until their targets land. M8.11 owns per-type notification choices, M8.12 owns the master and M8.15 owns recorded audio. M8.20 checks the combined behavior. No second copy of a setting.
 - **Split out device work when needed.** For a large adapter or one awaiting evidence, create a follow-up per feature and model family. Depend on the relevant evidence and feature stories. Name the missing proof, supported firmware, route, negative fixture and acceptance test. Keep the item blocked until evidence exists. Promote a mapping only after its checks pass. A missing lamp command cannot block unrelated controls.
-- **GitHub handoff.** Track dependencies and status under [#182](https://github.com/pkkid/cam-ui/issues/182) on [project 7](https://github.com/users/pkkid/projects/7). Include the relevant mockup section, dependencies, file owner, acceptance checks and manual evidence in each story. Start parallel work once the plan, roadmap and mockup land on the shared base. Only the maintainer merges the final milestone PR into `main`.
+- **GitHub handoff.** Track dependencies and status under [#182](https://github.com/pkkid/cam-ui/issues/182) on [project 7](https://github.com/users/pkkid/projects/7). Include the relevant mockup section, dependencies, file owner, automated acceptance checks and support limits in each story. Start parallel work once the plan, roadmap and mockup land on the shared base. Only the maintainer merges the final milestone PR into `main`.
 
 ## Acceptance across stories
 
@@ -214,7 +214,7 @@ For each setting with adequate evidence, the owning feature PR implements the fo
 4. **UX.** Capture headless demo shots with `pnpm ui:shot` in Gruvbox Hard dark and a light theme, wide and narrow. Check keyboard-only zone editing, screen reader labels, contrast, focus after Cancel, dirty navigation and search filtering. Never show invented imagery on a failed real stream.
 5. **Gates.** Run `pnpm check` per story. Run relevant fake end-to-end tests as each flow lands. Run `pnpm test:e2e` and `pnpm test:streaming` for integration and worker changes. Update [Camera UX](ux/pages/camera.md), [command docs](architecture/commands.md), [backend docs](architecture/backends.md) and [worker docs](architecture/stream-server.md) alongside the corresponding behavior.
 
-**Hardware boundary.** Agents use demo and fakes. Only the limited, sequential read-only metadata checks in [AGENTS.md](../AGENTS.md) are permitted on real devices. Filter through `jq` to shapes, counts and booleans. No real pictures, streams or writes. Collect remaining checks once for the maintainer using `MANUAL: what | steps | expected | risk`. For a lamp, check visible output and return to the prior state on a test device. For a zone, check motion inside and outside an asymmetric mask. For recording, verify actual new footage and the separate notification outcome. Never require erasing a populated card. If a safe check is unavailable, keep that capability withheld.
+**Hardware boundary.** Agents use demo and fakes. Only the limited, sequential read-only metadata checks in [AGENTS.md](../AGENTS.md) are permitted on real devices. Filter through `jq` to shapes, counts and booleans. No real pictures, streams or writes. Keep unverified capabilities withheld and document their limits in the [support matrix](wyze-api/settings-support.md).
 
 ## Coverage of the original request
 

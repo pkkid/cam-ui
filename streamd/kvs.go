@@ -29,7 +29,7 @@ import (
 // channel (docs/architecture/stream-server.md#kvs-source). streamd is the
 // viewer: it sends a recvonly offer over the pre-signed URL with Pion through
 // the worker's Kinesis client, takes the
-// camera's H.264 into the camera's receiver, and closes the session 30 s
+// camera's H.264 into the camera's receiver, and closes the session 15 s
 // after the last viewer leaves. The URL, client id and ICE servers are
 // secrets: none of it, no candidate and no WebSocket or Pion error text is
 // ever logged or put in an error.
@@ -54,7 +54,7 @@ var (
 )
 
 func init() {
-	idleClose.Store(int64(30 * time.Second))
+	idleClose.Store(int64(15 * time.Second))
 	kvsDialLimit.Store(int64(20 * time.Second))
 	offerWait.Store(int64(10 * time.Second))
 }
@@ -225,6 +225,7 @@ func (s *Server) openKVS(cam *camera) *latch {
 		k.ready.fire()
 		return k.ready
 	}
+	cam.input = &inputMeter{}
 	cam.bytesPerSec.Store(-1)
 	cam.framesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
@@ -322,6 +323,7 @@ func (s *Server) kvsFailed(cam *camera, report chan<- func(), ready *latch, err 
 // playKVS signals one session and feeds the camera's H.264 into its
 // receiver until stop closes, the peer goes away or the video stops.
 func (s *Server) playKVS(cam *camera, src *kvsSource, ready *latch, gen uint64, stop <-chan struct{}, done chan<- struct{}) {
+	meter := cam.input
 	defer close(done)
 	// A halted dial leaves its waiters at once; every other end fires
 	// ready from its report, after the status is applied.
@@ -434,11 +436,14 @@ func (s *Server) playKVS(cam *camera, src *kvsSource, ready *latch, gen uint64, 
 		}
 		fmu.Unlock()
 		depay := h264.RTPDepay(c, input)
+		var packets rtpMeter
 		for {
 			pkt, _, err := remote.ReadRTP()
 			if err != nil {
 				return
 			}
+			packets.observe(pkt)
+			meter.packets(packets.stats)
 			if len(pkt.Payload) > 0 {
 				depay(pkt)
 			}

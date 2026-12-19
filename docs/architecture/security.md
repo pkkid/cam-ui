@@ -68,6 +68,13 @@ IPC, MCP, the audit log, streamd's log or an error.
   secret (`token`, `accessToken`, `apiKey`, `keyId`, `password`, `enr`,
   `p2pId` and similar) is withheld: the renderer gets `brand_error`, and
   main logs only the command id and the field's path, never the value.
+- Open VSX theme searches and downloads use dedicated trusted-window
+  handlers in main. The renderer sends search text, sort order or an extension
+  ID. Main checks the license and package checksum, bounds archive extraction
+  and returns only metadata, inline icons and supported colors. Extension
+  code never runs. Theme export uses a native save dialog. Main accepts a
+  bounded JSON text export with a suggested filename and returns only the
+  chosen basename. These view preferences stay outside the command engine.
 - WebRTC signaling for the renderer goes through IPC (`stream.connect`),
   so the renderer's CSP never needs `connect-src` for localhost. Media
   candidates are restricted to loopback.

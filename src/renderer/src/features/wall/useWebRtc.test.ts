@@ -1,13 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { clearWarmPlayers, parkPlayer, takePlayer, type Player } from "./warmPlayers";
+import { DecoderWatch, Playback } from "./playback";
 import { tileLook } from "./cameraState";
 import {
   afterFailure,
   DIAL_RETRY_MS,
   dialsOnViewer,
+  frameHealth,
   HIDDEN_STOP_MS,
   playerWanted,
   playingQuality,
+  qualityDelay,
   qualityFor,
   retryDelay,
   SMALL_TILE_PX,
@@ -111,6 +115,7 @@ describe("a lazy WebRTC-path camera's first viewer (dialsOnViewer, playerWanted,
     const { webrtc } = await demo();
     expect(tileLook(webrtc.camera, webrtc.stream, 0).picture).toBe("dim");
     expect(dialsOnViewer(webrtc.stream)).toBe(true);
+    expect(dialsOnViewer({ ...webrtc.stream, since: "restart" })).toBe(false);
     expect(wanted(webrtc.camera, webrtc.stream, true)).toBe(true);
   });
 
@@ -160,5 +165,98 @@ describe("a lazy WebRTC-path camera's first viewer (dialsOnViewer, playerWanted,
   it("stops the player of a dialing camera whose tile is out of view", async () => {
     const { webrtc } = await demo();
     expect(wanted(webrtc.camera, webrtc.stream, false)).toBe(false);
+  });
+});
+
+describe("visible video gaps", () => {
+  it("warns early and leaves time for the existing decoder to recover", () => {
+    expect(frameHealth(2999)).toBe("ok");
+    expect(frameHealth(3000)).toBe("stalled");
+    expect(frameHealth(11999)).toBe("stalled");
+    expect(frameHealth(12000)).toBe("retry");
+  });
+});
+
+describe("navigation between video views", () => {
+  function setup() {
+    vi.useFakeTimers();
+    const play = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("document", { createElement: () => ({ play }) });
+    const pc = { connectionState: "connected", close: vi.fn(), onconnectionstatechange: null as (() => void) | null };
+    const player = { pc, media: { active: true } } as unknown as Player;
+    return { pc, player, play };
+  }
+
+  afterEach(() => {
+    clearWarmPlayers();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("does not let an old playback rejection or timer close a reused peer", async () => {
+    const { pc, player, play } = setup();
+    play.mockRejectedValueOnce(new Error("detached"));
+    parkPlayer("a", player);
+    vi.advanceTimersByTime(10_000);
+    expect(takePlayer("a")).toBe(player);
+    parkPlayer("a", player);
+    await Promise.resolve();
+    vi.advanceTimersByTime(44_999);
+    expect(pc.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(pc.close).toHaveBeenCalledOnce();
+    expect(takePlayer("a")).toBeUndefined();
+  });
+
+  it("releases disconnected peers and clears the pool on session exit", () => {
+    const { pc, player } = setup();
+    parkPlayer("a", player);
+    pc.connectionState = "disconnected";
+    pc.onconnectionstatechange?.();
+    expect(pc.close).toHaveBeenCalledOnce();
+    expect(takePlayer("a")).toBeUndefined();
+    const other = setup();
+    parkPlayer("b", other.player);
+    clearWarmPlayers();
+    expect(other.pc.close).toHaveBeenCalledOnce();
+    expect(takePlayer("b")).toBeUndefined();
+  });
+});
+
+describe("playback measurements", () => {
+  it("tracks presentation separately from receipt and resets peer counters on retry", () => {
+    const stats = new Playback(0);
+    stats.attach(50);
+    stats.present(200);
+    stats.present(300);
+    stats.tick(1050);
+    expect(stats.fps).toBe(2);
+    stats.update({ received: 12, lost: 1, dropped: 2 }, 1050);
+    stats.update({ received: 12, lost: 1, dropped: 2 }, 2050);
+    stats.tick(2050);
+    expect(stats).toMatchObject({ first: 200, last: 300, fps: 0, receivedAt: 1050, reconnects: 0 });
+    stats.attach(3050);
+    stats.present(3100);
+    expect(stats).toMatchObject({ first: 200, last: 3100, sample: null, receivedAt: null, reconnects: 1 });
+  });
+
+  it("leaves an outage or loss burst alone and detects a stuck local decoder", () => {
+    const watch = new DecoderWatch();
+    const tick = (received: number, lost: number, gap: number) => watch.update({ received, lost, dropped: 0 }, gap);
+    expect(tick(10, 0, 3000)).toBe(false);
+    expect(tick(10, 0, 4000)).toBe(false);
+    expect(tick(12, 1, 5000)).toBe(false);
+    expect(tick(15, 1, 6000)).toBe(false);
+    expect(tick(18, 1, 7000)).toBe(true);
+    watch.reset();
+    expect(tick(20, 1, 3000)).toBe(false);
+    expect(tick(22, 1, 4000)).toBe(false);
+    expect(tick(24, 1, 100)).toBe(false);
+    expect(watch.update(null, 5500)).toBe(false);
+  });
+
+  it("delays automatic downgrades while keeping HD upgrades responsive", () => {
+    expect(qualityDelay("sd")).toBe(10_000);
+    expect(qualityDelay("hd")).toBe(800);
   });
 });

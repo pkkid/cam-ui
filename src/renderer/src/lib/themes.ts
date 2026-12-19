@@ -8,6 +8,7 @@
  * night). Picking a theme by its name sets both.
  */
 import { useSyncExternalStore } from "react";
+import { themeHost, themeNamespace } from "./themeHost";
 
 import {
   DEFAULT_THEME,
@@ -32,7 +33,7 @@ import {
 
 export type { AppearanceMode, ThemeSettings };
 
-const STORAGE_KEY = "cam-ui:theme:v1";
+const STORAGE_KEY = themeNamespace + ":theme:v1";
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 const listeners = new Set<() => void>();
 
@@ -95,21 +96,10 @@ function paint(colors: ThemeColors, series: SeriesPalette, appearance: ThemeAppe
   void root.offsetHeight;
   root.classList.remove("no-transitions");
 
-  titlebarBridge()?.setTitlebarColors?.({
+  themeHost()?.setTitlebarColors({
     color: toHex(colors.chrome),
     symbolColor: toHex(colors.toolbarForeground),
   });
-}
-
-type TitlebarColors = { color: string; symbolColor: string };
-
-/**
- * The host's titlebar overlay call on `window.cam`, when the bridge has it
- * (M1.3 adds it with the custom titlebar). Read loosely so this module does
- * not depend on the full bridge type.
- */
-function titlebarBridge(): { setTitlebarColors?: (colors: TitlebarColors) => void } | undefined {
-  return (window as unknown as { cam?: { setTitlebarColors?: (colors: TitlebarColors) => void } }).cam;
 }
 
 /** Electron's titlebar overlay only understands hex/rgb, so resolve any CSS color. */

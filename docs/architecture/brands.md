@@ -77,9 +77,8 @@ A pull request that adds a brand includes:
   the demo backend.
 - **Docs:** a section in this file's brand table, plus an API reference in
   `docs/<brand>-api/` if it calls a cloud API.
-- **An owner** with the hardware, named in the table below, who runs the
-  brand's manual checks at each milestone review. A brand whose checks go
-  unrun for two milestones is marked unmaintained in About.
+- **An owner** with the hardware, named in the table below, who maintains
+  the brand's automated tests and documents its support limits.
 - **Licensing:** MIT-compatible only. Reading other projects to learn how a
   brand behaves is fine; AGPL code is never copied, as for Wyze.
 

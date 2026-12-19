@@ -36,7 +36,8 @@ type camera struct {
 
 	recv *videoFeed
 	// feed serializes frame publication and subscriber changes.
-	feed sync.Mutex
+	feed    sync.Mutex
+	startup lanStartup // guarded by feed
 
 	stop chan struct{} // closes the running player
 	done chan struct{} // closed when that player has returned
@@ -45,6 +46,7 @@ type camera struct {
 	// Touched only by the running player; players never overlap.
 	ts           uint32
 	bytesPerSec  atomic.Int64 // last second's bytes, -1 until measured
+	input        *inputMeter
 	framesPerSec atomic.Int64 // last second's frames when the source does not say, -1 until measured
 	lastVideo    atomic.Int64 // unix nanoseconds of the player's last video frame (or of going live, before the first)
 }
@@ -181,6 +183,7 @@ func (s *Server) restart(cam *camera) {
 		cam.recv = newVideoFeed(c.codec)
 	}
 	cam.status.setLive("h264", c.width, c.height, demoFPS)
+	cam.input = &inputMeter{}
 	cam.bytesPerSec.Store(-1)
 	cam.stop, cam.done = make(chan struct{}), make(chan struct{})
 	go cam.play(c, cam.stop, cam.done)
@@ -204,6 +207,9 @@ func (cam *camera) halt() {
 	}
 	close(cam.stop)
 	<-cam.done
+	cam.feed.Lock()
+	cam.startup = lanStartup{}
+	cam.feed.Unlock()
 	cam.stop, cam.done = nil, nil
 	cam.size.Store(0)
 }

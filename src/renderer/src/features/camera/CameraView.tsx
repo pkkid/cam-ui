@@ -21,7 +21,7 @@
  * SettingsShell owns section navigation. It never changes the player key.
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Link, navigate, pathFor } from "~/app/router";
 import { routeById, type PageProps } from "~/app/routes";
@@ -31,6 +31,7 @@ import { trackWrite, withMissingDetails } from "~/components/ui/status";
 import { toast } from "~/components/ui/toast";
 import { TopBarSubtitle, TopBarTitle, TopBarTools, useTopBarUpdated } from "~/features/shell/TopBar";
 import { lookWithEvents, retryingLook, type TileLook } from "~/features/wall/cameraState";
+import { Playback, PlaybackContext } from "~/features/wall/playback";
 import { takeSnapshot } from "~/features/wall/useSnapshot";
 import { useEvents } from "~/lib/events";
 import { cn } from "~/lib/utils";
@@ -92,6 +93,7 @@ export function CameraView({ params }: PageProps) {
   const camera = listed ?? got.data;
   const source = listed ? list : got;
   const id = camera?.id;
+  const playback = useMemo(() => new Playback(), [id]);
   const streams = useQuery<StreamStatus[]>("stream.status", { camera: id }, { poll: true, enabled: id !== undefined });
   const settings = useQuery<AppSettings>("app.settings.get");
   const commands = useCommands();
@@ -187,54 +189,56 @@ export function CameraView({ params }: PageProps) {
         </Button>
       </TopBarTools>
 
-      <div className="flex flex-col gap-5 min-[1100px]:grid min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:grid-rows-[minmax(0,1fr)]">
-        <div ref={videoColumn} data-slot="camera-video-column" className="relative min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
-          {/* With the strip, the player sizes to the column less the strip (its own size container, no taller than the video needs), and the strip matches the video's width. */}
-          <div className="flex flex-col min-[1100px]:h-full">
-            <div
-              className={cn(strip && "min-[1100px]:h-[min(calc(100%-var(--strip-space)),calc(100cqw*9/16+var(--bar-space)))] min-[1100px]:[container-type:size]")}
-              style={{ "--strip-space": `${STRIP_SPACE}px`, "--bar-space": `${BAR_SPACE}px` } as React.CSSProperties}
-            >
-              <VideoPane
-                key={camera.id}
-                camera={camera}
-                stream={stream}
-                look={look}
-                savedQuality={savedQuality}
-                onQuality={(q) => void setQuality(q)}
-                onRetry={() => void retry()}
-                retrying={retrying}
-                onTurnOn={turnOn.run}
-                turnOnTitle={turnOn.title}
-                snapshot={snapshot}
-                onLook={setConnected}
-                overlayRef={setOverlay}
-              />
-            </div>
-            {strip && (
-              <TodayStrip
-                key={`today-${camera.id}`}
-                camera={camera}
-                now={now}
-                className="mx-auto w-full pt-3 min-[1100px]:h-[var(--strip-space)] min-[1100px]:w-[min(100cqw,calc((100cqh-var(--strip-space)-var(--bar-space))*16/9))]"
+      <PlaybackContext value={playback}>
+        <div className="flex flex-col gap-5 min-[1100px]:grid min-[1100px]:min-h-0 min-[1100px]:flex-1 min-[1100px]:grid-cols-[minmax(0,1fr)_340px] min-[1100px]:grid-rows-[minmax(0,1fr)]">
+          <div ref={videoColumn} data-slot="camera-video-column" className="relative min-w-0 min-[1100px]:min-h-0 min-[1100px]:[container-type:size]">
+            {/* With the strip, the player sizes to the column less the strip (its own size container, no taller than the video needs), and the strip matches the video's width. */}
+            <div className="flex flex-col min-[1100px]:h-full">
+              <div
+                className={cn(strip && "min-[1100px]:h-[min(calc(100%-var(--strip-space)),calc(100cqw*9/16+var(--bar-space)))] min-[1100px]:[container-type:size]")}
                 style={{ "--strip-space": `${STRIP_SPACE}px`, "--bar-space": `${BAR_SPACE}px` } as React.CSSProperties}
-              />
-            )}
+              >
+                <VideoPane
+                  key={camera.id}
+                  camera={camera}
+                  stream={stream}
+                  look={look}
+                  savedQuality={savedQuality}
+                  onQuality={(q) => void setQuality(q)}
+                  onRetry={() => void retry()}
+                  retrying={retrying}
+                  onTurnOn={turnOn.run}
+                  turnOnTitle={turnOn.title}
+                  snapshot={snapshot}
+                  onLook={setConnected}
+                  overlayRef={setOverlay}
+                />
+              </div>
+              {strip && (
+                <TodayStrip
+                  key={`today-${camera.id}`}
+                  camera={camera}
+                  now={now}
+                  className="mx-auto w-full pt-3 min-[1100px]:h-[var(--strip-space)] min-[1100px]:w-[min(100cqw,calc((100cqh-var(--strip-space)-var(--bar-space))*16/9))]"
+                  style={{ "--strip-space": `${STRIP_SPACE}px`, "--bar-space": `${BAR_SPACE}px` } as React.CSSProperties}
+                />
+              )}
+            </div>
+            <PtzCrosshair drag={ptz.drag} />
           </div>
-          <PtzCrosshair drag={ptz.drag} />
-        </div>
 
-        <SettingsShell
-          key={camera.id}
-          camera={camera}
-          stream={stream}
-          overlay={overlay}
-          failed={!!source.error}
-          loading={source.loading}
-          retry={() => void source.refetch({ fresh: true })}
-          pan={canPan && <PtzSection {...ptz} disabledReason={ptzLive ? null : `${camera.displayName} is not playing`} />}
-        />
-      </div>
+          <SettingsShell
+            key={camera.id}
+            camera={camera}
+            stream={stream}
+            overlay={overlay}
+            failed={!!source.error}
+            loading={source.loading}
+            retry={() => void source.refetch({ fresh: true })}
+            pan={canPan && <PtzSection {...ptz} disabledReason={ptzLive ? null : `${camera.displayName} is not playing`} />}
+          />
+        </div>
+      </PlaybackContext>
     </div>
   );
 }

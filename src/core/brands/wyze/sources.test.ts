@@ -13,7 +13,7 @@ import { createWyzeBackend, createWyzeContext, type WyzeContext } from "./backen
 import { cameraId, type WyzeConnection } from "./cameras";
 import { hashPassword, WyzeClient } from "./client";
 import { WYZE_MODELS } from "./models";
-import { IOTC_TTL_MS, listSources, sessionSettings, sourceUrl } from "./sources";
+import { createWyzeStreamSource, IOTC_TTL_MS, listSources, sessionSettings, sourceUrl } from "./sources";
 import { WYZE_PROPERTY_MAP } from "./properties";
 
 /** An invented id key, so the expected ids are known. */
@@ -62,6 +62,14 @@ async function signedIn(): Promise<{ secrets: Memory; ctx: WyzeContext }> {
 }
 
 describe("Wyze sources", () => {
+  it("skips speculative signaling when the request budget is exhausted", async () => {
+    const { ctx } = await signedIn();
+    await listSources(ctx);
+    (await ctx.client()).limiter.pause(10_000);
+    expect(await createWyzeStreamSource(ctx)(idOf("02AA00000003"), "webrtc", { ifSpare: true })).toBeNull();
+    expect(wyze.count(PATHS.getStreams)).toBe(0);
+  });
+
   it("builds go2rtc's wyze:// URL", () => {
     const url = sourceUrl({ mac: "02AA00000003", model: "HL_CAM4", ip: "192.0.2.13", p2pId: "FAKEP2P", enr: "a+b/c=", dtls: true });
     expect(url).toBe("wyze://192.0.2.13?uid=FAKEP2P&enr=a%2Bb%2Fc%3D&mac=02AA00000003&model=HL_CAM4&dtls=true");

@@ -40,8 +40,11 @@
 
 import { spawn as spawnProcess } from "node:child_process";
 import path from "node:path";
+import { writeFile } from "node:fs/promises";
+import { createOpenVsx } from "./open-vsx";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage, screen, session, shell } from "electron";
+import { networkInterfaces } from "node:os";
+import { app, powerMonitor, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, safeStorage, screen, session, shell } from "electron";
 import { version as appVersion } from "../../package.json";
 import type { Backend } from "../core/backend";
 import { createBrandBackends } from "../core/brands";
@@ -405,8 +408,42 @@ if (isCli) {
     lockDownSession();
     const { engine } = buildEngine(isDemo ? "demo" : "live", "ui", configDir);
     serveMedia(engine);
+    const transport = (reason: "suspend" | "resume" | "network") => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.event, { type: "transport.changed", reason });
+    };
+    powerMonitor.on("suspend", () => transport("suspend"));
+    powerMonitor.on("resume", () => transport("resume"));
+    // A change between two working networks need not fire an online event.
+    // Keep addresses in main. Ignore interface order and IPv6 privacy rotations.
+    const interfaces = () => {
+      try {
+        return [...new Set(Object.entries(networkInterfaces()).flatMap(([name, addresses]) =>
+          (addresses ?? []).filter(a => !a.internal).map(a => name + "/" + (a.family === "IPv4" ? a.address : a.family))
+        ))].sort().join("|");
+      } catch { return undefined; }
+    };
+    let previous = interfaces();
+    setInterval(() => {
+      const next = interfaces();
+      if (next === undefined) return;
+      if (previous !== undefined && previous !== next) transport("network");
+      previous = next;
+    }, 5000).unref();
     registerIpc(ipcMain, {
       engine, microphone,
+      themes: createOpenVsx((url, init) => fetch(url, init)),
+      saveFile: {
+        async choosePath(name) {
+          if (isHeadless) return null;
+          const options = {
+            defaultPath: path.join(app.getPath("downloads"), name),
+            filters: [{ name: "JSON", extensions: ["json"] }],
+          };
+          const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+          return result.canceled ? null : result.filePath;
+        },
+        write: (file, text) => writeFile(file, text, "utf8"),
+      },
       isAppUrl,
       broadcast: (channel, event) => {
         for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, event);

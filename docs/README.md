@@ -16,7 +16,7 @@ The [M7 streaming plan](wyze-streaming.md) covers Wyze playback, fault tests and
 
 The [M8 camera settings plan](camera-settings.md) tracks per-camera controls, device verification and the stories for the [interactive mockup](mockups/08-camera-settings.html).
 
-The [camera reliability investigation](reviews/reliability.md) covers connection timing, recovery, sound and remaining hardware checks.
+The [camera reliability investigation](reviews/reliability.md) covers connection timing, recovery, sound and hardware limitations.
 
 ## Reading order
 
@@ -45,7 +45,7 @@ The [camera reliability investigation](reviews/reliability.md) covers connection
 | Doc | What it covers |
 | --- | --- |
 | [platform/build-and-release.md](platform/build-and-release.md) | Artifacts, building the stream server, network permissions |
-| [testing.md](testing.md) | The sandbox rule (read, never change, never look), test layers, screenshots, manual checks |
+| [testing.md](testing.md) | The sandbox rule (read, never change, never look), test layers, screenshots, automated release tests |
 | [design/design-system.md](design/design-system.md) | Principles, themes, tokens, camera states, video tiles, components, modals, copy |
 
 ## UX

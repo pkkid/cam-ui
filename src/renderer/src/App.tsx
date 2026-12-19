@@ -9,7 +9,9 @@
 import { useEffect } from "react";
 
 import { RouterOutlet, useNavigationShortcuts } from "~/app/router";
-import { followHostEvents, useQuery } from "~/app/useCommand";
+import { watchTransport } from "~/features/wall/connections";
+import { clearWarmPlayers, videoRoute } from "~/features/wall/warmPlayers";
+import { bridge, followHostEvents, useQuery } from "~/app/useCommand";
 import { Toaster } from "~/components/ui/toast";
 import { CommandPalette } from "~/features/palette/CommandPalette";
 import { TopBar, TopBarProvider } from "~/features/shell/TopBar";
@@ -19,6 +21,25 @@ import type { AuthStatus } from "../../core/model";
 export function App() {
   const auth = useQuery<AuthStatus>("auth.status");
   useEffect(() => followHostEvents(), []);
+  useEffect(() => {
+    const clearAway = () => {
+      if (document.hidden || !videoRoute(location.hash)) clearWarmPlayers();
+    };
+    const transport = watchTransport();
+    const unsubscribe = bridge().on?.(event => {
+      if (event.type === "transport.changed") transport.change(event.reason);
+      if (event.type === "session.changed" || event.type === "demo.changed") clearWarmPlayers();
+    });
+    window.addEventListener("hashchange", clearAway);
+    document.addEventListener("visibilitychange", clearAway);
+    return () => {
+      transport.stop();
+      unsubscribe?.();
+      window.removeEventListener("hashchange", clearAway);
+      document.removeEventListener("visibilitychange", clearAway);
+      clearWarmPlayers();
+    };
+  }, []);
   return (
     <>
       <Shell demo={auth.data?.demo === true} />

@@ -5,6 +5,9 @@ long form): electron-builder in a GitHub Actions matrix, unsigned builds at
 first with checksums, auto-update from GitHub Releases. This page lists what
 the stream server adds.
 
+[Release testing](../testing.md#release-testing) is automated. Use the
+packaged smoke checks below with demo data and a throwaway profile.
+
 ## Local builds
 
 ```sh

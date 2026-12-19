@@ -67,10 +67,38 @@ never change, and never look.
 Run `pnpm test:streaming` on Linux with Go and Electron installed. It
 builds the worker and app, runs focused host, viewer and simulated camera
 tests, then injects a 6.3-second network interruption into the fake peer
-in headless Electron. It needs no account or phone. Verify the same stream,
-zero camera redials and renewed presentation of frames. The negative
+in headless Electron. It needs no account or phone. The check requires
+stall detection, the same stream, zero camera redials and renewed
+presentation of frames. The negative
 control is the broken-signaling case in `pnpm test:e2e`. See the
 [release gates](wyze-streaming.md).
+
+The wall return test in `pnpm test:e2e` opens Camera for 37 seconds,
+then checks stream identity and fresh frames on the wall. A second visit
+checks that the other viewers close after 45 seconds while Camera plays.
+
+The playback endurance suite under `pnpm test:e2e` forces a local
+presentation stall, checks automatic recovery with the original producer,
+verifies the HD downgrade delay, then runs 100 wall returns
+including 20 direct switches between cameras. It requires new frames on
+each return and one viewer per retained camera at each checkpoint. After
+garbage collection it compares renderer heap, DOM node and event listener
+counts to the tenth return. The limits are 12 MiB, 2,000 nodes and 500
+listeners of growth. These checks catch accumulating views and players.
+Native decoder memory stays outside these measurements.
+
+`pnpm test:streaming:overnight` runs a separate eight-hour Linux test in
+headless Electron with a temporary demo profile. It mixes seeded random
+camera visits and returns with interrupted video tracks and browser
+offline/online events, simulated camera restarts that remove the producer,
+and paused players. It waits for resumed frames, checks viewer counts,
+samples wall frame progress every 500 ms with a 12-second limit and
+compares post-GC renderer samples against the first return. Growth limits
+are 16 MiB of JS heap, 2,500 DOM nodes and 600 listeners. This exercises
+application recovery without changing the host network or sleeping the
+computer. For a shorter run set `CAM_UI_SOAK_SECONDS=80`. Runs below
+120 seconds skip idle waits and always exercise all three faults.
+Neither the regular check nor the usual end-to-end suite starts this test.
 
 Run `pnpm test:streaming:cold` to measure 30 fresh connections per path.
 Each timed interval starts before creating the viewer offer and ends when
@@ -103,8 +131,10 @@ It builds `out/` and `resources/bin/cam-ui-streamd` when they are stale,
 starts the app as `scripts/ui-shot.mjs` does (demo mode, a temp user data
 dir, `CAM_UI_HEADLESS=1`, no display on Linux, DevTools on a random port),
 and waits on the wall until a tile's `<video>` reports decoded frames
-(`getVideoPlaybackQuality`). It drags two live tiles to swap them, pauses
-one picture to check recovery without Retry, toggles the demo spotlight
+(`getVideoPlaybackQuality`). It checks the drag preview and Swap marker,
+cancels with Escape, then drags two live tiles to swap them, pauses
+one picture to check that the warning dot appears without a banner
+through a player replacement, verifies recovery, toggles the demo spotlight
 on and off, then opens the camera and
 holds Talk with synthetic audio. It checks the gain on a quiet PCM packet,
 loops the generated microphone signal through AAC and compares the decoded
@@ -179,8 +209,8 @@ signing in as above, and before signing out, it:
    fake plays every camera as a demo clip and keeps `ptz=true` for the Pan
    camera (`fakeSource` in src/main/streamd.ts), so the stream server moves
    its demo position: the step crossed IPC, the engine and the stream
-   server's API for that camera. A real pan needs a real Pan v3 (a Manual
-   check).
+   server's API for that camera. This verifies command delivery. Physical
+   movement remains unverified.
 
 Sign-in, the wall, the Camera view and the writes spend the Wyze client's
 budget (about 30 requests a minute) within a few seconds, so one Wyze step
@@ -270,8 +300,11 @@ the run:
 2. pins Kitchen to TUTK (`stream.path.set`) and waits for five automatic
    retries. It must stay on TUTK with `reason: "override"`.
 3. clears the pin (`auto`) and waits without pressing Retry. After
-   the first failure it must stay on TUTK (`reason: "model"`). The
-   second moves it to WebRTC with `reason: "fallback"`.
+   the first failure it must stay on TUTK (`reason: "model"`) and prepare
+   signaling. The second moves it to WebRTC with `reason: "fallback"`.
+   The fake account must receive just one signaling lookup across both.
+   The worker's failure events count dials even when the status changes
+   between two window polls.
 4. checks Kitchen's wall tile decodes frames from the fake KVS peer and
    `stream.status` says `live`, path `webrtc`, route `lan`. It then sends
    `pause` and `resume` to the loopback fake over stdin, dropping all
@@ -317,6 +350,8 @@ logs an error. `--help` lists the options. The ones used most:
   `--theme-file none` for the default theme instead of Gruvbox Hard
   (`test/ui-shots/themes/gruvbox-hard.json`).
 - `--crop header` (a CSS selector, here the topbar) or `--crop x,y,w,h`.
+- `--drag-from <selector> --hover <selector>` holds a drag between two
+  elements for a demo shot.
 - `--set <name>`: a named list from `test/ui-shots/shots.ts` (`shell` is
   the topbar on every route in light and dark), with `--out-dir`.
 - `--live`: starts without demo, to see the wall's no-account state. It
@@ -332,10 +367,17 @@ packaged CLI and an offscreen demo window), and on Linux
 no `session.json` is written). CI is only the smoke in
 [build and release](platform/build-and-release.md#ci).
 
-## Manual checks
+## Release testing
 
-Things only real cameras can prove (a TUTK camera on the LAN streams, the
-WebRTC fallback works on a v4, latency is acceptable) are `MANUAL:` lines in
-PRs, gathered at the milestone review, as Mesh UI does. Writes in manual
-checks are limited to reversible ones on a camera the maintainer picks, and
-say so in their risk field.
+PRs, milestone reviews and releases use automated tests only. Report the
+checks that ran, failures, skips and coverage gaps. No one needs to run
+a camera, desktop or installer checklist before a merge or release.
+
+Use the [streaming suites](#streaming-reliability), [headless end-to-end
+tests](#main-and-streamd-together) and [packaging checks](#packaging-and-ci)
+for their respective areas. The [release measurements](wyze-streaming.md#release-measurements)
+include targets for future automation. Record missing coverage alongside the results.
+
+Record device limitations in the [support matrix](wyze-api/settings-support.md).
+A simulated result cannot establish physical behavior. Missing evidence
+blocks only the affected new capability. It does not hold up a release.

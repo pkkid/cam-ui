@@ -88,7 +88,7 @@ export function cameraCategories(camera: CameraView, canPan: boolean, quick?: Qu
   categories.push({
     id: "device", title: "Device & access", icon: Cctv, Page: Device,
     description: ["Camera name", "details", camera.guidance?.topics.includes("sharing") && "sharing", actions.length && "actions"].filter(Boolean).join(", "),
-    keywords: ["local rename wifi network", ...detailRows(camera, undefined).map(row => row.label),
+    keywords: ["local rename wifi network playback diagnostics fps frame drops packets lost reconnects incoming camera feed missing incomplete keyframes recent connections", ...detailRows(camera, undefined).map(row => row.label),
       ...guidance.map(([title]) => title), guidance.length ? camera.guidance?.app : "", ...actions.map(row => row.label),
       actions.some(a => a.key === "off") ? "power" : ""].join(" "),
   });

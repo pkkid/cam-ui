@@ -12,7 +12,7 @@ and the credit in About.
 | Retained source | Responsibility and local changes |
 | --- | --- |
 | `pkg/wyze` client and IO control | Camera authentication, resolution, intercom and the K-command write hook from the PTZ patch. The new LAN producer owns startup, audio discovery and timeouts. |
-| `pkg/tutk` and `pkg/tutk/dtls` | LAN discovery, including the local-subnet search patch, framing, Pion DTLS and camera authentication. Removed diagnostic prints, bounded fragment assembly and retries, synchronized address changes and transaction sequencing. |
+| `pkg/tutk` and `pkg/tutk/dtls` | LAN discovery, including the local-subnet search patch, framing, Pion DTLS and camera authentication. Removed diagnostic prints, bounded out-of-order fragment assembly, per-session loss counters and retries, synchronized address changes and transaction sequencing. |
 | `pkg/bits`, `pkg/h264`, `pkg/h264/annexb` | Bit reading, parameter sets, framing and RTP conversion for compressed video. Removed unused dependencies and narrowed the bit reader. |
 | Codec, deadline, discovery and connection tests | Synthetic packets, in-memory peers and loopback discovery only. |
 

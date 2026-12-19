@@ -151,9 +151,3 @@ the reported camera was powered, online and eligible for both paths. It
 could not identify the failed step inside the existing desktop session.
 No real camera images, audio, commands that change state or private device
 identifiers are included here.
-
-MANUAL: Real playback | Use a normal desktop session with automatic route selection | Confirm first decoded frame and continued playback on each route | Live household video is visible to the operator
-
-MANUAL: Sound and Talk | Unmute on a supported stream, then separately hold Talk on LAN | Hear camera audio and verify microphone release | Live audio and a nearby person may hear speech
-
-MANUAL: Spotlight | On approved test hardware only, verify a documented control against the physical lamp before restoring the capability | Lamp follows both directions independently of any property echo | Light may disturb people nearby

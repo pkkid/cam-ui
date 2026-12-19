@@ -2,6 +2,7 @@ package main
 
 import (
 	"sync/atomic"
+	"time"
 
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
@@ -37,7 +38,53 @@ func (f *videoFeed) RequestKeyframe() {
 
 const queueFrames = 8
 
+// LAN cameras do not handle the viewer's keyframe requests. Bridge just
+// the setup delay with a recent IDR and its uninterrupted dependencies.
+// All packets are immutable and owned by this producer generation.
+const startupAge = 350 * time.Millisecond
+const startupBytes = 2 << 20
+
+type lanStartup struct {
+	since  time.Time
+	frames []*rtp.Packet
+	bytes  int
+}
+
+func (b *lanStartup) push(p *rtp.Packet, now time.Time) {
+	if h264.IsKeyframe(p.Payload) {
+		*b = lanStartup{since: now}
+	} else {
+		n := len(b.frames)
+		if n == 0 {
+			return
+		}
+		if now.Sub(b.since) > startupAge || n >= queueFrames-1 || p.SequenceNumber != b.frames[n-1].SequenceNumber+1 {
+			*b = lanStartup{}
+			return
+		}
+	}
+	if len(p.Payload) > startupBytes-b.bytes {
+		*b = lanStartup{}
+		return
+	}
+	b.frames = append(b.frames, p)
+	b.bytes += len(p.Payload)
+}
+
+// Called once under cam.feed when the local peer can actually send.
+// Never enqueue a delta on its own or serve an old picture after a gap.
+func (b *lanStartup) join(v *localViewer, now time.Time) {
+	v.pending = false
+	v.needsKey = len(b.frames) == 0 || now.Sub(b.since) > startupAge
+	if !v.needsKey {
+		for _, p := range b.frames {
+			v.frames <- p
+		}
+	}
+}
+
 type localViewer struct {
+	pending  bool // LAN viewer still negotiating, guarded by cam.feed
 	pc       *pion.PeerConnection
 	frames   chan *rtp.Packet
 	needsKey bool // protected by cam.feed
@@ -45,6 +92,9 @@ type localViewer struct {
 
 func (f *videoFeed) WriteRTP(p *rtp.Packet) {
 	for v := range f.subscribers {
+		if v.pending {
+			continue
+		}
 		if len(v.frames) == cap(v.frames) {
 			// An overloaded viewer should never replay a backlog of stale pictures.
 			for len(v.frames) > 0 {

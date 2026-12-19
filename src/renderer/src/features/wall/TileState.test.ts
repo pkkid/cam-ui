@@ -16,7 +16,8 @@ import type { CameraView, StreamStatus } from "../../../../core/model";
 import { resetRegistry } from "~/app/useCommand";
 import { tryPathTitle } from "~/features/camera/ControlBar";
 import { retryingLook, type TileLook, tileLook } from "./cameraState";
-import { TileState, tryPath } from "./TileState";
+import { recentFrameRemaining } from "./CameraVideo";
+import { ConnectionProgress, TileState, tryPath } from "./TileState";
 
 const NOW = Date.now();
 
@@ -31,14 +32,23 @@ const tile = (look: TileLook, retrying = false) => renderToStaticMarkup(createEl
 afterEach(() => vi.unstubAllGlobals());
 
 describe("connection progress", () => {
-  it("names each stage until a frame arrives", async () => {
-    const { camera, stream } = await load(demoEngine(), DEMO_IDS.garage);
-    const look = retryingLook(tileLook(camera, stream, NOW), camera.displayName);
+  it("measures 30 seconds from the last picture, even across retries", () => {
+    expect(recentFrameRemaining(null, NOW)).toBe(0);
+    expect(recentFrameRemaining(NOW, NOW + 3_000)).toBe(27_000);
+    expect(recentFrameRemaining(NOW, NOW + 29_999)).toBe(1);
+    expect(recentFrameRemaining(NOW, NOW + 30_000)).toBe(0);
+    expect(recentFrameRemaining(NOW, NOW + 60_000)).toBe(0);
+  });
+
+  it("shows numbered stages on startup and one steady message over a stale frame", () => {
+    const render = (stage: 1 | 2 | 3 | null) => renderToStaticMarkup(createElement(ConnectionProgress, { overlay: "Connecting…", stage }));
     for (const stage of [1, 2, 3] as const) {
-      const html = renderToStaticMarkup(createElement(TileState, { look, width: 420, stage }));
+      const html = render(stage);
       expect(html).toContain(stage + "/3");
       expect(html).toContain(["Connecting", "Opening stream", "Waiting for video"][stage - 1]);
     }
+    expect(render(null)).toContain("Reconnecting…");
+    expect(render(null)).not.toContain("/3");
   });
 });
 

@@ -318,6 +318,9 @@ func TestKVSLazyLiveAndIdle(t *testing.T) {
 	}
 	f.mu.Unlock()
 	c = h.waitFor("k", 3*time.Second, func(c CameraStatus) bool { return c.Kbps != nil && c.FPS != nil })
+	if c.Input == nil || c.Input.Keyframes == 0 {
+		t.Errorf("missing source diagnostics: %+v", c.Input)
+	}
 	if *c.FPS < 12 || *c.FPS > 18 {
 		t.Errorf("fps %v", *c.FPS)
 	}

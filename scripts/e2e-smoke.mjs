@@ -555,7 +555,7 @@ async function fakeChecks(session, { userData, account, timeout, result, streamd
   result.streamdCamerasSignedIn = streamdCameraCount(streamdLog);
   if (camera) problems.push(...(await cameraChecks(session, { ...camera, result })));
   if (events) problems.push(...(await eventsChecks(session, { ...events, result })));
-  if (paths) problems.push(...(await pathsChecks(session, { ...paths, result })));
+  if (paths) problems.push(...(await pathsChecks(session, { ...paths, streamdLog, result })));
 
   try {
     await signOut(session);
@@ -1064,7 +1064,7 @@ async function nextFailure(w, count, ms = WYZE_WAIT_MS) {
  * fallback; then that it plays from the fake KVS peer and the window shows
  * the path and why. Each part is checked on its own.
  */
-async function pathsChecks(session, { fake, kvs, shotsDir, result }) {
+async function pathsChecks(session, { fake, kvs, PATHS, shotsDir, streamdLog, result }) {
   const problems = [];
   const out = (result.paths = {});
   const list = await pageCommand(session, "camera.list", {}, WYZE_WAIT_MS + 15_000);
@@ -1108,23 +1108,31 @@ async function pathsChecks(session, { fake, kvs, shotsDir, result }) {
     // Not pinned: stays on TUTK through FALLBACK_AFTER - 1 failures and moves on the next.
     const unpin = await pageCommand(session, "stream.path.set", { camera: cam.id, path: "auto" }, WYZE_WAIT_MS + 15_000);
     if (!unpin.ok) return [...problems, `fallback: stream.path.set auto answered ${unpin.error.code}: ${unpin.error.message}`];
-    const mark = w.seen.length;
+    // A prepared fallback can complete between two renderer status polls.
+    // Count actual failed dials from the staged worker's scrubbed log.
+    const failedDials = () => readFileSync(streamdLog, "utf8").split("\n").slice(0, -1).filter(line => {
+      const e = JSON.parse(line);
+      return e.camera === cam.id && e.event === "stream_error" && e.code === "timeout";
+    }).length;
+    const mark = failedDials();
+    const beforeSignaling = fake.count(PATHS.getStreams);
     const started = Date.now();
     const fb = (out.fallback = { failures: 0, movedAfter: null });
     // Leave the tile alone. The window must make every attempt itself.
     try {
-      while (w.movedAt === null && w.seen.length - mark < FALLBACK_AFTER + 2) {
-        const count = w.seen.length;
-        if (!(await nextFailure(w, count))) throw new Error(`no automatic redial: ${JSON.stringify(brief(w.last))}`);
-        if (w.movedAt === null && w.last.reason !== "model") throw new Error(`reason ${JSON.stringify(w.last.reason)} on TUTK by the model's choice, wanted "model"`);
-        // The engine has finished with this failure; a fallback would show now.
-        const until = Date.now() + (w.seen.length - mark >= FALLBACK_AFTER ? WYZE_WAIT_MS : SETTLE_MS);
-        while (Date.now() < until && w.movedAt === null) await sleep(100);
+      const deadline = Date.now() + WYZE_WAIT_MS;
+      while (w.movedAt === null && Date.now() < deadline) {
+        const failures = failedDials() - mark;
+        if (failures > FALLBACK_AFTER) throw new Error("too many automatic LAN dials");
+        if (failures === 1 && fake.count(PATHS.getStreams) > beforeSignaling && w.last?.reason === "model") fb.prepared = true;
+        await sleep(100);
       }
-      fb.failures = w.seen.length - mark;
-      if (w.movedAt !== null) fb.movedAfter = w.movedAt - mark;
       const s = await waitStatus(session, cam.id, (x) => x?.path === "webrtc", 30_000);
+      fb.signalingRequests = fake.count(PATHS.getStreams) - beforeSignaling;
+      fb.failures = failedDials() - mark;
+      if (w.movedAt !== null) fb.movedAfter = fb.failures;
       Object.assign(fb, brief(s), { elapsedMs: Date.now() - started });
+      if (!fb.prepared || fb.signalingRequests !== 1) throw new Error("expected one signaling request prepared during the first LAN failure");
       if (fb.movedAfter === null) throw new Error(`still on ${s?.path} after ${fb.failures} failures`);
       if (fb.movedAfter !== FALLBACK_AFTER) throw new Error(`moved to ${s?.path} after ${fb.movedAfter} failure(s), wanted ${FALLBACK_AFTER}`);
       if (s?.path !== "webrtc" || s.reason !== "fallback") throw new Error(`after the move: path ${s?.path}, reason ${JSON.stringify(s?.reason)}, wanted webrtc and "fallback"`);
@@ -1168,10 +1176,13 @@ async function pathsChecks(session, { fake, kvs, shotsDir, result }) {
     const frozen = await evaluate(session, "window.presented");
     await sleep(4100);
     const stopped = await evaluate(session, "window.presented");
+    const stalled = await evaluate(session, `${video}.closest('[data-rtc]')?.dataset.rtc === 'reconnecting'`);
     const resumed = Date.now();
     kvs.child.stdin.write("resume\n");
     if (stopped !== frozen) throw new Error("fake camera traffic did not stop");
+    if (!stalled) throw new Error("frozen video still reported live during the outage");
     await waitFor(session, `window.presented >= ${stopped + 3}`, "the player never presented new frames after packet loss", 5000);
+    await waitFor(session, `${video}.closest('[data-rtc]')?.dataset.rtc === 'live'`, "recovered video still reported stalled", 2000);
     play.resumeMs = Date.now() - resumed;
     play.sameStream = await evaluate(session, `${video}.srcObject === window.beforeGap`);
     await evaluate(session, "window.beforeGap = null");
@@ -1250,16 +1261,41 @@ async function checkWallAndTalk(session) {
   const mouse = (type, point) => session.send("Input.dispatchMouseEvent", {
     type, x: point.x, y: point.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
   });
+  const preview = `document.querySelector("[data-drag-preview]")`;
+  const cleared = `!${preview}.checkVisibility() && !${preview}.querySelector("canvas").width && !document.querySelector("[data-dragging], [data-dropping]")`;
+  await waitFor(session, `${framesOf(a.id)} > 0`, "no picture on the first tile before drag");
+  await mouse("mousePressed", a);
+  await mouse("mouseMoved", { ...a, x: a.x + 3 });
+  await waitFor(session, cleared, "a small pointer movement started a drag");
+  await mouse("mouseMoved", b);
+  await waitFor(session, `${preview}.checkVisibility() && ${preview}.querySelector("canvas").width > 0 &&
+    document.querySelector("[data-dragging]")?.dataset.camera === ${JSON.stringify(a.id)} &&
+    document.querySelector("[data-dropping]")?.dataset.camera === ${JSON.stringify(b.id)} &&
+    [...document.querySelectorAll("[data-dropping] [data-slot=video-chip]")].some(c => c.textContent.includes("Swap") && c.checkVisibility())`,
+    "drag did not show the preview and the swap destination");
+  for (const type of ["keyDown", "keyUp"]) {
+    await session.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await waitFor(session, cleared, "Escape left the drag preview or target on screen");
+  await mouse("mouseReleased", b);
   await mouse("mousePressed", a);
   await mouse("mouseMoved", b);
   await mouse("mouseReleased", b);
   await waitFor(session, `(${positions})[0]?.id === ${JSON.stringify(b.id)} && (${positions})[1]?.id === ${JSON.stringify(a.id)}`, "drag did not swap the first two tiles");
+  await waitFor(session, cleared, "dropping left the drag preview or target on screen");
+  log("drag preview, swap target, Escape and drop passed");
   // A connected peer with a frozen picture must recover without a manual Retry.
   const tile = `document.querySelector('[data-camera=${JSON.stringify(b.id)}]')`;
   await waitFor(session, `${tile}?.dataset.rtc === "live"`, "no live picture after reorder");
   await evaluate(session, `${tile}.querySelector("video").pause()`);
-  await waitFor(session, `${tile}?.dataset.rtc === "reconnecting" && ${tile}.textContent.includes("/3")`, "no staged recovery for stalled video", 17_000);
-  await waitFor(session, `${tile}?.dataset.rtc === "live" && !${tile}.querySelector("video").paused`, "stalled video never recovered", 20_000);
+  const holdingFrame = `${tile}.querySelector("[data-slot=video-chip] .bg-warning") &&
+    !${tile}.textContent.includes("Reconnecting…") && !${tile}.textContent.includes("/3")`;
+  await waitFor(session, `${tile}?.dataset.rtc === "reconnecting" && ${holdingFrame} &&
+    getComputedStyle(${tile}.querySelector("video")).opacity === "1"`, "short stall should show only the warning dot over the clear picture", 6_000);
+  await waitFor(session, `${holdingFrame} && ${tile}.querySelector("canvas").checkVisibility({ visibilityProperty: true })`,
+    "player replacement lost the recent frame", 13_000);
+  await waitFor(session, `${tile}?.dataset.rtc === "live" && !${tile}.querySelector("video").paused &&
+    !${tile}.textContent.includes("Reconnecting…")`, "stalled video never recovered", 20_000);
   log("frozen tile reconnected and resumed playback");
   const spotlight = `${tile}.querySelector('button[aria-label="Spotlight"]')`;
   for (const on of [true, false]) {
@@ -1457,7 +1493,7 @@ async function main() {
   let timeZone = null;
   if (opts.fake) {
     // In this process, so the run can break it on purpose; never a real Wyze host.
-    const { startFakeWyze } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
+    const { startFakeWyze, PATHS } = await import(pathToFileURL(join(repo, "test/fake-wyze/server.ts")).href);
     const fx = await import(pathToFileURL(join(repo, "test/fake-wyze/fixtures.ts")).href);
     const { ACCOUNTS } = fx;
     account = ACCOUNTS.find((a) => a.email === FAKE_EMAIL);
@@ -1502,7 +1538,7 @@ async function main() {
       log(`events checks; app time zone ${timeZone}; clips in ${snapshotDir}${broken.length ? ` (broken on purpose: ${broken.join(", ")})` : ""}`);
     }
     if (opts.paths) {
-      paths = { fake, kvs, shotsDir: opts.shots ?? null };
+      paths = { fake, kvs, PATHS, shotsDir: opts.shots ?? null };
       log(`paths checks; ${fake.unreachable ? `${PATHS_CAMERA} is unreachable on TUTK at ${fake.unreachable.address}` : "no unreachable camera"}`);
     }
     if (opts.camera) {

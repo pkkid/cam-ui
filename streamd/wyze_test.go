@@ -407,6 +407,9 @@ func TestWyzePlays(t *testing.T) {
 		t.Errorf("live: %+v", c)
 	}
 	c = h.waitFor("w", 3*time.Second, func(c CameraStatus) bool { return c.Kbps != nil && c.FPS != nil })
+	if c.Input == nil || c.Input.Keyframes == 0 {
+		t.Errorf("missing source diagnostics: %+v", c.Input)
+	}
 	if *c.FPS < 13 || *c.FPS > 17 || *c.Kbps < 400 {
 		t.Errorf("measured fps %v kbps %v", *c.FPS, *c.Kbps)
 	}

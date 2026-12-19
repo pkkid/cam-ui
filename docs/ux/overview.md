@@ -161,13 +161,20 @@ alone):
 | --- | --- | --- |
 | Live | success | Video |
 | Connecting | none, muted text | A chip fades in after 150ms. 1/3 connects the camera, 2/3 opens the stream and 3/3 waits for a decoded frame |
-| Reconnecting | warning | The same three stages over the dimmed last frame when available. A visible stream with no new frame for 12 seconds reconnects |
+| Reconnecting | warning | The warning dot alone marks a short stall. When the last frame reaches 30 seconds old, the picture dims and “Reconnecting…” appears in the centre |
 | Motion | warning, for 30s after a motion event | Video, with "Motion" beside the name |
 | Camera off | muted | Watermark `VideoOff` and "Camera off", with **Turn on** (a `write`) |
 | Offline | destructive | Watermark `CloudOff`, "No video" if the camera reports online and powered on or "Offline" otherwise, retry status or last seen time, the reason in `text-2xs` (below), **Retry** |
 | Needs the cloud | warning | For WebRTC-path cameras while Wyze's signaling is unreachable: "Waiting for Wyze" |
 | Not supported | muted | Watermark and the model name: "Battery Cam Pro is not supported yet" |
 | Missing connection details | muted | A supported camera its brand gave no complete stream source for (state `unsupported`, preferred path set): watermark "Missing connection details", "Re-import cameras in Settings to fetch them" |
+
+The wall and Camera view detect a stalled picture after 3 seconds. If
+complete frames keep arriving without new packet loss, a stuck player can
+retry after 5 seconds. The general retry timeout is 12 seconds. A retry
+never resets the display clock. Only a newly presented frame does. When
+there is no picture, show the connection stages from the start. Offline,
+No video and Camera off take precedence over any retained picture.
 
 **Offline reasons** are fixed words per `lastError` (`offlineReason` in
 `features/wall/cameraState.ts`), never the engine's message, an address, a

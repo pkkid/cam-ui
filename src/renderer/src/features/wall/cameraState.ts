@@ -28,9 +28,9 @@ export type TileLook = {
   look: CameraLook;
   /** "Motion" beside the name, the dot in the warning colour. */
   motion: boolean;
-  /** The picture: playing, the last frame at 40% under a word, or none (a watermark instead). */
+  /** Playing, waiting (CameraVideo dims only stale frames), or no picture. */
   picture: "live" | "dim" | "none";
-  /** The word over a dimmed picture ("Connecting…", "Reconnecting…"). */
+  /** First stage of connection progress ("Connecting…", "Reconnecting…"). */
   overlay: string | null;
   /**
    * The centred watermark for states without a picture. `reason`: why an

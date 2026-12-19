@@ -18,6 +18,7 @@ import (
 type lanProducer struct {
 	*wyze.Client
 	reader   packetReader
+	meter    *inputMeter
 	video    *core.Media
 	track    core.Receiver
 	first    *rtp.Packet
@@ -114,6 +115,7 @@ func (p *lanProducer) Start() error {
 			continue
 		}
 		if pkt.Codec == tutk.CodecH264 {
+			p.meter.packets(pkt.Stats)
 			if frame := lanVideo(pkt); len(frame.Payload) > 0 {
 				p.track.Input(frame)
 			}

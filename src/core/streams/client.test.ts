@@ -263,6 +263,15 @@ describe("parseStatus", () => {
     ...over,
   });
 
+  it("copies only validated source counters from a live session", () => {
+    const input = { missing: 3, incomplete: 1, reordered: 2, keyframes: 6, intervalMs: 2000 };
+    const rows = parseStatus({ cameras: [
+      cam({ input: { ...input, token: "ignored" } }), cam({ input: { ...input, missing: -1 } }),
+      cam({ state: "offline", input }), cam({ input: { ...input, keyframes: NaN } }),
+    ] });
+    expect(rows.map(r => r.input)).toEqual([input, undefined, undefined, undefined]);
+  });
+
   it("only propagates an explicit boolean for viewer demand", () => {
     const rows = parseStatus({ cameras: [cam({ onDemand: true }), cam({ onDemand: "false" })] });
     expect(rows.map(r => r.onDemand)).toEqual([true, undefined]);

@@ -9,7 +9,7 @@
  *   under the pointer.
  *
  * Both work by probing: set a variable to a marker color and see whose
- * computed paint changes. Cam UI works on CSS variables rather than T3's
+ * computed paint changes. The app works on CSS variables rather than T3's
  * role names, so the chart hues (`--series-*`) are found as well as the
  * theme roles (`--theme-*`); SVG chart marks are outlined by their `<svg>`.
  */
@@ -37,7 +37,7 @@ export const THEME_VARIABLES: ReadonlyArray<string> = [
   ...SERIES_HUES.map((hue) => `--series-${hue}`),
 ];
 
-/** Cam UI's Tailwind color tokens (index.css) and the variable each reads. */
+/** The app's Tailwind color tokens (index.css) and the variable each reads. */
 const UTILITY_VARIABLES: Readonly<Record<string, string>> = {
   background: "canvas",
   foreground: "text",

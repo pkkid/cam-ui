@@ -129,3 +129,53 @@ func TestViewerBackpressure(t *testing.T) {
 		t.Fatal("viewers did not converge on the next keyframe")
 	}
 }
+
+func TestLANStartup(t *testing.T) {
+	c, err := loadClip(testDemoDir, "front-door", "sd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newVideoFeed(c.codec)
+	v := &localViewer{pending: true, frames: make(chan *rtp.Packet, queueFrames)}
+	f.subscribers[v] = struct{}{}
+	now := time.Now()
+	var b lanStartup
+	for i := range 3 {
+		p := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(i)}, Payload: c.frames[i]}
+		b.push(p, now)
+		f.WriteRTP(p)
+	}
+	if len(v.frames) != 0 {
+		t.Fatal("sent video before local peer connected")
+	}
+	b.join(v, now.Add(100*time.Millisecond))
+	if v.pending || v.needsKey || len(v.frames) != 3 {
+		t.Fatal("missing initial keyframe or dependencies")
+	}
+	for i := range 3 {
+		p := <-v.frames
+		if p.SequenceNumber != uint16(i) || h264.IsKeyframe(p.Payload) != (i == 0) {
+			t.Fatal("incorrect startup order")
+		}
+	}
+	b.join(v, now.Add(time.Second))
+	if !v.needsKey || len(v.frames) != 0 {
+		t.Fatal("replayed a stale picture")
+	}
+	b.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: 4}, Payload: c.frames[4]}, now)
+	b.join(v, now)
+	if !v.needsKey || len(v.frames) != 0 {
+		t.Fatal("replayed an incomplete sequence")
+	}
+	f.WriteRTP(&rtp.Packet{Payload: c.frames[5]})
+	f.WriteRTP(&rtp.Packet{Payload: c.frames[0]})
+	if len(v.frames) != 1 || !h264.IsKeyframe((<-v.frames).Payload) {
+		t.Fatal("did not resume at next keyframe")
+	}
+	for i := range queueFrames {
+		b.push(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(i)}, Payload: c.frames[i]}, now)
+	}
+	if len(b.frames) != 0 {
+		t.Fatal("unbounded startup queue")
+	}
+}

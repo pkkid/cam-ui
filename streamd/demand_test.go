@@ -57,6 +57,24 @@ func TestWallDemand(t *testing.T) {
 	t.Log("two viewers and warm return shared one dial, idle expiry followed by one fresh dial")
 }
 
+// The first keyframe opens the camera leg before the viewer can send.
+// Withhold every later frame so a lost startup IDR cannot go unnoticed.
+func TestLANOpeningKeyframe(t *testing.T) {
+	setDialer(t, func(raw string) (wyzeProducer, error) {
+		p, err := newFakeProducer(raw)
+		if err != nil {
+			return nil, err
+		}
+		p.(*fakeProducer).videoFrames = 1
+		return p, nil
+	})
+	h := start(t)
+	h.hello()
+	h.send(map[string]any{"type": "cameras", "cameras": []CameraConfig{{ID: "k", Source: wyzeURL("192.0.2.1"), Path: "tutk", OnDemand: true}}})
+	h.waitFor("k", 3*time.Second, func(c CameraStatus) bool { return c.State == "connecting" })
+	newViewer(t, h, "k").frames(1, 3*time.Second)
+}
+
 // At each wall size, require media on every peer, including viewers that
 // were already playing when the wall grew. The last step releases them all.
 func TestWallDemandScale(t *testing.T) {

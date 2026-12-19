@@ -5,8 +5,10 @@
  * vertically, snapping a row at a time. The grid is centred in the space it
  * does not fill.
  */
+import { GripVertical } from "lucide-react";
 import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { VideoChip } from "~/components/ui/video-chip";
 import { cn } from "~/lib/utils";
 import { computeGrid, type Grid, type LayoutId, spanSize, TILE_GAP } from "./layout";
 
@@ -34,14 +36,28 @@ function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { width: 
   return [ref, size];
 }
 
+// Copy one visible frame at pickup. Never start another player for a drag.
+function copyFrame(source: HTMLElement, canvas: HTMLCanvasElement) {
+  const video = source.querySelector("video");
+  if (!video || video.readyState < 2 || !video.videoWidth || getComputedStyle(video).visibility !== "visible") return;
+  canvas.width = 320;
+  canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+  canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+}
+
 // Native drag on a video can start a media drag or be swallowed by the
 // window manager. Capture the pointer on the tile and hit-test on release.
 export function WallGrid({ layout, count, renderTile, onSwap }: Props) {
   const drag = useRef<{ source: HTMLElement; x: number; y: number; pointer: number; target?: HTMLElement } | null>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLCanvasElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
   const cancel = () => {
     const d = drag.current;
     if (!d) return;
     drag.current = null;
+    if (preview.current) preview.current.hidden = true;
+    if (frame.current?.width) frame.current.width = 0;
     delete d.source.dataset.dragging;
     if (d.target) delete d.target.dataset.dropping;
     if (d.source.hasPointerCapture(d.pointer)) d.source.releasePointerCapture(d.pointer);
@@ -66,11 +82,23 @@ export function WallGrid({ layout, count, renderTile, onSwap }: Props) {
   const move = (e: PointerEvent) => {
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
-    if (!d.source.dataset.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-    d.source.dataset.dragging = "true";
+    const ghost = preview.current;
+    if (!ghost || !frame.current || !label.current) return;
+    if (!d.source.dataset.dragging) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+      d.source.dataset.dragging = "true";
+      copyFrame(d.source, frame.current);
+      label.current.textContent = d.source.dataset.cameraName ?? "Camera";
+      ghost.hidden = false;
+    }
     const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-camera]");
+    const x = Math.min(e.clientX + 16, window.innerWidth - ghost.offsetWidth - 8);
+    const y = e.clientY + 20 + ghost.offsetHeight <= window.innerHeight ? e.clientY + 20 : e.clientY - ghost.offsetHeight - 20;
+    ghost.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    const next = target && target !== d.source && e.currentTarget.contains(target) ? target : undefined;
+    if (next === d.target) return;
     if (d.target) delete d.target.dataset.dropping;
-    d.target = target && target !== d.source && e.currentTarget.contains(target) ? target : undefined;
+    d.target = next;
     if (d.target) d.target.dataset.dropping = "true";
   };
   const finish = (e: PointerEvent) => {
@@ -123,6 +151,19 @@ export function WallGrid({ layout, count, renderTile, onSwap }: Props) {
           })}
         </div>
       )}
+      <div
+        ref={preview}
+        data-drag-preview
+        hidden
+        aria-hidden
+        className="pointer-events-none fixed top-0 left-0 z-50 grid max-w-[160px] grid-cols-1 overflow-hidden rounded-xl border border-foreground/80 bg-muted shadow-xl"
+      >
+        <canvas ref={frame} width={0} className="col-start-1 row-start-1 aspect-video w-[158px] object-cover [&[width='0']]:hidden" />
+        <VideoChip className="col-start-1 row-start-1 m-1.5 max-w-[calc(100%-12px)] self-end justify-self-start">
+          <GripVertical />
+          <span ref={label} className="truncate" />
+        </VideoChip>
+      </div>
     </div>
   );
 }

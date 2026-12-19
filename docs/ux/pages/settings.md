@@ -10,9 +10,14 @@ index it.
 ## Sections
 
 1. **Appearance**: System / Light / Dark tiles with the window wireframe,
-   then the theme cards (Classic, Rose, Grove, Ocean, Ember, Iris, and added
-   VS Code themes), **Add theme…**, the theme editor. Identical to Mesh UI's
-   Application theme, ported with it.
+   then the theme cards (Classic, Rose, Grove, Ocean, Ember, Iris, Gruvbox
+   and local themes). Gruvbox includes Hard, Medium and Soft for both modes.
+   **Add theme** searches Open VSX by popularity, rating or date and accepts
+   pasted, dropped or chosen JSON. Install applies the matching modes.
+   Each card menu exports a file or duplicates the selected style into the
+   floating editor. Added themes also offer Edit and Remove. The editor
+   previews changes live, with Simple, Advanced, chart colors and Inspect.
+   See [Sharing desktop themes](../../themes.md).
 2. **Wall**: Default layout (dropdown), Show camera names (switch), Show
    stream badge on hover (switch), Default quality for small tiles (SD, HD),
    Keep streams running in the background (switch, off), Snapshot folder
@@ -63,5 +68,3 @@ index it.
   Snapshot folder Change… (M4), Stream path and Reconnect (M2), Re-import
   cameras (M3), Install CLI and Check for updates (M7). Sign in… and Sign
   out… arrived in M3.
-- Add theme imports files or pasted JSON only; Mesh UI's Open VSX search and
-  theme Export need host bridge calls Cam UI does not have yet.

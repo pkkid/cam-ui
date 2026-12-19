@@ -194,7 +194,7 @@ describe("window.cam bridge", () => {
   it("exposes execute, commands and on over the cam: channels", async () => {
     const { cam, ipc } = await bridgeSetup();
     expect(cam.platform).toBe("linux");
-    expect([...ipc.handlers.keys()].sort()).toEqual([IPC.commands, IPC.execute].sort());
+    expect([...ipc.handlers.keys()].sort()).toEqual([IPC.commands, IPC.execute, IPC.saveFile, IPC.themeSearch, IPC.themeDownload].sort());
     expect([...ipc.listeners.keys()]).toEqual([IPC.titlebar]);
 
     const status = await cam.execute<{ account: string }[]>("auth.status");
@@ -396,4 +396,42 @@ it("withholds malformed settings and private data before a group result reaches 
   backend.settings!.rules = async () => { throw new Error(SOURCE_URL); };
   expect(await read()).toMatchObject({ ok: false, error: { code: "brand_error" } });
   expect(JSON.stringify(ipc.payloads)).not.toMatch(/accessHistory|faceIdentities|planted|P1047|SECRET|wyze:\/\//);
+});
+
+describe("theme bridge", () => {
+  it("limits registry calls and native file saves to app pages, and keeps paths in main", async () => {
+    const ipc = fakeIpc();
+    const themes = {
+      search: vi.fn(async () => ({ ok: true as const, extensions: [] })),
+      download: vi.fn(async () => ({ ok: false as const, message: "No theme" })),
+    };
+    const saveFile = { choosePath: vi.fn(async (): Promise<string | null> => "/private/palette.json"), write: vi.fn(async () => {}) };
+    const unregister = registerIpc(ipc.main, {
+      engine: createEngine({ backends: [createDemoBackend()] }), isAppUrl: url => url === APP_URL,
+      broadcast: ipc.broadcast, setTitlebarColors: vi.fn(), themes, saveFile,
+    });
+    const cam = createCamBridge(ipc.renderer, "linux");
+    ipc.setSender("https://example.invalid/");
+    expect((await cam.searchThemes("test", "rating")).ok).toBe(false);
+    expect((await cam.downloadThemes("test.theme")).ok).toBe(false);
+    expect((await cam.saveFile("theme.json", "{}")).status).toBe("failed");
+    expect(themes.search).not.toHaveBeenCalled();
+    expect(themes.download).not.toHaveBeenCalled();
+    ipc.setSender(APP_URL);
+    expect(await cam.searchThemes("test", "rating")).toEqual({ ok: true, extensions: [] });
+    expect(themes.search).toHaveBeenCalledWith("test", "rating");
+    expect(await cam.downloadThemes("test.theme")).toEqual({ ok: false, message: "No theme" });
+    expect(themes.download).toHaveBeenCalledWith("test.theme");
+    for (const name of ["../theme.json", "theme.sh", "theme.json.exe"]) {
+      expect((await cam.saveFile(name, "{}")).status).toBe("failed");
+    }
+    expect(saveFile.choosePath).not.toHaveBeenCalled();
+    expect(await cam.saveFile("theme.json", "{}")).toEqual({ status: "saved", name: "palette.json" });
+    expect(saveFile.write).toHaveBeenCalledWith("/private/palette.json", "{}");
+    saveFile.choosePath.mockResolvedValueOnce(null);
+    expect(await cam.saveFile("theme.json", "{}")).toEqual({ status: "canceled" });
+    expect(saveFile.write).toHaveBeenCalledTimes(1);
+    unregister();
+    expect(ipc.handlers.size).toBe(0);
+  });
 });

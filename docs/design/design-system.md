@@ -44,6 +44,7 @@ styles are `docs/mockups/assets/mockup.css`.
 
 Identical to Mesh UI, ported with its code: `ThemeDefinition` palettes in
 `lib/themePalettes.ts` (Classic default, Rose, Grove, Ocean, Ember, Iris),
+[shared bundled themes](../themes.md) including Gruvbox Hard, Medium and Soft,
 VS Code themes turned into palettes by `lib/vscodeTheme.ts` (a port of T3
 Code's `vscodeThemeImport.ts`), the list in `lib/themeLibrary.ts`, applied
 by `lib/themes.ts` as `--theme-*` CSS variables. Light and dark are picked

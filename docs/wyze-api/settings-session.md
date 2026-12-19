@@ -120,16 +120,9 @@ The worker reads `cameraInfo.channelRequestResult.audio` at authentication for t
 
 Use [the feature gates](../camera-settings.md#bringing-a-feature-to-real-cameras) separately for every field. First obtain an acceptable public route and a sanitized model and firmware response. Test unsupported model, unentitled account, wrong path, missing session, malformed reply and stale target with fakes. Require zero writes on rejection. Serialize LAN reply handling with existing resolution and Talk exchanges. Test session loss and late replies without redial or playback interruption. For readable settings send once, bypass both engine and property caches, then allow one delayed recheck within budget. For actions show Requested until the outcome is observable. A mismatch returns the observed value. Timeout or partial application stays unverified. Never replay or blindly undo.
 
-Only a maintainer with a suitable test device can close these checks after protocol review. Record model, firmware and outcomes only. Restore the prior safe configuration deliberately. If a check is unsafe, withhold the operation.
-
-- MANUAL: Zone | Compare motion wholly inside and outside an asymmetric mask before and after rotation | Only intended regions trigger, including after re-read | Missed events
-- MANUAL: Detection | On an isolated unit check tagging, sensitivity and a deliberately enabled warning separately | Only the configured trigger produces the selected warning, opening settings is silent | Noise and missed alerts
-- MANUAL: Image and sound | Change one setting at a time and compare live indicators and new test recordings | Overlay, filter, LED and audio match their own setting, listening stays unchanged | Privacy and reduced visibility
-- MANUAL: Lamp per model | Observe manual output in both states, then independently check brightness, triggers and ambient policy and restore | Light and fresh status agree, policy edits cause no test flash | Glare and disturbed occupants
-- MANUAL: Storage | On spare media compare status and new recordings in each mode and check alerts separately | Correct space and coverage, alerts unchanged | Recording gaps. Never erase a populated card
-- MANUAL: Pan | Check a bounded move, Home, return to zone and scan conflict separately | Direction, actual pose and retained mask agree with the app | Coverage changes
-- MANUAL: Doorbell | Check settings silently, then arrange one deliberate press | Expected chime and ring alert independently | Noise or missed alerts
-- MANUAL: Clock | Compare trusted local time, device time and event time around a sync on a test unit | Correct offset and independently observed result | Misordered recordings
+Keep operations without evidence of the physical effect disabled. The
+[support matrix](settings-support.md#what-remains-unverified-on-hardware)
+records the gaps for each model independently of the release process.
 
 [zones]: https://support.wyze.com/hc/en-us/articles/360030147091-Detection-Settings-and-Zones
 [grid]: https://forums.wyze.com/t/what-does-added-support-for-a-custom-motion-detection-zone-mean/180004

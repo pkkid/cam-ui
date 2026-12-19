@@ -93,7 +93,7 @@ describe("color families", () => {
 });
 
 describe("inspector", () => {
-  it("maps Cam UI's color classes to the variable they read", () => {
+  it("maps the app's color classes to the variable they read", () => {
     expect(variableFromUtilityClass("bg-card/40", "background")).toBe(themeVariable("surface"));
     expect(variableFromUtilityClass("text-muted-foreground", "foreground")).toBe("--theme-muted-foreground");
     expect(variableFromUtilityClass("bg-primary", "background")).toBe("--theme-message-action");

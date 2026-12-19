@@ -71,8 +71,3 @@ playback. The Linux headless runner passes `--disable-gpu`. It cannot
 establish desktop GPU behavior on Linux, Windows or macOS. Results may
 vary by driver, codec profile and concurrent streams. Keep the row
 informational even when hardware acceleration is available.
-
-### Manual checks for the maintainer
-
-- MANUAL: Camera clock | On a spare v3 or v4, check mobile time and zone, compare the camera and a new event against trusted time before and after Wyze app Sync if offered | Record model, firmware, role, offset and observed drift, including DST or fractional offsets where applicable | An incorrect clock can misorder recordings and alerts
-- MANUAL: Desktop decoder | On Linux, Windows and macOS with normal graphics settings, compare one and several demo streams against platform decoder diagnostics and inbound stats without capture | Record whether the active implementation is independently identifiable per stream and after fallback | Extra CPU or GPU load

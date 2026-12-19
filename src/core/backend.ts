@@ -129,11 +129,12 @@ export interface Backend {
    * last minutes; never for a viewer joining an open session), and for the fallback to
    * WebRTC; it sends the answer to the stream server, which redials a
    * changed source.
-   * Null when the brand has no source for that camera and path now. A brand
+   * With ifSpare the brand skips optional preparation when its request
+   * budget is tight. Null when skipped or no source is available. A brand
    * whose sources never expire leaves it out, and the engine uses `sources`.
    * Not a capability.
    */
-  streamSource?(camera: M.CameraId, path: M.StreamPath): Promise<M.StreamSource | null>;
+  streamSource?(camera: M.CameraId, path: M.StreamPath, options?: { ifSpare: boolean }): Promise<M.StreamSource | null>;
 
   // Optional: only what the brand really supports, matched by capabilities
   /** One reader per implemented group. Fresh reads may share a request.

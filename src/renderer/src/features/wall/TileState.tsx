@@ -1,8 +1,8 @@
 /**
  * What a tile shows when it has no live picture (docs/ux/overview.md#camera-states):
  *
- * - Connecting and Reconnecting: three stages on a video chip over the dimmed
- *   last frame, faded in after 150ms (never a spinner).
+ * - Connecting and Reconnecting: three stages before the first picture,
+ *   then one steady message if a held picture gets stale.
  * - Offline, Camera off, Waiting for the cloud, Not supported: Mesh UI's off
  *   watermark (a `text-muted-foreground` glyph and `text-foreground` words)
  *   centred in the tile, a muted line under it, for Offline the reason in
@@ -28,19 +28,24 @@ import type { StreamPath } from "../../../../core/model";
 
 const ICONS: Record<WatermarkIcon, LucideIcon> = { offline: CloudOff, off: VideoOff, cloud: CloudCog, unsupported: Ban };
 
-/** True 150ms after mount, so quick states never flash. */
-function useLate(ms = 150): boolean {
+export function ConnectionProgress({ overlay, stage }: { overlay: string; stage: 1 | 2 | 3 | null }) {
   const [late, setLate] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setLate(true), ms);
+    const t = setTimeout(() => setLate(true), 150);
     return () => clearTimeout(t);
-  }, [ms]);
-  return late;
+  }, []);
+  return (
+    <div className={cn("pointer-events-none absolute inset-0 grid place-items-center transition-opacity duration-300 group-data-[dropping]/tile:invisible", late ? "opacity-100" : "opacity-0")}>
+      <VideoChip className="h-7 max-w-full px-3 text-[13px]">
+        {stage && <span className="font-medium tabular-nums">{stage}/3</span>}
+        <span>{stage === null ? "Reconnecting…" : stage === 1 ? overlay : stage === 2 ? "Opening stream…" : "Waiting for video…"}</span>
+      </VideoChip>
+    </div>
+  );
 }
 
 type Props = {
   look: TileLook;
-  stage?: 1 | 2 | 3;
   /** Tile width in px: small tiles drop the line under the watermark and shrink it. */
   width: number;
   onRetry?: () => void;
@@ -50,23 +55,12 @@ type Props = {
   turnOnTitle?: string;
 };
 
-export function TileState({ look, stage = 1, width, onRetry, retrying = false, onTurnOn, turnOnTitle }: Props) {
-  const late = useLate();
-  if (look.overlay) {
-    return (
-      <div className={cn("pointer-events-none absolute inset-0 grid place-items-center transition-opacity duration-300", late ? "opacity-100" : "opacity-0")}>
-        <VideoChip className="h-7 max-w-full px-3 text-[13px]">
-          <span className="font-medium tabular-nums">{stage}/3</span>
-          <span>{stage === 1 ? look.overlay : stage === 2 ? "Opening stream…" : "Waiting for video…"}</span>
-        </VideoChip>
-      </div>
-    );
-  }
+export function TileState({ look, width, onRetry, retrying = false, onTurnOn, turnOnTitle }: Props) {
   if (!look.watermark) return null;
   const Icon = ICONS[look.watermark.icon];
   const small = width > 0 && width < 300;
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-4 text-center">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-4 text-center group-data-[dropping]/tile:invisible">
       <div className="flex items-center gap-3">
         <Icon aria-hidden className={cn("shrink-0 text-muted-foreground", small ? "size-8" : "size-12")} strokeWidth={1.6} />
         <span className={cn("whitespace-nowrap font-semibold text-foreground", small ? "text-base" : "text-xl")}>{look.watermark.title}</span>

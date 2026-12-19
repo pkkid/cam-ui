@@ -23,7 +23,8 @@ import { CameraVideo } from "~/features/wall/CameraVideo";
 import type { TileLook } from "~/features/wall/cameraState";
 import { TileState } from "~/features/wall/TileState";
 import { useCameraAudio } from "~/features/wall/useCameraAudio";
-import { dialsOnViewer, playerWanted, playingQuality, useHiddenTooLong, useWebRtc, withConnection } from "~/features/wall/useWebRtc";
+import { useReducedQuality } from "~/features/wall/adaptiveQuality";
+import { connectionStage, dialsOnViewer, playerWanted, playingQuality, useHiddenTooLong, useWebRtc, withConnection } from "~/features/wall/useWebRtc";
 import type { CameraView, Quality, StreamStatus } from "../../../../core/model";
 import { ControlBar } from "./ControlBar";
 
@@ -71,7 +72,13 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
   const keepFrame = useRef<(() => void) | null>(null);
   const hidden = useHiddenTooLong(false);
   const [playerRetry, setPlayerRetry] = useState(0);
-  const rtc = useWebRtc(camera.id, playerWanted(props.look.picture, stream) && !hidden, playerRetry, keepFrame, dialsOnViewer(stream), camera.capabilities.includes("talk"));
+  const rtc = useWebRtc(camera.id, playerWanted(props.look.picture, stream) && !hidden, {
+    epoch: playerRetry,
+    beforeStop: keepFrame,
+    dialing: dialsOnViewer(stream),
+    talk: camera.capabilities.includes("talk"),
+    visibleOffline: !hidden && stream?.state === "offline" && camera.on,
+  });
   const look = withConnection(props.look, rtc.state, camera.displayName);
   const [muted, setMuted] = useState(true);
   const [volume, setVolume] = useState(1);
@@ -81,10 +88,12 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
 
   useEffect(() => onLook?.(look), [look.look, onLook]);
 
-  const switchHd = needsHdSwitch(camera, stream, savedQuality);
+  const reduced = useReducedQuality(camera, stream, savedQuality, rtc.state === "live");
+  const switchHd = !reduced && !hidden && needsHdSwitch(camera, stream, savedQuality);
+  const switchSd = reduced && !hidden && stream?.state === "live" && playingQuality(stream.height) === "hd";
   useEffect(() => {
-    if (switchHd) void execute("stream.quality.set", { camera: camera.id, quality: "hd", save: false });
-  }, [switchHd, camera.id]);
+    if (switchHd || switchSd) void execute("stream.quality.set", { camera: camera.id, quality: switchSd ? "sd" : "hd", save: false });
+  }, [switchHd, switchSd, camera.id]);
 
   // One toggle for the button and M: unmuting at zero volume brings the sound back.
   const toggleMute = useCallback(() => {
@@ -128,8 +137,14 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
         // Letterboxed on the theme's muted surface, as the wall's 1 x 1 (literal black is not allowed: video-chip.test.ts).
         className={cn("relative aspect-video w-full overflow-hidden rounded-xl border border-border/60 bg-muted", fullscreen && "rounded-none border-0 bg-background")}
       >
-        {(look.picture !== "none" || look.state === "offline") && <CameraVideo key={camera.id} offline={look.state === "offline"} camera={camera} stream={rtc.stream} onFrame={rtc.frame} muted={muted} fit="contain" dim={look.picture === "dim"} keepFrame={keepFrame} />}
-        <TileState stage={rtc.state === "waiting" ? 3 : props.look.state === "live" ? 2 : 1} look={look} width={box.current?.clientWidth ?? 800} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
+        {(look.picture !== "none" || look.state === "offline") && (
+          <CameraVideo
+            key={camera.id} camera={camera} stream={rtc.stream} onFrame={rtc.frame} keepFrame={keepFrame}
+            muted={muted} fit="contain" offline={look.state === "offline"}
+            overlay={look.overlay} stage={connectionStage(rtc, props.look.state)} standaloneDot={fullscreen}
+          />
+        )}
+        <TileState look={look} width={box.current?.clientWidth ?? 800} onRetry={rtc.state === "unavailable" ? () => setPlayerRetry(n => n + 1) : onRetry} retrying={retrying} onTurnOn={onTurnOn} turnOnTitle={turnOnTitle} />
         {playing && <div ref={props.overlayRef} data-video-overlay className="absolute inset-0 empty:pointer-events-none" />}
       </div>
       <ControlBar
@@ -140,7 +155,7 @@ export function VideoPane({ camera, stream, savedQuality, onQuality, onRetry, re
         onToggleMute={toggleMute}
         volume={volume}
         onVolume={changeVolume}
-        quality={camera.capabilities.includes("quality") ? viewQuality(savedQuality) : null}
+        quality={camera.capabilities.includes("quality") ? reduced ? "sd" : viewQuality(savedQuality) : null}
         onQuality={onQuality}
         snapshot={snapshot}
         fullscreen={fullscreen}

@@ -169,7 +169,7 @@ function logOnFirstUse(inner: StreamServer, log: () => void): StreamServer {
   return {
     status: (camera) => (once(), inner.status(camera)),
     connect: (camera, offer) => (once(), inner.connect(camera, offer)),
-    restart: (camera) => (once(), inner.restart(camera)),
+    restart: (...args) => (once(), inner.restart(...args)),
     setQuality: (camera, quality) => (once(), inner.setQuality(camera, quality)),
     ...(inner.ptz ? { ptz: (camera, action) => (once(), (inner.ptz as NonNullable<StreamServer["ptz"]>)(camera, action)) } : {}),
     ...(inner.setting ? { setting: (camera, setting) => (once(), (inner.setting as NonNullable<StreamServer["setting"]>)(camera, setting)) } : {}),
@@ -212,7 +212,7 @@ export function keepQuality(server: RealStreamServer & { stop?(): Promise<void> 
     status: (camera) => server.status(camera),
     talk: server.talk?.bind(server),
     connect: (camera, offer) => server.connect(camera, offer),
-    restart: (camera) => server.restart(camera),
+    restart: (...args) => server.restart(...args),
     ...(server.revive ? { revive: () => (server.revive as () => Promise<void>)() } : {}),
     ...(server.ptz ? { ptz: (camera, action) => (server.ptz as NonNullable<StreamServer["ptz"]>)(camera, action) } : {}),
     ...(server.setting ? { setting: (camera, setting) => (server.setting as NonNullable<StreamServer["setting"]>)(camera, setting) } : {}),

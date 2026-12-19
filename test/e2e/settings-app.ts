@@ -32,9 +32,11 @@ async function stage(dir: string) {
 
 export type Evaluate = (js: string) => Promise<unknown>;
 
+type Memory = { heap: number; nodes: number; listeners: number };
+
 // Drive the built renderer, preload, engine and fake sources together. Each
 // session has its own profile, hidden display, fake and random DevTools port.
-export async function openApp(origin: string | null, run: (evaluate: Evaluate, starts: () => Promise<string[]>) => Promise<void>) {
+export async function openApp(origin: string | null, run: (evaluate: Evaluate, starts: () => Promise<string[]>, memory: () => Promise<Memory>) => Promise<void>) {
   if (origin !== null && !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error("Expected loopback fake");
   const dir = await mkdtemp(join(tmpdir(), "cam-ui-settings-"));
   const env: NodeJS.ProcessEnv = { ...process.env, CAM_UI_HEADLESS: "1", CAM_UI_USER_DATA_DIR: dir, XDG_CONFIG_HOME: dir };
@@ -62,12 +64,22 @@ export async function openApp(origin: string | null, run: (evaluate: Evaluate, s
     ws = socket;
     await once(socket, "open");
     let id = 0;
-    async function evaluate(expression: string) {
-      socket.send(JSON.stringify({ id: ++id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+    async function send(method: string, params = {}) {
+      socket.send(JSON.stringify({ id: ++id, method, params }));
       const [event] = await once(socket, "message");
       const message = JSON.parse(event.data);
       if (message.id !== id || message.error || message.result.exceptionDetails) throw new Error("Renderer evaluation failed");
-      return message.result.result.value as unknown;
+      return message.result;
+    }
+    async function evaluate(expression: string) {
+      const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      return result.result.value as unknown;
+    }
+    async function memory() {
+      await send("HeapProfiler.collectGarbage");
+      const { usedSize } = await send("Runtime.getHeapUsage");
+      const { nodes, jsEventListeners } = await send("Memory.getDOMCounters");
+      return { heap: usedSize, nodes, listeners: jsEventListeners };
     }
     await vi.waitFor(async () => expect(await evaluate("!!window.cam && !!document.querySelector('#root > *')")).toBe(true), wait);
     if (origin) {
@@ -76,7 +88,7 @@ export async function openApp(origin: string | null, run: (evaluate: Evaluate, s
       expect(await evaluate(`window.cam.execute("auth.login.start", {brand:"wyze",fields:${fields}}).then(r => r.ok)`)).toBe(true);
       expect(await evaluate('window.cam.execute("camera.import", {brand:"wyze"}).then(r => r.ok)')).toBe(true);
     }
-    await run(evaluate, starts);
+    await run(evaluate, starts, memory);
   } finally {
     ws?.close();
     app.kill();

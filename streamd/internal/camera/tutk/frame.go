@@ -100,7 +100,14 @@ func ParseFrameInfo(data []byte) *FrameInfo {
 	}
 }
 
+type VideoStats struct {
+	Missing    uint64 `json:"missing"`
+	Reordered  uint64 `json:"reordered"`
+	Incomplete uint64 `json:"incomplete"`
+}
+
 type Packet struct {
+	Stats      VideoStats
 	Channel    uint8
 	Codec      byte
 	Timestamp  uint32
@@ -191,24 +198,76 @@ func IsContinuationFrame(frameType uint8) bool {
 	return frameType == FrameTypeCont || frameType == FrameTypeContAlt
 }
 
+const maxFrameBytes = 8 << 20
+const reorderWindow = 64
+
+// Keep the in-order fast path contiguous. Copy only fragments that
+// arrive ahead of a gap because the transport reuses its input buffer.
 type channelState struct {
-	frameNo    uint32     // current frame being assembled
-	pktTotal   uint16     // expected total packets
-	waitSeq    uint16     // next expected packet index (0, 1, 2, ...)
-	waitData   []byte     // accumulated payload data
-	frameInfo  *FrameInfo // frame info (from end packet)
-	hasStarted bool       // received first packet of frame
-	lastPktIdx uint16     // last received packet index (for OOO detection)
+	stats        *VideoStats
+	frameNo      uint32
+	pktTotal     uint16
+	waitSeq      uint16
+	waitData     []byte
+	frameInfo    *FrameInfo
+	pending      map[uint16][]byte
+	pendingBytes int
 }
 
-func (cs *channelState) reset() {
-	cs.frameNo = 0
-	cs.pktTotal = 0
-	cs.waitSeq = 0
-	cs.waitData = cs.waitData[:0]
-	cs.frameInfo = nil
-	cs.hasStarted = false
-	cs.lastPktIdx = 0
+func (cs *channelState) start(hdr *PacketHeader) {
+	*cs = channelState{stats: cs.stats, frameNo: hdr.FrameNo, pktTotal: hdr.PktTotal, waitData: cs.waitData[:0]}
+}
+
+func (cs *channelState) add(hdr *PacketHeader, payload []byte, fi *FrameInfo) bool {
+	idx := hdr.PktIdx
+	if idx >= hdr.PktTotal || (len(payload) == 0 && (fi == nil || idx == 0)) {
+		return false
+	}
+	if cs.pktTotal == 0 {
+		cs.start(hdr)
+	} else if cs.frameNo != hdr.FrameNo {
+		// A late fragment from the previous frame must not destroy the
+		// next one, even if the start fragment itself was delayed.
+		// Each session gets its own handler. Allow uint32 wrap.
+		if int32(hdr.FrameNo-cs.frameNo) < 0 {
+			return false
+		}
+		if cs.stats != nil && (cs.waitSeq < cs.pktTotal || cs.frameInfo == nil) {
+			cs.stats.Incomplete++
+			cs.stats.Missing += uint64(int(cs.pktTotal-cs.waitSeq) - len(cs.pending))
+		}
+		cs.start(hdr)
+	}
+	if hdr.PktTotal != cs.pktTotal || idx < cs.waitSeq || idx-cs.waitSeq > reorderWindow || cs.pending[idx] != nil {
+		return false
+	}
+	if len(payload) > maxFrameBytes-len(cs.waitData)-cs.pendingBytes {
+		return false
+	}
+	if fi != nil {
+		cs.frameInfo = fi
+	}
+	if idx > cs.waitSeq {
+		if cs.stats != nil {
+			cs.stats.Reordered++
+		}
+		if cs.pending == nil {
+			cs.pending = make(map[uint16][]byte)
+		}
+		cs.pending[idx] = append([]byte{}, payload...)
+		cs.pendingBytes += len(payload)
+		return false
+	}
+	cs.waitData = append(cs.waitData, payload...)
+	cs.waitSeq++
+	for cs.pending[cs.waitSeq] != nil {
+		part := cs.pending[cs.waitSeq]
+		cs.waitData = append(cs.waitData, part...)
+		cs.pendingBytes -= len(part)
+		delete(cs.pending, cs.waitSeq)
+		cs.waitSeq++
+	}
+	return cs.waitSeq == cs.pktTotal && cs.frameInfo != nil
 }
 
 const tsWrapPeriod uint32 = 1000000
@@ -241,6 +300,7 @@ func (t *tsTracker) update(rawTS uint32) uint64 {
 }
 
 type FrameHandler struct {
+	stats    VideoStats
 	channels map[byte]*channelState
 	videoTS  tsTracker
 	audioTS  tsTracker
@@ -358,49 +418,16 @@ func (h *FrameHandler) extractPayload(data []byte, channel byte) ([]byte, *Frame
 func (h *FrameHandler) handleVideo(channel byte, hdr *PacketHeader, payload []byte, fi *FrameInfo) {
 	cs := h.channels[channel]
 	if cs == nil {
-		cs = &channelState{}
+		cs = &channelState{stats: &h.stats}
 		h.channels[channel] = cs
 	}
 
-	// New frame number - reset and start fresh
-	if !cs.hasStarted || hdr.FrameNo != cs.frameNo {
-		cs.reset()
-		cs.frameNo = hdr.FrameNo
-		cs.pktTotal = hdr.PktTotal
-	}
-
-	// If packet index doesn't match expected, reset (data loss)
-	if hdr.PktIdx != cs.waitSeq || cs.pktTotal == 0 || len(cs.waitData)+len(payload) > 8<<20 {
-		cs.reset()
+	if !cs.add(hdr, payload, fi) {
 		return
 	}
-
-	// First packet - mark as started
-	if cs.waitSeq == 0 {
-		cs.hasStarted = true
-	}
-
-	cs.waitData = append(cs.waitData, payload...)
-	cs.waitSeq++
-
-	// Store frame info if present
-	if fi != nil {
-		cs.frameInfo = fi
-	}
-
-	// Check if frame is complete
-	if cs.waitSeq != cs.pktTotal || cs.frameInfo == nil {
-		return
-	}
-
 	fi = cs.frameInfo
-	defer cs.reset()
-
 	if fi.PayloadSize > 0 && uint32(len(cs.waitData)) != fi.PayloadSize {
-		return
-	}
-
-	if len(cs.waitData) == 0 {
+		h.stats.Incomplete++
 		return
 	}
 
@@ -408,6 +435,7 @@ func (h *FrameHandler) handleVideo(channel byte, hdr *PacketHeader, payload []by
 	rtpTS := uint32(accumUS * 90000 / 1000000)
 
 	pkt := &Packet{
+		Stats:      h.stats,
 		Channel:    channel,
 		Payload:    append([]byte{}, cs.waitData...),
 		Codec:      fi.CodecID,

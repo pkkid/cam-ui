@@ -1,6 +1,6 @@
 /**
  * The floating theme editor, ported from T3 Code's `ThemeEditorPanel.tsx`
- * (MIT) and trimmed to Cam UI (docs/ux/pages/settings.md, Theme editor).
+ * (MIT) and trimmed to the app (docs/ux/pages/settings.md, Theme editor).
  *
  * A panel in the bottom right of the window that can be dragged by its
  * header, resized from its corner and minimized. The page stays usable
@@ -533,7 +533,7 @@ export function ThemeEditorPanel({
               <Group title="Theme">{SIMPLE_ROLES.map((role) => field(themeVariable(role), role === "canvas" ? "Background" : "Accent", colors[role]))}</Group>
             )}
             {hues.length > 0 && (
-              <Group title="Chart colors" detail="Series and status dots: event types, camera states, each camera">
+              <Group title="Chart colors" detail="Chart series and status dots">
                 {hues.map((hue) => field(seriesVariable(hue), SERIES_LABELS[hue], series[hue]))}
               </Group>
             )}

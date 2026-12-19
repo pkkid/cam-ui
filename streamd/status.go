@@ -16,20 +16,21 @@ type LastError struct {
 // CameraStatus is one camera in GET /status. Field names follow
 // StreamStatus in docs/architecture/data-model.md.
 type CameraStatus struct {
-	OnDemand  bool       `json:"onDemand,omitempty"`
-	Talk      bool       `json:"talk,omitempty"`
-	ID        string     `json:"id"`
-	State     string     `json:"state"`
-	Path      *string    `json:"path"`
-	Route     *string    `json:"route"`
-	Codec     *string    `json:"codec"`
-	Width     *int       `json:"width"`
-	Height    *int       `json:"height"`
-	FPS       *float64   `json:"fps"`
-	Kbps      *float64   `json:"kbps"`
-	Viewers   int        `json:"viewers"`
-	Since     *string    `json:"since"`
-	LastError *LastError `json:"lastError"`
+	Input     *InputStatus `json:"input,omitempty"`
+	OnDemand  bool         `json:"onDemand,omitempty"`
+	Talk      bool         `json:"talk,omitempty"`
+	ID        string       `json:"id"`
+	State     string       `json:"state"`
+	Path      *string      `json:"path"`
+	Route     *string      `json:"route"`
+	Codec     *string      `json:"codec"`
+	Width     *int         `json:"width"`
+	Height    *int         `json:"height"`
+	FPS       *float64     `json:"fps"`
+	Kbps      *float64     `json:"kbps"`
+	Viewers   int          `json:"viewers"`
+	Since     *string      `json:"since"`
+	LastError *LastError   `json:"lastError"`
 	// PTZ is a demo camera's virtual pan and tilt; absent for other cameras.
 	PTZ *PTZPosition `json:"ptz,omitempty"`
 }
@@ -82,6 +83,7 @@ func (c *camera) snapshot() CameraStatus {
 	st.OnDemand = c.onDemand()
 	st.Viewers = len(c.viewers)
 	if st.State == "live" {
+		st.Input = c.input.snapshot()
 		if size := c.size.Load(); size != 0 {
 			st.Width, st.Height = ptr(int(size>>32)), ptr(int(uint32(size)))
 		}

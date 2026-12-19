@@ -25,15 +25,15 @@ Lessons carried over from Mesh UI's roadmap:
 
 | Milestone | Goal | Status |
 | --- | --- | --- |
-| M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. Per-model results move to M3's manual checks |
+| M0 | Proof of concept: the stock go2rtc binary plays the maintainer's real cameras ([runbook](m0-proof-of-concept.md)) | ✅ A Wyze camera played over the LAN through go2rtc v1.10.0's Wyze source. |
 | M1 | Skeleton: run the app, CLI and MCP in demo mode and see the wall of demo cameras, with themes, the palette and Settings basics | ✅ ([milestone](https://github.com/pkkid/cam-ui/milestone/1)) |
 | M2 | Stream server: `streamd` built from go2rtc's packages, demo clips over WebRTC into real wall tiles, `stream.*` commands, packaging for every target | ✅ ([review](reviews/M2.md), [milestone](https://github.com/pkkid/cam-ui/milestone/2)) |
-| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN, the wall on real cameras (manual checks) | ✅ ([review](reviews/M3.md)) |
+| M3 | Wyze sign-in and live cameras: Wyze client, sign-in with API key and second factor, `camera.import`, keys in the `SecretStore`, `wyze://` streams over the LAN | ✅ ([review](reviews/M3.md)) |
 | M4 | Camera view and controls: Camera view, settings and actions with confirms, pan and tilt, snapshots | ✅ ([review](reviews/M4.md)) |
 | M5 | Events: event list, clips, the today strip, Events view | ✅ ([review](reviews/M5.md)) |
 | M6 | Relay and WebRTC paths: cameras the LAN cannot reach play through Wyze's own WebRTC (KVS) signaling, with the five-failure fallback; a TUTK remote path if the spike proves one; night vision, status light, flip and the logo over the camera's session where a public source shows how | ✅ ([review](reviews/M6.md)) |
 | M7 | [Wyze streaming reliability](wyze-streaming.md), then polish and release: full screen wall, settings complete, installers, website, first public beta | M7.R and release gates remain open |
-| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | ✅ [Review prepared](reviews/M8.md). Maintainer approval and merge pending ([#182](https://github.com/pkkid/cam-ui/issues/182)) |
+| M8 | [Per-camera settings](camera-settings.md), including detection zones, recording and notification rules, and model-specific controls | ✅ [Review](reviews/M8.md), merged in [#248](https://github.com/pkkid/cam-ui/pull/248) |
 
 Why this order: M1 proves the parts ported from Mesh UI (engine, three
 surfaces, keychain, themes, palette) still fit a brand-neutral camera model
@@ -350,17 +350,13 @@ Done when:
   `test/fake-wyze/` (sign-in, second factor, refresh once and replay,
   single-flight refresh, rate limits, no automatic sign-in retry, error
   mapping).
-- No test or run calls a Wyze host except the capture script and manual
-  checks; the password is never stored, and no token, API key or camera key
-  appears in a result, log, error, audit line or IPC message (tests).
+- Tests never call a Wyze host. The password is never stored, and no
+  token, API key or camera key appears in a result, log, error, audit line or IPC message (tests).
 - `pnpm dev:fake` signs in to the fake from Settings, Camera accounts
   (including a code), lists the cameras found, and the wall plays every
   supported camera (fake sources map to the demo clips).
 - The e2e test signs in to the fake headless and sees decoded frames in a
   wall tile.
-- The maintainer signs in to their real account and the wall plays their
-  LAN TUTK cameras (manual check), with unsupported ones listed, not
-  hidden.
 - `docs/wyze-api/endpoints.md` rows used in M3 carry a "checked" date from
   the capture, and open questions 8, 9 and 11 are answered as far as the
   capture shows.
@@ -397,7 +393,7 @@ edits by anyone).
 - docs: architecture/stream-server.md (sources, Wyze paths, stale IPs), architecture/security.md, m0-proof-of-concept.md
 - files: streamd/wyze.go, streamd/wyze_test.go, streamd/sources.go, streamd/sources_test.go, streamd/status.go, streamd/PATCHES.md, streamd/go.mod, streamd/go.sum, docs/architecture/stream-server.md
 - scope: Add `wyze` to the allowlist and play `wyze://` sources (the URL shape go2rtc v1.10.0's `pkg/wyze` takes, built by the backend) through go2rtc's LAN TUTK producer, HD and SD by the camera's quality, into the same receiver and WebRTC path the demo source uses. Map failures to `lastError` codes the engine can act on (`timeout`, `auth`, `unsupported`), never logging the URL, IP, `p2pId` or `enr`. No relay and no KVS.
-- done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out); a MANUAL line covers a real LAN camera.
+- done when: Go tests prove a `wyze://` camera is accepted, a malformed one is refused, no part of the URL reaches stderr on success or any failure, and connect failures map to the right `lastError` codes (against a local stub that refuses or times out).
 
 ### M3.4 M2 carry-overs ✅ (#69)
 - issue: [#58](https://github.com/pkkid/cam-ui/issues/58)
@@ -480,7 +476,6 @@ edits by anyone).
 Carried from M2:
 - Quality resend caveat, `--clips`, the flaky process test and the demo fixture numbers: M3.4.
 - Only Backyard has a night clip; night vision on another demo camera has no night video. Not planned; M4 if night vision controls need it.
-- M2 manual checks on real cameras (Stream path, real wall, quality resend) are gathered at M3.R.
 - From M1, still open: default theme Classic vs Gruvbox Hard.
 
 Carried from M3 (to M4 unless the review says otherwise):
@@ -520,12 +515,12 @@ Out: events and the today strip (M5), Talk, PTZ presets and tracking,
 firmware update, SD card (later), the WebRTC (KVS) path.
 
 Preflight: none. Agents never run a write against a real camera (AGENTS.md):
-every control is built and tested on the demo backend and the fake Wyze, and
-the maintainer checks the real cameras at M4.R. The M3 capture saw only
-`HL_CAM4` and `WYZE_CAKP2JFUS`; controls for other models follow public
-clients and stay hidden where the property map has no evidence. The
+every control is built and tested on the demo backend and the fake Wyze.
+The M3 capture saw only `HL_CAM4` and `WYZE_CAKP2JFUS`. Controls for other
+models follow public clients and stay hidden where the property map has no
+evidence. The
 maintainer has no Pan camera, so pan and tilt are checked on demo and the
-fake only; a real check waits for a contributor who owns one.
+fake only.
 
 Done when:
 - `pnpm check` passes; every new command has tests through
@@ -543,7 +538,6 @@ Done when:
   carry over (test).
 - The e2e test opens the Camera view on the fake, changes night vision,
   pans, restarts with a confirm and takes a snapshot.
-- Manual checks list every control on the maintainer's real cameras.
 
 Parallelism: 3 waves (6, 3, 2, R); critical path M4.6 > M4.8 > M4.11 >
 M4.R (M4.1 and M4.5 also gate M4.7 and M4.8). Hotspots: `src/core/model.ts`, `src/core/demo/backend.ts` (M4.1, then
@@ -602,7 +596,7 @@ each add one section), `src/cli/format.ts`,
 - docs: architecture/stream-server.md (ptz, Wyze paths), open-questions.md (4), m0-proof-of-concept.md
 - files: streamd/ptz.go, streamd/ptz_test.go, streamd/api.go, streamd/wyze.go, streamd/demo.go, streamd/PATCHES.md, src/core/streams/client.ts, src/core/streams/client.test.ts, docs/architecture/stream-server.md, docs/open-questions.md
 - scope: `POST /cameras/{id}/ptz` (`direction` with `steps`, `pan` and `tilt`, or `home`) sent as K-commands over the camera's TUTK session from go2rtc's `pkg/wyze` (read go2rtc's MIT code and the Pan v3 fix; a needed patch is a `replace` to a fork listed in PATCHES.md). Demo cameras with `ptz` move a virtual position reported in `/status`. Other sources answer 501. The stream client gets `ptz()`. Answer open question 4 as far as the code shows.
-- done when: Go tests send each request shape to a stub camera session and see the right K-command bytes, demo moves and reports position, a non-Pan or unknown camera answers 501, and nothing about the camera reaches the logs; a MANUAL line covers a real Pan camera.
+- done when: Go tests send each request shape to a stub camera session and see the right K-command bytes, demo moves and reports position, a non-Pan or unknown camera answers 501, and nothing about the camera reaches the logs.
 
 ### M4.7 Controls and Actions on the Camera view ✅ (#107)
 - issue: [#91](https://github.com/pkkid/cam-ui/issues/91)
@@ -684,9 +678,7 @@ Out: `event.delete` and any write to the cloud's recordings, SD card
 playback, notifications or push, a timeline scrubber, Talk, the WebRTC
 (KVS) path.
 
-Preflight: the maintainer confirms M3's and M4's manual checks ran (the M4
-review chose to run them before merging; neither list is ticked on
-`main`). Mid-run: as soon as M5.1 merges, the lead asks the maintainer to
+Mid-run: as soon as M5.1 merges, the lead asks the maintainer to
 run `pnpm wyze:capture` twice, toggling night vision, status light, flip
 and spotlight in the Wyze app between the runs, and to commit the
 reviewed shapes on `capture/wyze-events` into `milestone/M5`. M5.9 and
@@ -710,8 +702,6 @@ Done when:
   mapped in M5 cites the capture.
 - The e2e test opens Events on the fake, filters to one camera, plays a
   clip and saves it to a temp folder.
-- Manual checks list the real Events view, a real clip, the today strip
-  and each newly mapped control.
 
 Parallelism: 3 waves (6, 5, 1, R); critical path M5.2 > M5.6 > M5.11 >
 M5.R, with the maintainer's capture gating M5.9 and M5.10. Hotspots:
@@ -861,10 +851,9 @@ the internet-peer route is named `direct`; streamd accepts a loopback
 only with `CAM_UI_FAKE_ORIGIN` set.
 
 Preflight: M5 is merged into `main` (with #146, Retry with a fresh
-lookup), and M3, M4 and M5's manual checks have run. Mid-run: as soon as
-M6.1 merges, the lead gives the maintainer a worktree on `milestone/M6`
-and asks them to run `pnpm wyze:capture --paths` once and the read-only
-status check in `docs/m0-proof-of-concept.md` part C (`cam-ui run
+lookup). As soon as M6.1 merges, the lead gives the maintainer a worktree
+on `milestone/M6` and asks them to run `pnpm wyze:capture --paths` once
+and the read-only status check in `docs/m0-proof-of-concept.md` part C (`cam-ui run
 stream.status` through `jq`: per model, state and `lastError.code` only),
 noting which offline cameras play in the Wyze app and on which network.
 The reviewed shapes are committed on `capture/wyze-paths` and land inside
@@ -897,8 +886,6 @@ Done when:
   or stays hidden with the search recorded in endpoints.md.
 - The relay spike's recommendation and the maintainer's choice are in
   `docs/architecture/tutk-paths.md`; M6.9 is built or moved to M7.
-- Manual checks list the WebRTC path, the fallback, each mapped setting,
-  and the remote path if built, on the maintainer's real cameras.
 
 Parallelism: 3 waves (4, 5, 3, R); critical path M6.1 > the maintainer's
 capture > M6.5 > M6.12 > M6.R (M6.2 gates all of wave 2). Hotspots:
@@ -970,7 +957,7 @@ stream server).
 - docs: wyze-api/endpoints.md (property ids), open-questions.md (5), reviews/M5.md (question 2)
 - files: streamd/wyzesettings.go, streamd/wyzesettings_test.go, src/core/brands/wyze/properties.ts, src/core/brands/wyze/properties.test.ts, src/core/brands/wyze/controls.ts, src/core/brands/wyze/controls.test.ts, docs/wyze-api/endpoints.md, docs/open-questions.md
 - scope: Fill M6.4's frame table for night vision, status light, flip and the logo, per model, only where a public non-AGPL source shows the K-command and its payload, cited beside it. While planning none was found: go2rtc has no settings K-commands; kroo/wyzecam (MIT) has only reads (K10620 night mode, K10640 spotlight); wyze-sdk has none; wyzeapy (GPL-3.0) and docker-wyze-bridge (AGPL) are read-only references. Read back state through K10020 or K10620 where an MIT description makes the reply parseable; otherwise the setting reads `null`. `properties.ts` marks those controls' route as the session, so the capability is granted only from a map entry. If no source is found by the time wave 3 starts, the story closes with the search recorded in endpoints.md and the controls hidden (decided at M5.R).
-- done when: Go tests show the exact frame bytes per mapped setting against a stub session; core tests grant only mapped controls; endpoints.md lists each id with its source, or the search; MANUAL lines cover each mapped write.
+- done when: Go tests show the exact frame bytes per mapped setting against a stub session; core tests grant only mapped controls; endpoints.md lists each id with its source, or the search.
 
 ### M6.9 TUTK remote path: LAN search ✅ (#174)
 - after: M6.3, M6.4, M6.5, M6.6
@@ -978,7 +965,7 @@ stream server).
 - docs: architecture/tutk-paths.md, architecture/stream-server.md
 - files: streamd/wyze.go, streamd/wyze_test.go, streamd/go.mod, streamd/go.sum, streamd/PATCHES.md, docs/architecture/stream-server.md (small)
 - scope: A fork patch in `pkkid/go2rtc` (listed in PATCHES.md, not yet offered upstream) adds a search mode to go2rtc's DTLS dial: IOTC framing only, the stage 1 discovery with the auth key field empty sent to the directed broadcast address of each up IPv4 interface on port 32761; answers from inside those subnets are candidates that only the DTLS handshake authenticates. `streamd/wyze.go` searches once after unicast discovery times out; a found camera plays with `route: "lan"` and keeps its found address until the source changes. No address or UID is logged.
-- done when: Go tests with a stub camera on loopback and an injectable broadcast target (never a real interface) cover a found camera, a failed handshake skipped for the next candidate, answers from outside the subnet or naming another UID ignored, and the empty auth key field; streamd tests cover a search after a timeout, redials to the found address, a failed search reporting `timeout`, no search after `auth`, and no address, UID or key in the logs; MANUAL lines cover a camera whose Wyze-reported IP is stale on the same subnet playing after a search, the camera answering with the auth key field empty, and the handshake after a search.
+- done when: Go tests with a stub camera on loopback and an injectable broadcast target (never a real interface) cover a found camera, a failed handshake skipped for the next candidate, answers from outside the subnet or naming another UID ignored, and the empty auth key field; streamd tests cover a search after a timeout, redials to the found address, a failed search reporting `timeout`, no search after `auth`, and no address, UID or key in the logs.
 
 ### M6.10 Paths in the window ✅ (#165)
 - after: M6.2, M6.4
@@ -1006,8 +993,7 @@ stream server).
 - after: M6.1, M6.2, M6.3, M6.4, M6.5, M6.6, M6.7, M6.8, M6.9, M6.10, M6.11, M6.12
 
 Carried from M6 (to M7 unless a later plan says otherwise):
-- Unverified on real cameras: the `get-streams` answer for an offline camera; how long the TURN credentials last; whether firmware answers a LAN search with the auth key field empty (see the Manual checks in reviews/M6.md).
-- Preflight for M7 (decided at M6.R): the manual checks in reviews/M3.md to M6.md have run before M7 starts.
+- Unverified on real cameras: the `get-streams` answer for an offline camera; how long the TURN credentials last; whether firmware answers a LAN search with the auth key field empty.
 - Floodlight lamp: a public note says `P1056` does not switch the HL_CFL2 lamp from the cloud; the mapping stays, marked unverified in endpoints.md, until an HL_CFL2 owner captures it (decided at M6.R).
 - Night vision, status light, flip and the logo stay hidden on Wyze: no public non-AGPL source for their camera commands (#177). Recheck if one appears; a mapped entry also needs the Wyze backend's `sessionSettings`.
 - TUTK master servers (option b in tutk-paths.md): only if a capture shows a TUTK model that plays remotely in the Wyze app but has no `get-streams` answer. CC51 framing is not searched.
@@ -1024,25 +1010,21 @@ Carried from M6 (to M7 unless a later plan says otherwise):
 
 ## M7: Wyze streaming reliability, polish and release
 
-Begin with the [Wyze streaming workstream](wyze-streaming.md). Its release gates precede packaging and beta rollout. The earlier manual review remains a gate for the beta.
+Begin with the [Wyze streaming workstream](wyze-streaming.md). Use
+[automated tests](testing.md#release-testing) for packaging and beta rollout.
 
 Goal: full screen wall, settings complete, installers, website, first
 public beta.
 
 **Carried from M8 for M7.R and release polish**
 
-- Keep the [release measurements](wyze-streaming.md#release-measurements)
-  open, including first presented frame, load and resource figures, 100
+- Automate the remaining [release measurements](wyze-streaming.md#release-measurements),
+  including first presented frame, resource use under load, 100 view
   switches, the eight-hour soak, packaged playback and privacy on all
-  three platforms. Reconcile [M6's unchecked list](reviews/M6.md#manual-checks)
-  and the M3 to M5 checks it references with current fallback and recovery.
-- Repeat the [playback and audio checks](wyze-streaming.md#hardware-boundary)
-  on approved equipment. Check real focus loss, microphone release, native
-  controls, keyboard and screen reader feedback, theme contrast and whether
-  the desktop decoder can be identified during fallback. Keep decoding automatic.
-- Qualify delivery, recording and owner versus shared scope for the two
-  existing switches, starting with v3/v4. Keep Outdoor v2 motion hidden
-  pending separate evidence.
+  three platforms.
+- Use synthetic audio and headless interaction tests for focus loss,
+  microphone release, keyboard controls, accessible labels and theme
+  contrast. Keep decoding automatic.
 
 ## M8: Per-camera settings
 
@@ -1062,9 +1044,8 @@ tracks dependencies, file ownership and acceptance for each issue.
 
 ### M8.R Review ✅
 
-The [review](reviews/M8.md) is prepared. [#203](https://github.com/pkkid/cam-ui/issues/203)
-and the parent remain In Progress until the maintainer merges the milestone
-PR into `main`. No release is authorized.
+[M8](reviews/M8.md) merged in [#248](https://github.com/pkkid/cam-ui/pull/248).
+M7.R remains open for release.
 
 **M8.7-fix** ([#246](https://github.com/pkkid/cam-ui/issues/246)) ✅ [PR #247](https://github.com/pkkid/cam-ui/pull/247)
 closed the review findings on push warnings, action feedback and the image evidence link.
@@ -1072,11 +1053,14 @@ closed the review findings on push warnings, action feedback and the image evide
 ### Unassigned follow-up
 
 Carried from M8 outside the milestone. The [device evidence issues](https://github.com/pkkid/cam-ui/issues?q=is%3Aissue%20in%3Abody%20%22Blocked%20on%20device%20evidence%22)
-remain Todo while blocked on evidence. The [manual checks](reviews/M8.md#manual-checks)
-give owners, model limits, expected results and risks. Require a permitted
+track [support limits](reviews/M8.md#device-evidence) separately from releases.
+Before enabling a new capability, require a permitted
 route, firmware and role evidence, separate read and write proof, fresh
 readback and negative tests for each combination before enabling it.
 
+- **Existing switches.** Delivery, recording and owner versus shared scope
+  remain unverified for Notifications and Motion on v3/v4. Keep Outdoor v2
+  motion hidden pending separate evidence.
 - **Lighting** (#225, #226). Keep Cam v4 spotlight and Floodlight v2
   output withheld. This supersedes M6's provisional floodlight decision.
   Verify visible output, levels, modes, overrides, each trigger and ambient

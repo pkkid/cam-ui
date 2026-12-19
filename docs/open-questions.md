@@ -7,7 +7,7 @@ into the docs they affect.
 
 1. **Which cameras does the maintainer own,** and which path does each
    take today (TUTK on the LAN, TUTK relay, WebRTC)? This sets demo
-   fixtures and the first manual checks.
+   fixtures.
    **M6:** the paths capture (`pnpm wyze:capture --paths`, [M0 part
    C](m0-proof-of-concept.md#part-c-stream-paths-m6)) records, per model,
    the P2P fields (`p2p_type`, `dtls`, whether `public_ip` is present,
@@ -20,7 +20,7 @@ into the docs they affect.
    **M6:** the paths capture asks `get-streams` once per model (Android
    form, then the web form only if refused) and keeps the signaling URL's
    scheme and host suffix, the ICE server schemes and counts, expiry and
-   online and power. Whether a stream then plays is M6's manual check.
+   online and power. These fields do not establish playback.
 3. **Snapshots:** take a JPEG from a keyframe in Go (decoding H.264 needs
    a decoder, so likely bundling ffmpeg or using Wyze's cloud thumbnail),
    or grab a frame in the renderer from the `<video>` element when the app
@@ -105,7 +105,6 @@ into the docs they affect.
     goes and how many events it holds (the capture asked for 24 hours, 10
     at most), the units of `begin_time` and `end_time` and so the clip
     length, what type 3 is beside type 2, what Cam Plus adds, and deletion.
-    Manual checks in the M5 review cover a real list and clip.
 11. **Key stability:** does `enr` change after a firmware update, or only on
     reset and re-setup?
     **Not answered by the capture** (one snapshot, values redacted). What
@@ -115,7 +114,7 @@ into the docs they affect.
     is one request away: after the stream server refuses a camera's keys
     (`auth`), Cam UI asks that camera again (`get_iotc_info`, then
     `get_device_Info`, which the capture shows working). Whether `enr`
-    changes on a firmware update needs a manual check across one.
+    changes on a firmware update remains unknown.
     The paths capture keeps firmware to three parts per model, so two runs
     either side of an update show it changed; `enr` itself is never kept.
 

@@ -24,6 +24,7 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:streaming:overnight": "vitest run test/e2e/overnight.test.ts --no-file-parallelism --reporter=verbose",
     "test:streaming:cold": "node scripts/streamd.mjs cold",
     "test:streaming": "pnpm streamd && pnpm build && vitest run src/core/streams src/core/commands/stream.test.ts src/core/session.test.ts src/main/streamd.test.ts src/renderer/src/app/useCommand.test.ts src/renderer/src/features/wall/useWebRtc.test.ts && node scripts/streamd.mjs reliability && node scripts/e2e-smoke.mjs --fake --paths --no-build --json",
     "test:e2e": "vitest run test/e2e --testTimeout=180000 --no-file-parallelism",
@@ -34,6 +35,7 @@
     "streamd:test": "node scripts/streamd.mjs test",
     "check": "pnpm typecheck && pnpm test && pnpm streamd:test && pnpm build",
     "cam-ui": "node scripts/cam-ui-dev.mjs",
+    "themes:sync": "node scripts/sync-themes.mjs",
     "ui:shot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ui-shot.mjs",
     "demo:clips": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo-clips.mjs",
     "wyze:capture": "node scripts/wyze-capture.mjs"

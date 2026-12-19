@@ -1,15 +1,8 @@
-/**
- * The VS Code theme colours Cam UI reads, shared by the renderer's import
- * (src/renderer/src/lib/vscodeTheme.ts) and main's Open VSX download
- * (src/main/open-vsx.ts), which trims themes to these keys before they
- * cross IPC.
- *
- * Mesh UI keeps `ThemeExtension` and `ThemeFile` in src/shared/types.ts with
- * its bridge types; Cam UI keeps them here so the theme import does not
- * depend on the bridge. Open VSX search arrives with Settings' Add theme.
- */
+/** Open VSX sort orders for theme search. */
+export const THEME_SEARCH_SORTS = ["downloadCount", "rating", "timestamp", "relevance"] as const;
+export type ThemeSearchSort = (typeof THEME_SEARCH_SORTS)[number];
 
-/** A theme extension on Open VSX that Cam UI can install (permissive licence, has colour themes). */
+/** A theme extension on Open VSX that the app can install (permissive licence, has colour themes). */
 export type ThemeExtension = {
   /** `namespace.name`, e.g. `jdinhlife.gruvbox`. */
   id: string;
@@ -24,13 +17,25 @@ export type ThemeExtension = {
   icon?: string;
 };
 
-/** One colour theme from an extension, trimmed to the colours Cam UI reads. */
+/** One colour theme from an extension, trimmed to the colours the app reads. */
 export type ThemeFile = {
   /** The extension's label for it ("Gruvbox Dark Hard"). */
   label: string;
   appearance: "light" | "dark" | null;
   theme: Record<string, unknown>;
 };
+
+export type ThemeSearchResult = { ok: true; extensions: ThemeExtension[] } | { ok: false; message: string };
+export type ThemeDownloadResult =
+  | { ok: true; extension: ThemeExtension; themes: ThemeFile[] }
+  | { ok: false; message: string };
+
+/**
+ * The VS Code theme colours the app reads, shared by the renderer's import
+ * (src/renderer/src/lib/vscodeTheme.ts) and main's Open VSX download
+ * (src/main/open-vsx.ts), which trims themes to these keys before they
+ * cross IPC.
+ */
 
 /** The VS Code colour keys the import reads. Anything else in a theme file is ignored. */
 export const VSCODE_THEME_COLOR_KEYS: ReadonlySet<string> = new Set([

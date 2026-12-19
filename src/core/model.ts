@@ -158,6 +158,9 @@ export type Camera = {
 export type VoiceFormat = { codec: "pcm" | "aac"; rate: number };
 
 export type StreamStatus = {
+  /** Video received by the worker, for this source session only. */
+  input?: { missing: number; reordered: number; incomplete: number; keyframes: number; intervalMs: number | null };
+  history?: { at: Iso; event: string }[];
   /** A viewer offer starts a closed camera session. */
   onDemand?: boolean;
   /** Window recovery only. A null next time means automatic attempts stopped. */
@@ -362,6 +365,7 @@ export type AppSettings = {
 // Host events (engine to the window). Never brand data, a token or a key.
 
 export type HostEvent =
+  | { type: "transport.changed"; reason: "suspend" | "resume" | "network" }
   | { type: "session.changed"; brand: BrandId; state: "signed_out" | "signed_in"; storage: SessionStorageKind }
   | { type: "demo.changed"; demo: boolean };
 

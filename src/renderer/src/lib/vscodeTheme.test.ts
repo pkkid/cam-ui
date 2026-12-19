@@ -7,9 +7,10 @@ import gruvboxDarkSoft from "../../../../test/fixtures/vscode-themes/gruvbox/gru
 import gruvboxLightHard from "../../../../test/fixtures/vscode-themes/gruvbox/gruvbox-light-hard.json";
 import gruvboxLightMedium from "../../../../test/fixtures/vscode-themes/gruvbox/gruvbox-light-medium.json";
 import gruvboxLightSoft from "../../../../test/fixtures/vscode-themes/gruvbox/gruvbox-light-soft.json";
-import { groupThemes, parseStoredTheme, parseThemeSettings } from "./themeLibrary";
+import { BUILT_IN_THEMES, getAllThemes, installThemes, isBuiltInTheme, removeThemes, groupThemes, parseStoredTheme, parseThemeSettings } from "./themeLibrary";
 import { CLASSIC_THEME, THEME_COLOR_ROLES, getThemeColorsForAppearance, type ThemeDefinition } from "./themePalettes";
 import {
+  serializeThemeFile, themesFromFiles,
   buildThemeCollection,
   collectionVariantLabels,
   pairVsCodeThemes,
@@ -126,6 +127,25 @@ describe("pairing and collections", () => {
 
   it("leaves unpaired themes alone", () => {
     expect(pairVsCodeThemes([dark]).map((t) => t.id)).toEqual(["sample-dark"]);
+  });
+
+  it("bundles all six Gruvbox palettes, with separate editable imports", () => {
+    expect(new Set(BUILT_IN_THEMES.map(t => t.id)).size).toBe(BUILT_IN_THEMES.length);
+    const bundled = BUILT_IN_THEMES.filter(t => t.collection?.label === "Gruvbox");
+    expect(bundled.map(t => t.label)).toEqual(["Gruvbox Hard", "Gruvbox Medium", "Gruvbox Soft"]);
+    expect(bundled.every(t => isBuiltInTheme(t.id))).toBe(true);
+    for (const [i, theme] of bundled.entries()) {
+      expect(theme.colors).toEqual(GRUVBOX_THEMES[i]?.colors);
+      expect(theme.variants).toEqual(GRUVBOX_THEMES[i]?.variants);
+      expect(theme.series).toEqual(GRUVBOX_THEMES[i]?.series);
+    }
+    const copies = installThemes(themesFromFiles([{ name: "gruvbox.json", text: serializeThemeFile(bundled) }]));
+    try {
+      expect(copies.every(t => !isBuiltInTheme(t.id))).toBe(true);
+      expect(groupThemes(getAllThemes()).filter(g => g[0]?.collection?.label === "Gruvbox")).toEqual([bundled, copies]);
+    } finally {
+      removeThemes(copies.map(t => t.id));
+    }
   });
 
   it("builds Gruvbox as three styles of one collection", () => {

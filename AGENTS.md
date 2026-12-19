@@ -201,15 +201,16 @@ The maintainer's cameras are real and watch a real home.
   server (`test/fake-wyze/`), demo clips, a throwaway user data dir.
 - Every command has a test through `engine.execute` on the demo backend,
   including `bad_params`, `needs_confirm` and `not_supported`.
-- Fixtures are invented. What only real cameras can prove becomes a
-  `MANUAL:` line in the PR (`what | steps | expected | risk`), gathered at
-  the milestone review. Details: `docs/testing.md`.
+- Fixtures are invented. Use automated tests only for PRs, milestone reviews
+  and releases. Skip any manual test steps or checklists in shared templates
+  and skills. Document hardware limits without assigning tests to the
+  maintainer. Keep unverified new capabilities disabled. See `docs/testing.md`.
 
 ## Milestone runs
 
 As Mesh UI: milestones in `docs/roadmap.md`, each with a parent issue and
 story sub-issues in `pkkid/cam-ui`, story PRs into `milestone/M<n>`, a
-review in `docs/reviews/M<n>.md` with its Manual checks. The parent
+review in `docs/reviews/M<n>.md` with automated test results. The parent
 issue and every story are added to the
 [project board](https://github.com/users/pkkid/projects/7) (from M2 on; M1
 ran without it), and the lead keeps each item's board Status current. Only plan a
