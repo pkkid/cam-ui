@@ -1,6 +1,8 @@
 # Served by Cloudflare with every response (Workers static assets read this file).
 # The site loads nothing from other hosts: fonts, images, CSS and JS are all files here.
+# Keep automatic analytics scripts out of the HTML, including the 404 page.
 /*
+  Cache-Control: public, no-transform
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
@@ -9,6 +11,6 @@
 
 # Images and fonts keep their names when they change, so cache them for a week and a month.
 /img/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: max-age=604800
 /fonts/*
-  Cache-Control: public, max-age=2592000
+  Cache-Control: max-age=2592000
